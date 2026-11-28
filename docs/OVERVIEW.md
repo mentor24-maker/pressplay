@@ -154,7 +154,10 @@ call a web address on a timer (a **cron job**). `vercel.json` tells it to call
 saved, and any feed errors.
 
 To stop strangers triggering it, the address checks a password,
-`CRON_SECRET`, which Vercel sends automatically.
+`CRON_SECRET`, which Vercel sends automatically. If that setting is missing
+or empty, the address refuses to run at all (it answers 503 and names
+`CRON_SECRET`), so a forgotten setting never leaves it open; a wrong password
+gets 401.
 
 ### Fact sheets, written by Claude (PP-5)
 
@@ -365,9 +368,6 @@ These are notes, not changes; each would be its own ticket.
   "Parsed 0 stories from local fixture" on 8 November 2026. The sample feed's
   dates are from late July 2026, so the 48-hour cutoff drops every item. The
   sample needs fresh dates (or dates set relative to "now") to be useful.
-- **The cron address is open if `CRON_SECRET` is not set.** The password
-  check only runs when that setting exists. Anyone could then trigger
-  ingestion (harmless in effect, but it costs fetches).
 - **The public "visitor" key is not used yet.** No code reads
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`; the homepage reads stories with the server's
   master key. It will matter once pages run in the visitor's browser.
