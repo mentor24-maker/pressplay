@@ -2,20 +2,21 @@
  * Vercel Cron endpoint: GET /api/cron/ingest
  * Schedule lives in vercel.json (every 20 minutes).
  * Protected by CRON_SECRET (Vercel sends it as a Bearer token automatically).
+ * REFUSES to run when CRON_SECRET is not set (503, naming the setting), so a
+ * forgotten setting never leaves the address open (PP-9). Wrong password: 401.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ingestAll } from "@/lib/ingest";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { linkEvents } from "@/lib/events";
+import { cronRefusal } from "@/lib/cronAuth";
 
 export const maxDuration = 60;
 
 export async function GET(request) {
-  const auth = request.headers.get("authorization");
-  if (process.env.CRON_SECRET && auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const refused = cronRefusal(process.env.CRON_SECRET, request.headers.get("authorization"), "ingestion does not run unprotected");
+  if (refused) return Response.json(refused.body, { status: refused.status });
   const file = path.join(process.cwd(), "data", "feeds.json");
   const { feeds } = JSON.parse(readFileSync(file, "utf8"));
   const supabase = supabaseAdmin();
