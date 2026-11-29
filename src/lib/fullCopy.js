@@ -134,6 +134,10 @@ function robotsPatternMatches(pattern, path) {
 /** Redirects followed per page, each one checked again before it is fetched. */
 export const MAX_REDIRECTS = 3;
 
+/** The most of one article page we read. A bigger reply is refused, not cut short. */
+export const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_PAGE_MB = MAX_PAGE_BYTES / (1024 * 1024);
+
 /** "www.news.example" and "news.example" are the same outlet; anything else is not. */
 const siteOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
 
@@ -145,6 +149,9 @@ const siteOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
  * Redirects are followed by hand (at most MAX_REDIRECTS): every hop must stay
  * on the outlet's own site and pass robots.txt again, so a link that bounces
  * to a disallowed path, a login or another site is never fetched.
+ * Only an HTML reply is read, and at most MAX_PAGE_BYTES of it; every reply
+ * that is not read (a redirect, an HTTP error, another file type, one too
+ * big) has its body cancelled.
  */
 export async function fetchPageBody(url, { fetchImpl = fetch, robotsCache = new Map() } = {}) {
   let target;
@@ -177,19 +184,74 @@ export async function fetchPageBody(url, { fetchImpl = fetch, robotsCache = new 
     }
 
     if (res.status >= 300 && res.status < 400) {
-      const location = res.headers && typeof res.headers.get === "function" ? res.headers.get("location") : null;
+      const location = headerOf(res, "location");
+      await dropBody(res); // the redirect reply's own body is never read
       if (!location) return { text: "", error: `HTTP ${res.status} with no redirect target` };
       if (hop >= MAX_REDIRECTS) return { text: "", error: `more than ${MAX_REDIRECTS} redirects, not fetched` };
       try { target = new URL(location, target); } catch { return { text: "", error: "redirect to an invalid link" }; }
       continue;
     }
-    if (!res.ok) return { text: "", error: `HTTP ${res.status}` };
+    if (!res.ok) { await dropBody(res); return { text: "", error: `HTTP ${res.status}` }; }
+
+    const type = pageType(res);
+    if (!HTML_TYPES.includes(type)) {
+      await dropBody(res);
+      return { text: "", error: `not a web page (${type || "no content-type"}), not read` };
+    }
+    const declared = Number(headerOf(res, "content-length"));
+    if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) {
+      await dropBody(res);
+      return { text: "", error: `page larger than ${MAX_PAGE_MB} MB, not read` };
+    }
     try {
-      return { text: extractArticleText(await res.text()), error: null };
+      const html = await readCapped(res, MAX_PAGE_BYTES);
+      if (html === null) return { text: "", error: `page larger than ${MAX_PAGE_MB} MB, not read` };
+      return { text: extractArticleText(html), error: null };
     } catch (err) {
       return { text: "", error: `could not read the page (${err.name || "error"})` };
     }
   }
+}
+
+/** Only these content-types are read as article pages. */
+const HTML_TYPES = ["text/html", "application/xhtml+xml"];
+
+const headerOf = (res, name) =>
+  res.headers && typeof res.headers.get === "function" ? res.headers.get(name) : null;
+
+/** "Text/HTML; charset=utf-8" -> "text/html"; "" when there is none. */
+const pageType = (res) => String(headerOf(res, "content-type") || "").split(";")[0].trim().toLowerCase();
+
+/** Hang up on a reply we will not read, so it holds no connection open. Never throws. */
+async function dropBody(res) {
+  try { await res.body?.cancel(); } catch { /* already closed or locked: nothing left to free */ }
+}
+
+/**
+ * Read a reply's body as UTF-8, at most `limit` bytes. Returns the text, or
+ * null when the body passed the limit (reading stops there and the rest of
+ * the download is cancelled).
+ */
+async function readCapped(res, limit) {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  const hangUp = async () => { try { await reader.cancel(); } catch { /* nothing left to free */ } };
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) { await hangUp(); return null; }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch (err) {
+    await hangUp(); // a read that fails partway still frees the connection
+    throw err;
+  }
+  return text + decoder.decode();
 }
 
 /** A function (path) => boolean, or a string saying why robots.txt could not be read. */
