@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ingestAll, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE } from "./ingest.js";
+import {
+  ingestAll, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
+  FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH,
+} from "./ingest.js";
 import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED } from "./fullCopy.js";
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
@@ -64,7 +67,7 @@ test("with full copy off, stories are written as before and story_bodies only ge
   const ops = sb.calls.map((c) => `${c.table}:${c.op}`);
   assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "stories:delete", "stories:upsert"], "clean-up runs first");
   assert.equal(sb.calls[0].cutoff, "2026-10-10T18:00:00.000Z");
-  assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, failed: [] });
+  assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, skippedForTime: 0, failed: [] });
 });
 
 test("a permitted feed stores full copy privately and the public row is unchanged", async () => {
@@ -101,7 +104,7 @@ test("a dry run fetches no article page and stores nothing", async () => {
   const feed = { name: "Partner", url: "u", category: "top", fullCopy: { allowed: true, method: "page" } };
   const res = await ingestAll([feed], null, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
   assert.equal(res.fetched, 2);
-  assert.deepEqual(res.fullCopy, { candidates: 2, stored: 0, deleted: 0, failed: [] });
+  assert.deepEqual(res.fullCopy, { candidates: 2, stored: 0, deleted: 0, skippedForTime: 0, failed: [] });
   assert.deepEqual(res.storyCleanUp, { removed: 0, failed: false }, "a dry run deletes no story");
 });
 
@@ -274,6 +277,104 @@ test("two feeds carrying the same story do not break the stories write", async (
   const up = sb.calls.find((c) => c.table === "stories" && c.op === "upsert");
   assert.deepEqual(up.rows.map((r) => r.guid), ["g1", "g2"]);
   assert.equal(res.written, 2);
+});
+
+// ── One deadline for the whole full-copy step (PP-16) ──────────────────────
+/** A fake clock, and pages that each take `stepMs` of it to arrive. */
+function slowPages(stepMs) {
+  let t = 1_000_000;
+  const clock = () => t;
+  const fetched = [];
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    fetched.push(url);
+    t += stepMs;
+    return htmlReply(url);
+  };
+  return { clock, fetchImpl, fetched, advance: (ms) => { t += ms; } };
+}
+const bodyWrites = (sb) => sb.calls.filter((c) => c.table === "story_bodies" && c.op === "upsert");
+
+test("the full-copy deadline is well under the route's 60-second limit", () => {
+  assert.ok(FULL_COPY_BUDGET_MS + PAGE_TIME_NEEDED_MS <= 50_000, "a page started just before the deadline still ends with room to spare");
+  assert.ok(BODY_WRITE_BATCH > 0 && BODY_WRITE_BATCH <= 10);
+});
+
+test("with slow pages, no page starts once time is nearly up, and every page fetched is kept", async () => {
+  const sb = fakeSupabase();
+  const slow = slowPages(6_000); // each page takes 6 s of the fake clock
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("p", 12) }), fetchImpl: slow.fetchImpl, clock: slow.clock, now: NOW });
+  // Pages start at 0, 6, 12, 18, 24 and 30 s (10 s still left); at 36 s only 4 s are left.
+  const started = Math.floor((FULL_COPY_BUDGET_MS - PAGE_TIME_NEEDED_MS) / 6_000) + 1;
+  assert.equal(slow.fetched.length, started);
+  assert.equal(res.fullCopy.skippedForTime, 12 - started);
+  const written = bodyWrites(sb).flatMap((c) => c.rows.map((r) => r.story_guid));
+  assert.deepEqual(written, items("p", started).map((i) => i.guid), "every fetched page was written");
+  assert.equal(res.fullCopy.stored, started);
+  assert.deepEqual(res.fullCopy.failed, []);
+  assert.equal(JSON.stringify(res.errors).includes("council"), false, "no article text in any error");
+});
+
+test("rows are written in small batches while the feed is still fetching", async () => {
+  const sb = fakeSupabase();
+  const slow = slowPages(1);
+  let writesBeforeLastPage = null;
+  const fetchImpl = async (url, opts) => {
+    if (url.endsWith("/p11")) writesBeforeLastPage = bodyWrites(sb).length;
+    return slow.fetchImpl(url, opts);
+  };
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("p", 12) }), fetchImpl, clock: slow.clock, now: NOW });
+  assert.deepEqual(bodyWrites(sb).map((c) => c.rows.length), [BODY_WRITE_BATCH, BODY_WRITE_BATCH, 12 - 2 * BODY_WRITE_BATCH]);
+  assert.equal(writesBeforeLastPage, 2, "two batches were saved before the feed's last page was fetched");
+  assert.equal(res.fullCopy.stored, 12);
+  assert.equal(res.fullCopy.skippedForTime, 0);
+});
+
+test("feeds running side by side share the one deadline", async () => {
+  const sb = fakeSupabase();
+  const slow = slowPages(0);
+  const parseFeed = async (u) => ({ items: u === "A" ? items("a", 3, "a.example") : items("b", 3, "b.example") });
+  // Time runs out while both feeds are under way: the clock passes the deadline after the first pages.
+  const fetchImpl = async (url, opts) => {
+    const r = await slow.fetchImpl(url, opts);
+    if (!url.endsWith("/robots.txt")) slow.advance(FULL_COPY_BUDGET_MS / 2);
+    return r;
+  };
+  const res = await ingestAll([pageFeed("A"), pageFeed("B")], sb, { parseFeed, fetchImpl, clock: slow.clock, now: NOW });
+  assert.equal(slow.fetched.length, 2, "one page per feed, then the shared deadline stops both");
+  assert.equal(res.fullCopy.skippedForTime, 4);
+  assert.equal(res.fullCopy.stored, 2);
+});
+
+test("full-text feeds send no page request, so the deadline does not hold them back", async () => {
+  const sb = fakeSupabase();
+  let reads = 0;
+  const clock = () => (reads++ ? FULL_COPY_BUDGET_MS * 2 : 0); // past the deadline right after the run starts
+  const feed = { name: "Partner", url: "u", category: "top", fullCopy: { allowed: true, method: "feed" } };
+  const res = await ingestAll([feed], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, clock, now: NOW });
+  assert.equal(res.fullCopy.stored, 2);
+  assert.equal(res.fullCopy.skippedForTime, 0);
+});
+
+test("a failed batch write says so and is not counted as stored; the other batches still land", async () => {
+  const sb = fakeSupabase();
+  const from = sb.from;
+  let bodyUpserts = 0;
+  sb.from = (table) => {
+    const b = from(table);
+    if (table !== "story_bodies") return b;
+    const upsert = b.upsert;
+    b.upsert = async (rows, opts) => (++bodyUpserts === 1
+      ? (sb.calls.push({ table, op: "upsert", rows, opts }), { error: { message: "boom" } })
+      : upsert(rows, opts));
+    return b;
+  };
+  const slow = slowPages(1);
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("p", 7) }), fetchImpl: slow.fetchImpl, clock: slow.clock, now: NOW });
+  assert.equal(bodyUpserts, 2);
+  assert.deepEqual(res.fullCopy.failed, ["write"]);
+  assert.equal(res.fullCopy.stored, 7 - BODY_WRITE_BATCH, "only the rows actually written are counted");
+  assert.ok(res.errors.includes("supabase (story_bodies write, Partner): boom"));
 });
 
 // ── Old stories clean-up (PP-14) ───────────────────────────────────────────

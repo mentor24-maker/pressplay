@@ -15,3 +15,9 @@ outlet's feeds share one limit and take turns, one page at a time. Different
 outlets still download side by side, each with its own limit. A new test
 puts two feeds on one site and checks they stay inside one limit and never
 overlap.
+
+Second round: while this was in review, the one-time-limit change (#18)
+landed on the same code. The two are now combined: outlets share one page
+limit as above, and every outlet still stops starting new pages when the
+run's one overall time limit is nearly used up, saving pages in small
+batches as it goes.
