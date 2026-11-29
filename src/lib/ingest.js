@@ -16,6 +16,8 @@ import {
   fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff, siteOfLink,
   MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, MIN_BODY_CHARS, USER_AGENT,
 } from "./fullCopy.js";
+import { GUID_BATCH } from "./batches.js";
+import { EVENT_WINDOW_HOURS, PAGE_ROWS, linkEvents } from "./events.js";
 
 const parser = new Parser({
   timeout: 15000,
@@ -26,8 +28,8 @@ export { cleanText };
 
 const SNIPPET_MAX = 280;
 const MAX_AGE_HOURS = 48;
-/** story_bodies lookups per request: guids are often long links, and `.in()` puts them all in the URL. */
-export const GUID_BATCH = 50;
+/** story_bodies lookups per request (defined in batches.js, shared with events.js). */
+export { GUID_BATCH };
 /**
  * Stories older than this are deleted every real run (PP-14). They stopped
  * being refreshed after MAX_AGE_HOURS, so they would sit forever with a frozen
@@ -63,13 +65,28 @@ export function snippet(text, max = SNIPPET_MAX) {
 }
 
 /**
- * Attention score v1 (0–100): pure recency decay.
- * v2 ideas: share velocity (social APIs), cross-feed duplication (same story in
- * N feeds = bigger story), search-trend signal, click-through feedback loop.
+ * Attention score (0–100): freshness plus how widely the story is covered (PP-19).
+ * - Freshness, the base: 80 * exp(-ageHours / 12), so 80 when brand new,
+ *   half of that after about 8.3 hours.
+ * - Coverage: COVERAGE_POINTS for each outlet beyond the first in the story's
+ *   event (outlets = different `source` values among the event's stories),
+ *   at most COVERAGE_MAX. One outlet adds nothing.
+ * Freshness tops out at 80, not 100, so a fresh story three outlets carry
+ * never ties a fresh story one outlet ran at a capped 100.
+ * A new story is in no event yet, so ingestion scores it with one outlet;
+ * boostAttention adds the coverage once events are grouped.
+ * Later ideas: share velocity, search trends, click-through.
  */
-export function attentionScore(publishedAt, now = Date.now()) {
+export const FRESHNESS_MAX = 80;
+export const COVERAGE_POINTS = 5;
+export const COVERAGE_MAX = 20;
+
+export function attentionScore(publishedAt, now = Date.now(), outlets = 1) {
   const ageH = Math.max(0, (now - publishedAt.getTime()) / 36e5);
-  return Math.round(100 * Math.exp(-ageH / 12)); // half-life ≈ 8.3h
+  const freshness = FRESHNESS_MAX * Math.exp(-ageH / 12);
+  const extra = Math.max(0, Math.floor(Number(outlets) || 1) - 1);
+  const coverage = Math.min(COVERAGE_MAX, COVERAGE_POINTS * extra);
+  return Math.min(100, Math.max(0, Math.round(freshness + coverage)));
 }
 
 /** Normalize one rss-parser item into a story row. Returns null to skip. */
@@ -343,4 +360,94 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
   }
 
   return { fetched: rows.length, written, errors, rows, fullCopy, storyCleanUp };
+}
+
+/**
+ * The coverage step of ingestion (PP-19): run after linkEvents, since a
+ * story's event is only known once grouping has placed it. Reads the stories
+ * of the last EVENT_WINDOW_HOURS and their story_events links, counts the
+ * different outlets (`source`) per event, works out each story's score with
+ * attentionScore, and writes back only the stories whose score changed.
+ * A story with no event counts as one outlet.
+ * Writes go one score at a time, GUID_BATCH stories per request (scores run
+ * 0–100, so there are few distinct values): an update, never an upsert, so
+ * nothing but `attention` is ever touched.
+ * Never throws. Returns { considered, updated, errors, failed }: `failed`
+ * names the step that did not work, so the report never shows a 0 as if all
+ * was well.
+ */
+export async function boostAttention(supabase, { now = Date.now() } = {}) {
+  const res = { considered: 0, updated: 0, errors: [], failed: null };
+  const fail = (step, error) => { res.errors.push(`supabase (attention ${step}): ${error.message}`); res.failed = step; return res; };
+  const since = new Date(now - EVENT_WINDOW_HOURS * 36e5).toISOString();
+
+  try {
+    const stories = [];
+    for (let from = 0; ; from += PAGE_ROWS) {
+      const { data, error } = await supabase
+        .from("stories").select("guid,source,published_at,attention")
+        .gte("published_at", since).order("published_at", { ascending: true }).order("guid", { ascending: true })
+        .range(from, from + PAGE_ROWS - 1);
+      if (error) return fail("read stories", error);
+      stories.push(...(data || []));
+      if (!data || data.length < PAGE_ROWS) break;
+    }
+    res.considered = stories.length;
+    if (!stories.length) return res;
+
+    const eventOf = new Map();
+    const guids = stories.map((s) => s.guid);
+    for (let i = 0; i < guids.length; i += GUID_BATCH) {
+      const { data, error } = await supabase.from("story_events").select("story_guid,event_key").in("story_guid", guids.slice(i, i + GUID_BATCH));
+      if (error) return fail("read links", error);
+      for (const d of data || []) eventOf.set(d.story_guid, d.event_key);
+    }
+
+    const outletsOf = new Map(); // event key -> Set of sources
+    for (const s of stories) {
+      const key = eventOf.get(s.guid);
+      if (key == null) continue;
+      if (!outletsOf.has(key)) outletsOf.set(key, new Set());
+      outletsOf.get(key).add(s.source);
+    }
+
+    const byScore = new Map(); // new score -> guids that need it
+    for (const s of stories) {
+      const at = new Date(s.published_at);
+      if (Number.isNaN(at.getTime())) continue;
+      const key = eventOf.get(s.guid);
+      const score = attentionScore(at, now, key == null ? 1 : outletsOf.get(key).size);
+      if (score === s.attention) continue;
+      if (!byScore.has(score)) byScore.set(score, []);
+      byScore.get(score).push(s.guid);
+    }
+
+    for (const [score, list] of byScore) {
+      for (let i = 0; i < list.length; i += GUID_BATCH) {
+        const batch = list.slice(i, i + GUID_BATCH);
+        const { error, count } = await supabase.from("stories")
+          .update({ attention: score }, { count: "exact" }).in("guid", batch);
+        if (error) return fail("write scores", error);
+        res.updated += count ?? batch.length;
+      }
+    }
+    return res;
+  } catch (err) {
+    return fail("step", err);
+  }
+}
+
+/**
+ * The two steps after the stories are saved, in order: group stories into
+ * events (linkEvents), then raise the scores of stories several outlets
+ * carry (boostAttention). The boost needs the events, so when grouping
+ * failed it does not run, and `attention.failed` says it was skipped.
+ * Used by both scripts/ingest.mjs and the cron route. Never throws.
+ */
+export async function groupAndBoost(supabase, { now = Date.now(), link = linkEvents, boost = boostAttention } = {}) {
+  const events = await link(supabase, { now });
+  if (events.failed) {
+    return { events, attention: { considered: 0, updated: 0, errors: [], failed: "skipped (event grouping failed)" } };
+  }
+  return { events, attention: await boost(supabase, { now }) };
 }

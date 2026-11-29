@@ -7,9 +7,8 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { ingestAll } from "@/lib/ingest";
+import { ingestAll, groupAndBoost } from "@/lib/ingest";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { linkEvents } from "@/lib/events";
 import { cronRefusal } from "@/lib/cronAuth";
 
 export const maxDuration = 60;
@@ -22,12 +21,15 @@ export async function GET(request) {
   const supabase = supabaseAdmin();
   // fullCopy is counts only; the text itself never leaves the server.
   const { fetched, written, errors, fullCopy, storyCleanUp } = await ingestAll(feeds, supabase);
-  // Group the last 48 hours of stories into events (private tables; counts only here).
+  // Group the last 48 hours of stories into events (private tables; counts only here),
+  // then raise the scores of stories several outlets carry (skipped if grouping failed).
   let events = null;
+  let attention = null;
   if (supabase) {
-    const ev = await linkEvents(supabase);
-    errors.push(...ev.errors);
+    const { events: ev, attention: at } = await groupAndBoost(supabase);
+    errors.push(...ev.errors, ...at.errors);
     events = { considered: ev.considered, linked: ev.linked, newEvents: ev.newEvents, failed: ev.failed };
+    attention = { considered: at.considered, updated: at.updated, failed: at.failed };
   }
-  return Response.json({ ok: true, fetched, written, fullCopy, storyCleanUp, events, dryRun: !supabase, errors });
+  return Response.json({ ok: true, fetched, written, fullCopy, storyCleanUp, events, attention, dryRun: !supabase, errors });
 }

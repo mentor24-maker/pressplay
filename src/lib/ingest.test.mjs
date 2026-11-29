@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
-  FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH,
+  FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH, attentionScore, boostAttention, groupAndBoost,
 } from "./ingest.js";
+import { PAGE_ROWS } from "./events.js";
 import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, siteOfLink } from "./fullCopy.js";
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
@@ -461,4 +462,183 @@ test("if the games or predictions cannot be read, no story is deleted and the ru
     assert.ok(res.errors.includes(`supabase (stories clean-up skipped, could not read ${table}): boom`));
     assert.equal(res.written, 2);
   }
+});
+
+// ── PP-19: attention counts how many outlets carry a story ──────────────────
+
+test("attentionScore: freshness tops out at 80, each outlet beyond the first adds 5, at most 20", () => {
+  for (const ageH of [0, 1, 6, 12, 30, 47]) {
+    const at = new Date(NOW - ageH * 36e5);
+    const base = Math.round(80 * Math.exp(-ageH / 12));
+    assert.equal(attentionScore(at, NOW), base, `one outlet, ${ageH}h old`);
+    assert.equal(attentionScore(at, NOW, 1), base);
+    assert.equal(attentionScore(at, NOW, 2), Math.round(80 * Math.exp(-ageH / 12) + 5));
+    assert.equal(attentionScore(at, NOW, 3), Math.round(80 * Math.exp(-ageH / 12) + 10));
+    assert.equal(attentionScore(at, NOW, 5), Math.round(80 * Math.exp(-ageH / 12) + 20));
+    assert.equal(attentionScore(at, NOW, 40), attentionScore(at, NOW, 5), "capped at 20 extra");
+  }
+  assert.equal(attentionScore(new Date(NOW), NOW, 99), 100, "never above 100");
+  assert.equal(attentionScore(new Date(NOW + 5 * 36e5), NOW, 1), 80, "a future date counts as brand new");
+  assert.equal(attentionScore(new Date(NOW - 10_000 * 36e5), NOW, 1), 0, "never below 0");
+  assert.equal(attentionScore(new Date(NOW), NOW, 3) > attentionScore(new Date(NOW), NOW, 1), true, "fresh + 3 outlets never ties fresh + 1");
+});
+
+test("normalizeItem scores a new story with one outlet (it is in no event yet)", () => {
+  const item = { title: "T", link: "https://x.example/a", isoDate: new Date(NOW - 2 * 36e5).toISOString() };
+  assert.equal(normalizeItem(item, { name: "Wire", category: "top" }, NOW).attention, attentionScore(new Date(NOW - 2 * 36e5), NOW, 1));
+});
+
+/**
+ * A stand-in Supabase holding `stories` rows and `story_events` links, for
+ * the boost step. Updates change the stored rows, so a second run sees them.
+ * `fail` keys: "stories:select", "story_events:select", "stories:update".
+ */
+function boostSupabase({ stories = [], links = [], fail = {} } = {}) {
+  const calls = [];
+  const rows = stories.map((s) => ({ ...s }));
+  const from = (table) => {
+    const q = { table, op: null };
+    const run = () => {
+      calls.push(q);
+      if (fail[`${table}:${q.op}`]) return { error: { message: "boom" } };
+      if (table === "stories" && q.op === "update") {
+        const hit = rows.filter((r) => q.vals.includes(r.guid));
+        for (const r of hit) Object.assign(r, q.patch);
+        return { error: null, count: hit.length };
+      }
+      if (table === "stories") {
+        const list = rows.filter((r) => r.published_at >= q.since)
+          .sort((a, b) => a.published_at.localeCompare(b.published_at) || a.guid.localeCompare(b.guid));
+        const [a, z] = q.range || [0, Infinity];
+        return { data: list.slice(a, z + 1).map((r) => ({ ...r })), error: null };
+      }
+      if (table === "story_events") return { data: links.filter((l) => q.vals.includes(l.story_guid)), error: null };
+      return { data: [], error: null };
+    };
+    const b = {
+      select: (cols) => { q.op = "select"; q.cols = cols; return b; },
+      update: (patch, opts) => { q.op = "update"; q.patch = patch; q.opts = opts; return b; },
+      gte: (col, v) => { q.since = v; return b; },
+      in: (col, vals) => { q.vals = vals; return b; },
+      order: () => b,
+      range: (a, z) => { q.range = [a, z]; return b; },
+      then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
+    };
+    return b;
+  };
+  return { from, calls, rows };
+}
+
+const iso = (hoursAgo) => new Date(NOW - hoursAgo * 36e5).toISOString();
+const story = (guid, source, hoursAgo = 2, attention = attentionScore(new Date(NOW - hoursAgo * 36e5), NOW)) =>
+  ({ guid, source, published_at: iso(hoursAgo), attention });
+
+test("a story three outlets carry outranks an equally fresh story from one outlet", async () => {
+  const sb = boostSupabase({
+    stories: [story("a1", "AP"), story("a2", "BBC"), story("a3", "NPR"), story("solo", "AP")],
+    links: [
+      { story_guid: "a1", event_key: "E" }, { story_guid: "a2", event_key: "E" }, { story_guid: "a3", event_key: "E" },
+      { story_guid: "solo", event_key: "solo" },
+    ],
+  });
+  const before = sb.rows.find((r) => r.guid === "solo").attention;
+  assert.equal(sb.rows.find((r) => r.guid === "a1").attention, before, "equal before the boost");
+
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.failed, null);
+  assert.deepEqual(res.errors, []);
+  assert.equal(res.considered, 4);
+  assert.equal(res.updated, 3, "the three covered stories, not the lone one");
+  const get = (g) => sb.rows.find((r) => r.guid === g).attention;
+  assert.equal(get("a1"), before + 10);
+  assert.equal(get("solo"), before);
+  assert.ok(get("a1") > get("solo"), "the widely covered story ranks higher");
+});
+
+test("three stories from the same outlet in one event get no boost (outlets, not stories, are counted)", async () => {
+  const sb = boostSupabase({
+    stories: [story("s1", "AP"), story("s2", "AP"), story("s3", "AP")],
+    links: ["s1", "s2", "s3"].map((g) => ({ story_guid: g, event_key: "E" })),
+  });
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.failed, null);
+  assert.equal(res.updated, 0);
+  assert.equal(sb.calls.filter((c) => c.op === "update").length, 0, "nothing written");
+  for (const r of sb.rows) assert.equal(r.attention, attentionScore(new Date(r.published_at), NOW, 1));
+});
+
+test("a story already holding the right score is not written again", async () => {
+  const right = attentionScore(new Date(iso(3)), NOW, 2);
+  const sb = boostSupabase({
+    stories: [story("x1", "AP", 3, right), story("x2", "BBC", 3, 0), story("lone", "NPR", 5)],
+    links: [{ story_guid: "x1", event_key: "E" }, { story_guid: "x2", event_key: "E" }],
+  });
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.updated, 1);
+  const updates = sb.calls.filter((c) => c.op === "update");
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0].vals, ["x2"], "only the story whose score changed");
+  assert.deepEqual(updates[0].patch, { attention: right }, "only attention is written");
+
+  const again = await boostAttention(sb, { now: NOW });
+  assert.equal(again.updated, 0, "a second run writes nothing");
+  assert.equal(sb.calls.filter((c) => c.op === "update").length, 1);
+});
+
+test("a story with no event yet counts as one outlet, and a stale frozen score is brought up to date", async () => {
+  const sb = boostSupabase({ stories: [story("old", "AP", 20, 99)] });
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.updated, 1);
+  assert.equal(sb.rows[0].attention, attentionScore(new Date(iso(20)), NOW, 1));
+});
+
+test("the boost step reads only the event window, reads links in batches and pages through stories", async () => {
+  const n = PAGE_ROWS + 30;
+  const stories = Array.from({ length: n }, (_, k) => story(`g${String(k).padStart(5, "0")}`, k % 2 ? "AP" : "BBC", 1 + (k % 40)));
+  stories.push(story("ancient", "AP", 200));
+  const links = stories.map((s, k) => ({ story_guid: s.guid, event_key: `E${Math.floor(k / 2)}` })); // pairs: AP + BBC
+  const sb = boostSupabase({ stories, links });
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.failed, null);
+  assert.equal(res.considered, n, "the story outside the window is not looked at");
+  const reads = sb.calls.filter((c) => c.table === "stories" && c.op === "select");
+  assert.equal(reads.length, 2, "two pages of stories");
+  assert.equal(reads[0].since, new Date(NOW - 48 * 36e5).toISOString());
+  for (const c of sb.calls.filter((c) => c.table === "story_events")) assert.ok(c.vals.length <= GUID_BATCH);
+  for (const c of sb.calls.filter((c) => c.op === "update")) assert.ok(c.vals.length <= GUID_BATCH);
+  assert.equal(sb.rows.find((r) => r.guid === "ancient").attention, stories.at(-1).attention, "outside the window: untouched");
+  assert.ok(sb.rows.filter((r) => r.guid !== "ancient").every((r) => r.attention === attentionScore(new Date(r.published_at), NOW, 2)));
+});
+
+test("a failed read or write in the boost step names the step, never a bare 0", async () => {
+  const base = () => ({
+    stories: [story("a", "AP"), story("b", "BBC")],
+    links: [{ story_guid: "a", event_key: "E" }, { story_guid: "b", event_key: "E" }],
+  });
+  for (const [key, step] of [["stories:select", "read stories"], ["story_events:select", "read links"], ["stories:update", "write scores"]]) {
+    const res = await boostAttention(boostSupabase({ ...base(), fail: { [key]: true } }), { now: NOW });
+    assert.equal(res.failed, step, key);
+    assert.ok(res.errors.some((e) => e.includes(`attention ${step}`) && e.includes("boom")), `${key}: the error is listed`);
+    assert.equal(res.updated, 0);
+  }
+  const thrown = await boostAttention({ from: () => { throw new Error("client gone"); } }, { now: NOW });
+  assert.equal(thrown.failed, "step");
+  assert.match(thrown.errors[0], /client gone/);
+});
+
+test("the boost runs right after event grouping, and is skipped when grouping failed", async () => {
+  const order = [];
+  const link = async () => { order.push("link"); return { considered: 2, linked: 2, newEvents: 1, errors: [], failed: null }; };
+  const boost = async () => { order.push("boost"); return { considered: 2, updated: 2, errors: [], failed: null }; };
+  const ok = await groupAndBoost({}, { now: NOW, link, boost });
+  assert.deepEqual(order, ["link", "boost"]);
+  assert.equal(ok.attention.updated, 2);
+
+  order.length = 0;
+  const badLink = async () => { order.push("link"); return { considered: 0, linked: 0, newEvents: 0, errors: ["x"], failed: "read stories" }; };
+  const skipped = await groupAndBoost({}, { now: NOW, link: badLink, boost });
+  assert.deepEqual(order, ["link"], "no boost after a failed grouping");
+  assert.equal(skipped.events.failed, "read stories");
+  assert.match(skipped.attention.failed, /^skipped/);
+  assert.deepEqual(skipped.attention.errors, []);
 });
