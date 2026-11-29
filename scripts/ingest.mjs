@@ -20,8 +20,11 @@ function fullCopyLines(feedList, fc, writing) {
   else {
     const head = `Full copy: on for ${on.length} feed(s) (${on.join(", ")}); ${fc.candidates} candidate stories`;
     if (!writing) lines.push(`${head} (dry run: no article page fetched, nothing stored).`);
-    else if (fc.failed.some((s) => s !== "clean-up")) lines.push(`${head}; storing FAILED (${fc.failed.filter((s) => s !== "clean-up").join(", ")}), see the errors below.`);
-    else lines.push(`${head}, ${fc.stored} newly stored in story_bodies.`);
+    else {
+      const outOfTime = `${fc.skippedForTime} left for the next run (out of time)`;
+      if (fc.failed.some((s) => s !== "clean-up")) lines.push(`${head}; storing FAILED (${fc.failed.filter((s) => s !== "clean-up").join(", ")}), see the errors below; ${outOfTime}.`);
+      else lines.push(`${head}, ${fc.stored} newly stored in story_bodies, ${outOfTime}.`);
+    }
   }
   if (writing) {
     lines.push(fc.failed.includes("clean-up")
