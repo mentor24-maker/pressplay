@@ -36,6 +36,16 @@ test("page text comes from <article> paragraphs only", () => {
   assert.equal(extractArticleText("<p>No article</p><p>here</p>"), "No article\n\nhere");
 });
 
+test("page text comes from the <article> with the most paragraph text, not the first", () => {
+  const card = `<article class="related"><p>Related: a short card.</p></article>`;
+  const story = `<article><h1>Real</h1><p>The real story's first paragraph is long.</p><p>And a second paragraph.</p></article>`;
+  const text = extractArticleText(`<html><main>${card}${story}</main>${card}</html>`);
+  assert.equal(text, "The real story's first paragraph is long.\n\nAnd a second paragraph.");
+  assert.ok(!text.includes("Related"));
+  // A tie goes to the earlier <article>.
+  assert.equal(extractArticleText("<article><p>First.</p></article><article><p>Later.</p></article>"), "First.");
+});
+
 test("robots.txt: our group beats *, longest rule wins, Allow on a tie", () => {
   const robots = `
 User-agent: *
@@ -73,6 +83,19 @@ function fakeFetch(routes) {
   };
   return { impl, calls };
 }
+
+test("robots.txt: our name with a version or in any case still picks our group", () => {
+  const robots = "User-agent: *\nAllow: /\n\nUser-agent: PressPlayToday/0.1\nDisallow: /private/\n";
+  assert.equal(robotsAllows(robots, "/private/x"), false);
+  assert.equal(robotsAllows(robots, "/news/story"), true);
+  for (const name of ["pressplaytoday/2.0", "PRESSPLAYTODAY", "PressPlayToday"]) {
+    assert.equal(robotsAllows(`User-agent: *\nAllow: /\n\nUser-agent: ${name}\nDisallow: /private/\n`, "/private/x"), false, name);
+  }
+  const other = "User-agent: *\nDisallow: /members/\n\nUser-agent: OtherBot/1.0\nDisallow: /private/\n";
+  assert.equal(robotsAllows(other, "/private/x"), true, "another reader's group is not ours");
+  assert.equal(robotsAllows(other, "/members/x"), false, "the * rules apply");
+  assert.equal(robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: pressplay\nDisallow: /\n", "/a"), true, "a partial name is not us");
+});
 
 test("a page robots.txt disallows is never fetched", async () => {
   const { impl, calls } = fakeFetch({
