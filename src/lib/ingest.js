@@ -39,6 +39,20 @@ export const STORY_RETENTION_DAYS = 14;
 export const STORY_ID_PAGE = 1000;
 /** Tables whose rows cascade from a story: a story any of them points to is never cleaned up. */
 const STORY_KEEPERS = ["games", "predictions"];
+/**
+ * The whole full-copy step's time allowance, measured from the start of
+ * ingestAll and shared by every feed (PP-16). The scheduled run is cut off at
+ * 60 seconds (the route's maxDuration); this leaves room for event grouping,
+ * which runs after it, and for a page started just before the deadline.
+ */
+export const FULL_COPY_BUDGET_MS = 40_000;
+/**
+ * Time a page request may need: fetchPageBody's own 10-second limit per
+ * request. With less than this left before the deadline, no new page starts.
+ */
+export const PAGE_TIME_NEEDED_MS = 10_000;
+/** story_bodies rows per write: fetched text is saved as it comes in, not only when a feed finishes. */
+export const BODY_WRITE_BATCH = 5;
 
 /** Truncate at a word boundary. */
 export function snippet(text, max = SNIPPET_MAX) {
@@ -130,10 +144,26 @@ export async function ingestXml(xml, feed, now = Date.now()) {
  * MAX_PAGES_PER_FEED pages are stored and at most MAX_PAGE_ATTEMPTS_PER_FEED
  * page requests are sent, so links that keep failing cannot block the
  * stories behind them. Errors name the feed and the link, never the text.
+ * No page request starts once less than PAGE_TIME_NEEDED_MS is left before
+ * `deadline` (read from `clock`); each such page is counted in
+ * `skippedForTime` and waits for the next run. When `onBatch` is given, it is
+ * awaited with every BODY_WRITE_BATCH new rows, and once more with whatever
+ * is left at the end, so rows are saved while the feed is still going.
  */
-export async function resolveBodies(candidates, { already = new Set(), fetchImpl = fetch, now = Date.now(), robotsCache = new Map() } = {}) {
+export async function resolveBodies(candidates, {
+  already = new Set(), fetchImpl = fetch, now = Date.now(), robotsCache = new Map(),
+  deadline = Infinity, clock = Date.now, onBatch = null,
+} = {}) {
   const rows = [];
   const errors = [];
+  let skippedForTime = 0;
+  let pending = [];
+  const flush = async () => {
+    if (!onBatch || !pending.length) return;
+    const batch = pending;
+    pending = [];
+    await onBatch(batch);
+  };
   const seen = new Set(already);
   const storedBySource = new Map();
   const requestsBySource = new Map();
@@ -145,6 +175,7 @@ export async function resolveBodies(candidates, { already = new Set(), fetchImpl
     if (c.method === "page") {
       const requests = requestsBySource.get(c.source) || 0;
       if ((storedBySource.get(c.source) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
+      if (deadline - clock() < PAGE_TIME_NEEDED_MS) { skippedForTime++; continue; } // out of time: the next run fetches it
       // Count page requests (each redirect hop is one); robots.txt reads are cached per site and not counted.
       let sent = 0;
       const counting = (url, opts) => { if (!String(url).endsWith("/robots.txt")) sent++; return fetchImpl(url, opts); };
@@ -158,9 +189,13 @@ export async function resolveBodies(candidates, { already = new Set(), fetchImpl
       continue;
     }
     storedBySource.set(c.source, (storedBySource.get(c.source) || 0) + 1);
-    rows.push({ story_guid: c.story_guid, body: text, method: c.method, source: c.source, fetched_at: fetchedAt });
+    const row = { story_guid: c.story_guid, body: text, method: c.method, source: c.source, fetched_at: fetchedAt };
+    rows.push(row);
+    pending.push(row);
+    if (pending.length >= BODY_WRITE_BATCH) await flush();
   }
-  return { rows, errors };
+  await flush();
+  return { rows, errors, skippedForTime };
 }
 
 /**
@@ -216,8 +251,12 @@ function uniqueByGuid(rows) {
  * Stories older than STORY_RETENTION_DAYS are deleted every run too (except
  * those a game or prediction points to); `storyCleanUp` says how many, or
  * `failed: true` (with `removed: null`) when that step did not work.
+ * Full copy has one deadline for the whole run, FULL_COPY_BUDGET_MS after the
+ * start (read from `clock`); `fullCopy.skippedForTime` counts the pages it
+ * left for the next run.
  */
-export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl = fetch, now = Date.now() } = {}) {
+export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl = fetch, now = Date.now(), clock = Date.now } = {}) {
+  const deadline = clock() + FULL_COPY_BUDGET_MS;
   const results = await Promise.all(feeds.map((f) => ingestFeed(f, { parseFeed, now })));
   const rows = uniqueByGuid(results.flatMap((r) => r.stories));
   const candidates = results.flatMap((r) => r.candidates);
@@ -226,7 +265,7 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
   let written = 0;
   // `failed` names each story_bodies step that did not work this run, so the
   // report says so instead of printing a count of zero as if all was well.
-  const fullCopy = { candidates: candidates.length, stored: 0, deleted: 0, failed: [] };
+  const fullCopy = { candidates: candidates.length, stored: 0, deleted: 0, skippedForTime: 0, failed: [] };
   const storyCleanUp = { removed: 0, failed: false };
   if (!supabase) return { fetched: rows.length, written, errors, rows, fullCopy, storyCleanUp };
 
@@ -266,22 +305,24 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
     if (!readOk) fullCopy.failed.push("read");
     else {
       // Each feed is a different outlet, so feeds fetch side by side (one
-      // page at a time within a feed), and each feed's rows are written the
-      // moment that feed is done: a run cut short by the time limit keeps
-      // what it already fetched instead of losing it all.
+      // page at a time within a feed), all against the one deadline, and rows
+      // are written in small batches as they come in: a run cut short by the
+      // time limit keeps what it already fetched instead of losing it all.
       const bySource = new Map();
       for (const c of candidates) bySource.set(c.source, [...(bySource.get(c.source) || []), c]);
       const robotsCache = new Map();
       let writeFailed = false;
       await Promise.all([...bySource.values()].map(async (group) => {
-        const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache });
+        const onBatch = async (batch) => {
+          const up = await supabase
+            .from("story_bodies")
+            .upsert(batch, { onConflict: "story_guid", ignoreDuplicates: true, count: "exact" });
+          if (up.error) { errors.push(`supabase (story_bodies write, ${group[0].source}): ${up.error.message}`); writeFailed = true; }
+          else fullCopy.stored += up.count ?? batch.length;
+        };
+        const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache, deadline, clock, onBatch });
         errors.push(...resolved.errors);
-        if (!resolved.rows.length) return;
-        const up = await supabase
-          .from("story_bodies")
-          .upsert(resolved.rows, { onConflict: "story_guid", ignoreDuplicates: true, count: "exact" });
-        if (up.error) { errors.push(`supabase (story_bodies write, ${group[0].source}): ${up.error.message}`); writeFailed = true; }
-        else fullCopy.stored += up.count ?? resolved.rows.length;
+        fullCopy.skippedForTime += resolved.skippedForTime;
       }));
       if (writeFailed) fullCopy.failed.push("write");
     }
