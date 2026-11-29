@@ -74,7 +74,7 @@
  * same way. PP-5 should skip events that have no stories.
  */
 import { cleanText } from "./text.js";
-import { GUID_BATCH } from "./ingest.js";
+import { GUID_BATCH } from "./batches.js";
 
 export const EVENT_WINDOW_HOURS = 48;
 export const MIN_SHARED_TITLE = 2;

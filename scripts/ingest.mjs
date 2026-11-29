@@ -6,11 +6,11 @@
  *   node scripts/ingest.mjs --local    → parse scripts/sample/sample-feed.xml (offline, no network)
  */
 import { readFileSync } from "node:fs";
-import { ingestAll, ingestXml, STORY_RETENTION_DAYS } from "../src/lib/ingest.js";
+import { ingestAll, ingestXml, groupAndBoost, STORY_RETENTION_DAYS } from "../src/lib/ingest.js";
 import { fullCopyPolicy } from "../src/lib/fullCopy.js";
 import { fullCopyLines } from "../src/lib/ingestReport.js";
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
-import { linkEvents, countEvents, EVENT_WINDOW_HOURS } from "../src/lib/events.js";
+import { countEvents, EVENT_WINDOW_HOURS } from "../src/lib/events.js";
 import { shiftPubDates } from "../src/lib/sampleDates.js";
 
 /** Fresh stories per category, every defined category shown (0 when a category got none). */
@@ -48,12 +48,17 @@ if (supabase) {
     ? `Clean-up of stories older than ${STORY_RETENTION_DAYS} days FAILED, see the errors below.`
     : `Clean-up: ${storyCleanUp.removed} stories older than ${STORY_RETENTION_DAYS} days removed (any with a game or prediction kept).`);
   console.log(`Upserted ${written} rows into stories`);
-  // Group the last 48 hours of stories into events (private tables).
-  const ev = await linkEvents(supabase);
+  // Group the last 48 hours of stories into events (private tables), then
+  // raise the scores of stories several outlets carry (skipped if grouping failed).
+  const { events: ev, attention: at } = await groupAndBoost(supabase);
   console.log(ev.failed
     ? `Events: grouping FAILED (${ev.failed}):`
     : `Events: ${ev.considered} stories from the last ${EVENT_WINDOW_HOURS}h looked at; ${ev.linked} newly placed, ${ev.newEvents} new event(s).`);
   ev.errors.forEach((e) => console.log("  ×", e));
+  console.log(at.failed
+    ? (at.failed.startsWith("skipped") ? "Attention: coverage boost skipped, because event grouping FAILED." : `Attention: coverage boost FAILED (${at.failed}):`)
+    : `Attention: ${at.considered} stories from the last ${EVENT_WINDOW_HOURS}h scored; ${at.updated} score(s) changed to count how many outlets carry each story.`);
+  at.errors.forEach((e) => console.log("  ×", e));
 } else {
   const ev = countEvents(rows);
   console.log(categoryLine(rows));
