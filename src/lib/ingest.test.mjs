@@ -165,6 +165,12 @@ test("the stored-already lookup goes in batches", async () => {
 });
 
 const pageHtml = (n) => `<article><p>${LONG}</p><p>Page ${n}.</p></article>`;
+/** An article page the way a real server sends one: typed as HTML, its body a stream. */
+const htmlReply = (url) => ({
+  ok: true, status: 200,
+  headers: { get: (h) => (h.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null) },
+  body: new Response(pageHtml(url)).body,
+});
 const okRobots = { ok: true, status: 200, text: async () => "User-agent: *\nAllow: /" };
 const pageFeed = (name) => ({ name, url: name, category: "top", fullCopy: { allowed: true, method: "page" } });
 const items = (prefix, n, host = "news.example") => Array.from({ length: n }, (_, i) => ({
@@ -191,7 +197,7 @@ test("failing links do not use up the stored-page budget, and a repeated guid is
   const fetchImpl = async (url) => {
     if (url.endsWith("/robots.txt")) return okRobots;
     fetched.push(url);
-    return url.includes("/bad") ? { ok: false, status: 500 } : { ok: true, status: 200, text: async () => pageHtml(url) };
+    return url.includes("/bad") ? { ok: false, status: 500 } : htmlReply(url);
   };
   const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: feedItems }), fetchImpl, now: NOW });
   const up = sb.calls.find((c) => c.table === "story_bodies" && c.op === "upsert");
@@ -220,7 +226,7 @@ test("each feed's full copy is written as soon as that feed is done, not after e
   const fetchImpl = async (url) => {
     if (url.endsWith("/robots.txt")) return okRobots;
     if (url.includes("slow.example")) await slowGate;
-    return { ok: true, status: 200, text: async () => pageHtml(url) };
+    return htmlReply(url);
   };
   const parseFeed = async (u) => ({ items: u === "Fast" ? items("f", 2, "fast.example") : items("s", 2, "slow.example") });
   const run = ingestAll([pageFeed("Slow"), pageFeed("Fast")], sb, { parseFeed, fetchImpl, now: NOW });

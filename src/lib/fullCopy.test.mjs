@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fullCopyPolicy, htmlToText, bodyFromFeedItem, extractArticleText,
-  robotsAllows, fetchPageBody, retentionCutoff, RETENTION_DAYS, MAX_REDIRECTS,
+  robotsAllows, fetchPageBody, retentionCutoff, RETENTION_DAYS, MAX_REDIRECTS, MAX_PAGE_BYTES,
 } from "./fullCopy.js";
 
 test("full copy is off unless a feed says allowed: true with a known method", () => {
@@ -36,6 +36,16 @@ test("page text comes from <article> paragraphs only", () => {
   assert.equal(extractArticleText("<p>No article</p><p>here</p>"), "No article\n\nhere");
 });
 
+test("page text comes from the <article> with the most paragraph text, not the first", () => {
+  const card = `<article class="related"><p>Related: a short card.</p></article>`;
+  const story = `<article><h1>Real</h1><p>The real story's first paragraph is long.</p><p>And a second paragraph.</p></article>`;
+  const text = extractArticleText(`<html><main>${card}${story}</main>${card}</html>`);
+  assert.equal(text, "The real story's first paragraph is long.\n\nAnd a second paragraph.");
+  assert.ok(!text.includes("Related"));
+  // A tie goes to the earlier <article>.
+  assert.equal(extractArticleText("<article><p>First.</p></article><article><p>Later.</p></article>"), "First.");
+});
+
 test("robots.txt: our group beats *, longest rule wins, Allow on a tie", () => {
   const robots = `
 User-agent: *
@@ -63,11 +73,29 @@ function fakeFetch(routes) {
     const r = routes[url];
     if (r === undefined) return { ok: false, status: 404, text: async () => "" };
     if (r instanceof Error) throw r;
-    const headers = { get: (h) => (h.toLowerCase() === "location" ? r.location ?? null : null) };
-    return { ok: (r.status ?? 200) < 300, status: r.status ?? 200, headers, text: async () => r.body ?? "" };
+    // Like a real server: a page says it is HTML and its body is a stream.
+    const sent = { location: r.location ?? null, "content-type": r.type ?? "text/html; charset=utf-8" };
+    const headers = { get: (h) => sent[h.toLowerCase()] ?? null };
+    return {
+      ok: (r.status ?? 200) < 300, status: r.status ?? 200, headers,
+      body: new Response(r.body ?? "").body, text: async () => r.body ?? "",
+    };
   };
   return { impl, calls };
 }
+
+test("robots.txt: our name with a version or in any case still picks our group", () => {
+  const robots = "User-agent: *\nAllow: /\n\nUser-agent: PressPlayToday/0.1\nDisallow: /private/\n";
+  assert.equal(robotsAllows(robots, "/private/x"), false);
+  assert.equal(robotsAllows(robots, "/news/story"), true);
+  for (const name of ["pressplaytoday/2.0", "PRESSPLAYTODAY", "PressPlayToday"]) {
+    assert.equal(robotsAllows(`User-agent: *\nAllow: /\n\nUser-agent: ${name}\nDisallow: /private/\n`, "/private/x"), false, name);
+  }
+  const other = "User-agent: *\nDisallow: /members/\n\nUser-agent: OtherBot/1.0\nDisallow: /private/\n";
+  assert.equal(robotsAllows(other, "/private/x"), true, "another reader's group is not ours");
+  assert.equal(robotsAllows(other, "/members/x"), false, "the * rules apply");
+  assert.equal(robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: pressplay\nDisallow: /\n", "/a"), true, "a partial name is not us");
+});
 
 test("a page robots.txt disallows is never fetched", async () => {
   const { impl, calls } = fakeFetch({
@@ -147,4 +175,110 @@ test("redirects stop after MAX_REDIRECTS hops, and a page is always fetched with
   const got = await fetchPageBody("https://loop.example/0", { fetchImpl: impl });
   assert.match(got.error, new RegExp(`more than ${MAX_REDIRECTS} redirects`));
   assert.ok(seen.filter((r) => r !== undefined).every((r) => r === "manual"));
+});
+
+/**
+ * A reply whose body is a real ReadableStream that records whether it was
+ * cancelled and how many chunks were pulled from it.
+ */
+function streamReply({ status = 200, headers = {}, chunks = [] }) {
+  const state = { cancelled: false, pulled: 0 };
+  let i = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (i >= chunks.length) { controller.close(); return; }
+      state.pulled++;
+      controller.enqueue(new TextEncoder().encode(chunks[i++]));
+    },
+    cancel() { state.cancelled = true; },
+  }, { highWaterMark: 0 });
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const res = {
+    ok: status >= 200 && status < 300, status, body,
+    headers: { get: (h) => lower[h.toLowerCase()] ?? null },
+    text: async () => { throw new Error("the body must be streamed, never read whole"); },
+  };
+  return { res, state };
+}
+
+/** robots.txt missing (allows everything); every other URL answers from `pages`. */
+const siteWith = (pages) => async (url) =>
+  url.endsWith("/robots.txt") ? { ok: false, status: 404, headers: { get: () => null }, text: async () => "" } : pages[url]();
+
+test("a PDF reply is refused, not read, and its download is cancelled", async () => {
+  const { res, state } = streamReply({ headers: { "Content-Type": "application/pdf" }, chunks: ["%PDF-1.7 SECRET"] });
+  const got = await fetchPageBody("https://d.example/file.pdf", { fetchImpl: siteWith({ "https://d.example/file.pdf": () => res }) });
+  assert.equal(got.text, "");
+  assert.match(got.error, /not a web page \(application\/pdf\)/);
+  assert.doesNotMatch(got.error, /SECRET/);
+  assert.equal(state.cancelled, true);
+  assert.equal(state.pulled, 0);
+});
+
+test("a reply with no content-type is refused too", async () => {
+  const { res, state } = streamReply({ chunks: ["<p>x</p>"] });
+  const got = await fetchPageBody("https://d.example/s", { fetchImpl: siteWith({ "https://d.example/s": () => res }) });
+  assert.equal(got.text, "");
+  assert.match(got.error, /not a web page/);
+  assert.equal(state.cancelled, true);
+});
+
+test("an oversized HTML reply stops reading at MAX_PAGE_BYTES and is cancelled", async () => {
+  assert.equal(MAX_PAGE_BYTES, 2 * 1024 * 1024);
+  const chunk = "<p>" + "a".repeat(64 * 1024 - 7) + "</p>"; // 64 KB
+  const total = 100; // 6.4 MB on offer, no content-length
+  const { res, state } = streamReply({ headers: { "content-type": "text/html" }, chunks: Array(total).fill(chunk) });
+  const got = await fetchPageBody("https://e.example/big", { fetchImpl: siteWith({ "https://e.example/big": () => res }) });
+  assert.equal(got.text, "");
+  assert.match(got.error, /larger than 2 MB/);
+  assert.equal(state.cancelled, true);
+  assert.ok(state.pulled < total, `stopped after ${state.pulled} of ${total} chunks`);
+  assert.ok(state.pulled <= MAX_PAGE_BYTES / chunk.length + 1);
+});
+
+test("a content-length over the limit is refused before any of the body is read", async () => {
+  const { res, state } = streamReply({
+    headers: { "content-type": "text/html", "content-length": String(MAX_PAGE_BYTES + 1) },
+    chunks: ["<p>x</p>"],
+  });
+  const got = await fetchPageBody("https://e.example/s", { fetchImpl: siteWith({ "https://e.example/s": () => res }) });
+  assert.equal(got.text, "");
+  assert.match(got.error, /larger than 2 MB/);
+  assert.equal(state.cancelled, true);
+  assert.equal(state.pulled, 0);
+});
+
+test("a redirect to another site returns no text and cancels the redirect reply's body", async () => {
+  const { res, state } = streamReply({ status: 302, headers: { location: "https://paywall.example/x" }, chunks: ["<p>moved</p>"] });
+  const got = await fetchPageBody("https://f.example/s", { fetchImpl: siteWith({ "https://f.example/s": () => res }) });
+  assert.equal(got.text, "");
+  assert.match(got.error, /another site/);
+  assert.equal(state.cancelled, true);
+});
+
+test("a followed same-site redirect cancels the redirect reply's body and reads the page", async () => {
+  const hop = streamReply({ status: 301, headers: { location: "/new" }, chunks: ["<p>moved</p>"] });
+  const page = streamReply({ headers: { "content-type": "text/html" }, chunks: ["<article><p>Arrived.</p></article>"] });
+  const got = await fetchPageBody("https://f.example/old", {
+    fetchImpl: siteWith({ "https://f.example/old": () => hop.res, "https://f.example/new": () => page.res }),
+  });
+  assert.deepEqual(got, { text: "Arrived.", error: null });
+  assert.equal(hop.state.cancelled, true);
+});
+
+test("an HTTP 500 returns an error and cancels the body", async () => {
+  const { res, state } = streamReply({ status: 500, headers: { "content-type": "text/html" }, chunks: ["<p>STACK TRACE</p>"] });
+  const got = await fetchPageBody("https://g.example/s", { fetchImpl: siteWith({ "https://g.example/s": () => res }) });
+  assert.deepEqual(got, { text: "", error: "HTTP 500" });
+  assert.equal(state.cancelled, true);
+});
+
+test("a small HTML page in several chunks still returns its text", async () => {
+  const { res, state } = streamReply({
+    headers: { "content-type": "Application/XHTML+XML; charset=UTF-8" },
+    chunks: ["<article><p>Caf", "\u00e9 opens.</p>", "<p>Two.</p></article>"],
+  });
+  const got = await fetchPageBody("https://h.example/s", { fetchImpl: siteWith({ "https://h.example/s": () => res }) });
+  assert.deepEqual(got, { text: "Café opens.\n\nTwo.", error: null });
+  assert.equal(state.cancelled, false);
 });
