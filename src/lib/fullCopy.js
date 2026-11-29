@@ -21,10 +21,10 @@ export const USER_AGENT = "PressPlayToday/0.1 (+https://pressplay.today; feed re
 export const ROBOTS_TOKEN = "pressplaytoday";
 export const RETENTION_DAYS = 30;
 export const METHODS = ["feed", "page"];
-/** Pages STORED per feed per run. This alone does not keep a run inside the 60-second cron limit (see "Not safe to switch on yet" in docs/OVERVIEW.md). */
+/** Pages STORED per outlet (site) per run, however many feeds it has. This alone does not keep a run inside the 60-second cron limit (see "Not safe to switch on yet" in docs/OVERVIEW.md). */
 export const MAX_PAGES_PER_FEED = 15;
 /**
- * Page requests per feed per run, stored or not. A link that fails (HTTP
+ * Page requests per outlet (site) per run, stored or not. A link that fails (HTTP
  * error, too short) does not use up a stored slot, so links that keep failing
  * cannot block the stories behind them; this hard limit keeps the run short.
  * A robots.txt refusal sends no page request and does not count.
@@ -162,6 +162,11 @@ const MAX_PAGE_MB = MAX_PAGE_BYTES / (1024 * 1024);
 
 /** "www.news.example" and "news.example" are the same outlet; anything else is not. */
 const siteOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
+
+/** The outlet a link belongs to, by the same rule as siteOf; null if it is not a readable web address or has no host (mailto:, urn:, data:). */
+export function siteOfLink(link) {
+  try { return siteOf(new URL(link)) || null; } catch { return null; }
+}
 
 /**
  * Fetch one article page's text, honouring robots.txt.

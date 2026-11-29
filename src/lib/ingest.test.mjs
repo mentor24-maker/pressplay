@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ingestAll, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
+  ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH,
 } from "./ingest.js";
-import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS } from "./fullCopy.js";
+import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS, siteOfLink } from "./fullCopy.js";
 import { fullCopyLines } from "./ingestReport.js";
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
@@ -235,6 +235,55 @@ test("page requests per feed stop at MAX_PAGE_ATTEMPTS_PER_FEED; robots refusals
   };
   await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: feedItems }), fetchImpl, now: NOW });
   assert.equal(pageRequests, MAX_PAGE_ATTEMPTS_PER_FEED);
+});
+
+test("two feeds on one outlet share one page-request budget and never fetch from it at once", async () => {
+  const sb = fakeSupabase();
+  let pageRequests = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    pageRequests++;
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    inFlight--;
+    return { ok: false, status: 503 };
+  };
+  const parseFeed = async (u) => ({
+    items: u === "Outlet News" ? items("a", MAX_PAGE_ATTEMPTS_PER_FEED, "www.Outlet.example") : items("b", MAX_PAGE_ATTEMPTS_PER_FEED, "outlet.example"),
+  });
+  const res = await ingestAll([pageFeed("Outlet News"), pageFeed("Outlet Politics")], sb, { parseFeed, fetchImpl, now: NOW });
+  assert.equal(pageRequests, MAX_PAGE_ATTEMPTS_PER_FEED, "both feeds together stay within one outlet's budget");
+  assert.equal(maxInFlight, 1, "one page at a time against that outlet");
+  assert.ok(res.errors.length > 0 && res.errors.every((e) => /^Outlet (News|Politics): full copy for /.test(e)), "errors still start with the feed's name");
+});
+
+test("a full-text feed's stories do not use up the page cap of a page feed on the same outlet", async () => {
+  const feedRows = Array.from({ length: MAX_PAGES_PER_FEED + 5 }, (_, i) => ({
+    story_guid: `f${i}`, url: `https://outlet.example/f${i}`, source: "Outlet Wire", method: "feed", text: LONG,
+  }));
+  const pageRows = Array.from({ length: 5 }, (_, i) => ({
+    story_guid: `p${i}`, url: `https://www.outlet.example/p${i}`, source: "Outlet News", method: "page", text: "",
+  }));
+  let pageRequests = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    pageRequests++;
+    return htmlReply(url);
+  };
+  const { rows } = await resolveBodies([...feedRows, ...pageRows], { fetchImpl, now: NOW });
+  assert.equal(rows.filter((r) => r.method === "feed").length, feedRows.length);
+  assert.equal(pageRequests, pageRows.length, "the page feed still sends its page requests");
+  assert.equal(rows.filter((r) => r.method === "page").length, pageRows.length);
+});
+
+test("a link with no host is not an outlet, so it falls back to its feed name", () => {
+  assert.equal(siteOfLink("https://www.Outlet.example/a"), "outlet.example");
+  for (const link of ["mailto:desk@outlet.example", "urn:uuid:1234", "data:text/plain,hi", "not a link"]) {
+    assert.equal(siteOfLink(link), null, link);
+  }
 });
 
 test("each feed's full copy is written as soon as that feed is done, not after every feed", async () => {
@@ -499,6 +548,19 @@ test("skipped links do not use up the feed's page-request budget", async () => {
   const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: [...bads, ...items("good", 3)] }), fetchImpl: run.fetchImpl, now: NOW });
   assert.equal(res.fullCopy.skippedRecentFailures, MAX_PAGE_ATTEMPTS_PER_FEED);
   assert.equal(run.fetched.length, 3, "the stories behind them are still fetched");
+  assert.equal(res.fullCopy.stored, 3);
+});
+
+test("skipped links on one feed do not use up the page budget an outlet's other feed shares", async () => {
+  const bads = items("bad", MAX_PAGE_ATTEMPTS_PER_FEED, "www.outlet.example");
+  const goods = items("good", 3, "outlet.example");
+  const sb = fakeSupabase({ failedLinks: bads.map((i) => ({ url: i.link, source: "Outlet News", reason: "HTTP 503", failed_at: new Date(NOW - 36e5).toISOString() })) });
+  const run = pageFetcher({ forbidden: bads.map((i) => i.link) });
+  const parseFeed = async (u) => ({ items: u === "Outlet News" ? bads : goods });
+  const res = await ingestAll([pageFeed("Outlet News"), pageFeed("Outlet Politics")], sb, { parseFeed, fetchImpl: run.fetchImpl, now: NOW });
+  assert.equal(siteOfLink(bads[0].link), siteOfLink(goods[0].link), "both feeds are one outlet");
+  assert.equal(res.fullCopy.skippedRecentFailures, MAX_PAGE_ATTEMPTS_PER_FEED);
+  assert.equal(run.fetched.length, 3, "the other feed's stories are still fetched");
   assert.equal(res.fullCopy.stored, 3);
 });
 
