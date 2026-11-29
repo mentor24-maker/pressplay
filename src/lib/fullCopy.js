@@ -152,6 +152,11 @@ const MAX_PAGE_MB = MAX_PAGE_BYTES / (1024 * 1024);
 /** "www.news.example" and "news.example" are the same outlet; anything else is not. */
 const siteOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
 
+/** The outlet a link belongs to, by the same rule as siteOf; null if it is not a readable web address. */
+export function siteOfLink(link) {
+  try { return siteOf(new URL(link)); } catch { return null; }
+}
+
 /**
  * Fetch one article page's text, honouring robots.txt.
  * Returns { text, error }. `error` never contains page text.

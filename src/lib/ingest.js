@@ -13,7 +13,7 @@
 import Parser from "rss-parser";
 import { cleanText } from "./text.js";
 import {
-  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff,
+  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff, siteOfLink,
   MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, MIN_BODY_CHARS, USER_AGENT,
 } from "./fullCopy.js";
 
@@ -124,32 +124,41 @@ export async function ingestXml(xml, feed, now = Date.now()) {
 }
 
 /**
- * Turn one feed's candidates into private `story_bodies` rows: skip stories
- * already stored and guids seen twice, read the text a full-text feed
- * carries, fetch pages (robots.txt honoured). Per feed per run, at most
- * MAX_PAGES_PER_FEED pages are stored and at most MAX_PAGE_ATTEMPTS_PER_FEED
- * page requests are sent, so links that keep failing cannot block the
- * stories behind them. Errors name the feed and the link, never the text.
+ * The key full copy is grouped and capped by: the outlet's site (host name,
+ * lower-cased, leading "www." removed), so two feeds from one outlet share
+ * one budget. A link that is not a readable web address keeps its feed name.
+ */
+const outletOf = (c) => siteOfLink(c.url) ?? `feed:${c.source}`;
+
+/**
+ * Turn candidates into private `story_bodies` rows: skip stories already
+ * stored and guids seen twice, read the text a full-text feed carries, fetch
+ * pages (robots.txt honoured). Per outlet (site, see outletOf) per run, at
+ * most MAX_PAGES_PER_FEED pages are stored and at most
+ * MAX_PAGE_ATTEMPTS_PER_FEED page requests are sent, however many feeds that
+ * outlet has, so links that keep failing cannot block the stories behind
+ * them. Errors name the feed and the link, never the text.
  */
 export async function resolveBodies(candidates, { already = new Set(), fetchImpl = fetch, now = Date.now(), robotsCache = new Map() } = {}) {
   const rows = [];
   const errors = [];
   const seen = new Set(already);
-  const storedBySource = new Map();
-  const requestsBySource = new Map();
+  const storedBySite = new Map();
+  const requestsBySite = new Map();
   const fetchedAt = new Date(now).toISOString();
   for (const c of candidates) {
     if (seen.has(c.story_guid)) continue;
     seen.add(c.story_guid);
     let text = c.text;
+    const site = outletOf(c);
     if (c.method === "page") {
-      const requests = requestsBySource.get(c.source) || 0;
-      if ((storedBySource.get(c.source) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
+      const requests = requestsBySite.get(site) || 0;
+      if ((storedBySite.get(site) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
       // Count page requests (each redirect hop is one); robots.txt reads are cached per site and not counted.
       let sent = 0;
       const counting = (url, opts) => { if (!String(url).endsWith("/robots.txt")) sent++; return fetchImpl(url, opts); };
       const got = await fetchPageBody(c.url, { fetchImpl: counting, robotsCache });
-      requestsBySource.set(c.source, requests + sent);
+      requestsBySite.set(site, requests + sent);
       if (got.error) { errors.push(`${c.source}: full copy for ${c.url}: ${got.error}`); continue; }
       text = got.text;
     }
@@ -157,7 +166,7 @@ export async function resolveBodies(candidates, { already = new Set(), fetchImpl
       errors.push(`${c.source}: full copy for ${c.url}: too short to be the full article, not stored`);
       continue;
     }
-    storedBySource.set(c.source, (storedBySource.get(c.source) || 0) + 1);
+    storedBySite.set(site, (storedBySite.get(site) || 0) + 1);
     rows.push({ story_guid: c.story_guid, body: text, method: c.method, source: c.source, fetched_at: fetchedAt });
   }
   return { rows, errors };
@@ -265,22 +274,23 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
     }
     if (!readOk) fullCopy.failed.push("read");
     else {
-      // Each feed is a different outlet, so feeds fetch side by side (one
-      // page at a time within a feed), and each feed's rows are written the
-      // moment that feed is done: a run cut short by the time limit keeps
-      // what it already fetched instead of losing it all.
-      const bySource = new Map();
-      for (const c of candidates) bySource.set(c.source, [...(bySource.get(c.source) || []), c]);
+      // Candidates are grouped by outlet (the link's site, see outletOf), not
+      // by feed: two feeds from one outlet share one cap and fetch one page
+      // at a time against that site. Different outlets fetch side by side,
+      // and each outlet's rows are written the moment it is done: a run cut
+      // short by the time limit keeps what it already fetched.
+      const bySite = new Map();
+      for (const c of candidates) { const k = outletOf(c); bySite.set(k, [...(bySite.get(k) || []), c]); }
       const robotsCache = new Map();
       let writeFailed = false;
-      await Promise.all([...bySource.values()].map(async (group) => {
+      await Promise.all([...bySite.values()].map(async (group) => {
         const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache });
         errors.push(...resolved.errors);
         if (!resolved.rows.length) return;
         const up = await supabase
           .from("story_bodies")
           .upsert(resolved.rows, { onConflict: "story_guid", ignoreDuplicates: true, count: "exact" });
-        if (up.error) { errors.push(`supabase (story_bodies write, ${group[0].source}): ${up.error.message}`); writeFailed = true; }
+        if (up.error) { errors.push(`supabase (story_bodies write, ${[...new Set(group.map((c) => c.source))].join(", ")}): ${up.error.message}`); writeFailed = true; }
         else fullCopy.stored += up.count ?? resolved.rows.length;
       }));
       if (writeFailed) fullCopy.failed.push("write");

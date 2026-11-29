@@ -219,6 +219,29 @@ test("page requests per feed stop at MAX_PAGE_ATTEMPTS_PER_FEED; robots refusals
   assert.equal(pageRequests, MAX_PAGE_ATTEMPTS_PER_FEED);
 });
 
+test("two feeds on one outlet share one page-request budget and never fetch from it at once", async () => {
+  const sb = fakeSupabase();
+  let pageRequests = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    pageRequests++;
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    inFlight--;
+    return { ok: false, status: 503 };
+  };
+  const parseFeed = async (u) => ({
+    items: u === "Outlet News" ? items("a", MAX_PAGE_ATTEMPTS_PER_FEED, "www.Outlet.example") : items("b", MAX_PAGE_ATTEMPTS_PER_FEED, "outlet.example"),
+  });
+  const res = await ingestAll([pageFeed("Outlet News"), pageFeed("Outlet Politics")], sb, { parseFeed, fetchImpl, now: NOW });
+  assert.equal(pageRequests, MAX_PAGE_ATTEMPTS_PER_FEED, "both feeds together stay within one outlet's budget");
+  assert.equal(maxInFlight, 1, "one page at a time against that outlet");
+  assert.ok(res.errors.length > 0 && res.errors.every((e) => /^Outlet (News|Politics): full copy for /.test(e)), "errors still start with the feed's name");
+});
+
 test("each feed's full copy is written as soon as that feed is done, not after every feed", async () => {
   const sb = fakeSupabase();
   let releaseSlow;
