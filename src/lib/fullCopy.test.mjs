@@ -36,6 +36,16 @@ test("page text comes from <article> paragraphs only", () => {
   assert.equal(extractArticleText("<p>No article</p><p>here</p>"), "No article\n\nhere");
 });
 
+test("page text comes from the <article> with the most paragraph text, not the first", () => {
+  const card = `<article class="related"><p>Related: a short card.</p></article>`;
+  const story = `<article><h1>Real</h1><p>The real story's first paragraph is long.</p><p>And a second paragraph.</p></article>`;
+  const text = extractArticleText(`<html><main>${card}${story}</main>${card}</html>`);
+  assert.equal(text, "The real story's first paragraph is long.\n\nAnd a second paragraph.");
+  assert.ok(!text.includes("Related"));
+  // A tie goes to the earlier <article>.
+  assert.equal(extractArticleText("<article><p>First.</p></article><article><p>Later.</p></article>"), "First.");
+});
+
 test("robots.txt: our group beats *, longest rule wins, Allow on a tie", () => {
   const robots = `
 User-agent: *
