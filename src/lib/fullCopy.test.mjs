@@ -79,6 +79,19 @@ function fakeFetch(routes) {
   return { impl, calls };
 }
 
+test("robots.txt: our name with a version or in any case still picks our group", () => {
+  const robots = "User-agent: *\nAllow: /\n\nUser-agent: PressPlayToday/0.1\nDisallow: /private/\n";
+  assert.equal(robotsAllows(robots, "/private/x"), false);
+  assert.equal(robotsAllows(robots, "/news/story"), true);
+  for (const name of ["pressplaytoday/2.0", "PRESSPLAYTODAY", "PressPlayToday"]) {
+    assert.equal(robotsAllows(`User-agent: *\nAllow: /\n\nUser-agent: ${name}\nDisallow: /private/\n`, "/private/x"), false, name);
+  }
+  const other = "User-agent: *\nDisallow: /members/\n\nUser-agent: OtherBot/1.0\nDisallow: /private/\n";
+  assert.equal(robotsAllows(other, "/private/x"), true, "another reader's group is not ours");
+  assert.equal(robotsAllows(other, "/members/x"), false, "the * rules apply");
+  assert.equal(robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: pressplay\nDisallow: /\n", "/a"), true, "a partial name is not us");
+});
+
 test("a page robots.txt disallows is never fetched", async () => {
   const { impl, calls } = fakeFetch({
     "https://news.example/robots.txt": { body: "User-agent: *\nDisallow: /" },

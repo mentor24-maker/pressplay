@@ -99,7 +99,7 @@ function paragraphsOf(scope) {
 
 /**
  * Does robots.txt let our reader fetch `path`? Follows the usual rules: the
- * group naming our reader wins over `*`; within it the longest matching rule
+ * group naming our reader (the name before any "/", any case) wins over `*`; within it the longest matching rule
  * wins, Allow on a tie; `*` and `$` in rules are honoured; an empty
  * Disallow allows everything.
  */
@@ -115,7 +115,8 @@ export function robotsAllows(robotsTxt, path, token = ROBOTS_TOKEN) {
     const value = m[2].trim();
     if (key === "user-agent") {
       if (!lastWasAgent) { current = { agents: [], rules: [] }; groups.push(current); }
-      current.agents.push(value.toLowerCase());
+      // Only the name before any "/" counts, so "PressPlayToday/0.1" is us.
+      current.agents.push(value.split("/")[0].trim().toLowerCase());
       lastWasAgent = true;
     } else {
       lastWasAgent = false;
