@@ -6,7 +6,7 @@
  *   node scripts/ingest.mjs --local    → parse scripts/sample/sample-feed.xml (offline, no network)
  */
 import { readFileSync } from "node:fs";
-import { ingestAll, ingestXml } from "../src/lib/ingest.js";
+import { ingestAll, ingestXml, STORY_RETENTION_DAYS } from "../src/lib/ingest.js";
 import { fullCopyPolicy, RETENTION_DAYS } from "../src/lib/fullCopy.js";
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { linkEvents, countEvents, EVENT_WINDOW_HOURS } from "../src/lib/events.js";
@@ -58,10 +58,13 @@ if (!supabase && !args.has("--dry")) {
   console.log("No Supabase env vars found — running as --dry. Copy .env.example to .env.local to enable writes.");
 }
 const t0 = Date.now();
-const { fetched, written, errors, rows, fullCopy } = await ingestAll(feeds, supabase);
+const { fetched, written, errors, rows, fullCopy, storyCleanUp } = await ingestAll(feeds, supabase);
 console.log(`\nFetched ${fetched} fresh stories from ${feeds.length} feeds in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 console.log(fullCopyLines(feeds, fullCopy, !!supabase));
 if (supabase) {
+  console.log(storyCleanUp.failed
+    ? `Clean-up of stories older than ${STORY_RETENTION_DAYS} days FAILED, see the errors below.`
+    : `Clean-up: ${storyCleanUp.removed} stories older than ${STORY_RETENTION_DAYS} days removed (any with a game or prediction kept).`);
   console.log(`Upserted ${written} rows into stories`);
   // Group the last 48 hours of stories into events (private tables).
   const ev = await linkEvents(supabase);
