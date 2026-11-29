@@ -7,32 +7,11 @@
  */
 import { readFileSync } from "node:fs";
 import { ingestAll, ingestXml, groupAndBoost, STORY_RETENTION_DAYS } from "../src/lib/ingest.js";
-import { fullCopyPolicy, RETENTION_DAYS } from "../src/lib/fullCopy.js";
+import { fullCopyPolicy } from "../src/lib/fullCopy.js";
+import { fullCopyLines } from "../src/lib/ingestReport.js";
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { countEvents, EVENT_WINDOW_HOURS } from "../src/lib/events.js";
 import { shiftPubDates } from "../src/lib/sampleDates.js";
-
-/** Lines about full copy: counts only, never the text itself. A failed step says so. */
-function fullCopyLines(feedList, fc, writing) {
-  const lines = [];
-  const on = feedList.filter((f) => fullCopyPolicy(f).allowed).map((f) => f.name);
-  if (!on.length) lines.push(`Full copy: off for all ${feedList.length} feeds (nothing stored privately).`);
-  else {
-    const head = `Full copy: on for ${on.length} feed(s) (${on.join(", ")}); ${fc.candidates} candidate stories`;
-    if (!writing) lines.push(`${head} (dry run: no article page fetched, nothing stored).`);
-    else {
-      const outOfTime = `${fc.skippedForTime} left for the next run (out of time)`;
-      if (fc.failed.some((s) => s !== "clean-up")) lines.push(`${head}; storing FAILED (${fc.failed.filter((s) => s !== "clean-up").join(", ")}), see the errors below; ${outOfTime}.`);
-      else lines.push(`${head}, ${fc.stored} newly stored in story_bodies, ${outOfTime}.`);
-    }
-  }
-  if (writing) {
-    lines.push(fc.failed.includes("clean-up")
-      ? `Clean-up of full copy older than ${RETENTION_DAYS} days FAILED, see the errors below.`
-      : `Clean-up: ${fc.deleted} full-copy row(s) older than ${RETENTION_DAYS} days deleted.`);
-  }
-  return lines.join("\n");
-}
 
 /** Fresh stories per category, every defined category shown (0 when a category got none). */
 const CATEGORIES = ["top", "pol", "biz", "tec", "spt", "ent", "sci", "loc", "str"];

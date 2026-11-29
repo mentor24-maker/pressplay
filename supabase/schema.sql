@@ -35,6 +35,21 @@ create table if not exists story_bodies (
 );
 create index if not exists story_bodies_fetched_idx on story_bodies (fetched_at);
 
+-- Failed article links, PRIVATE (PP-18). A "page"-method link whose fetch
+-- failed, that robots.txt refused, or that came back teaser-length is left
+-- alone for 24 hours (src/lib/fullCopy.js, FAILED_LINK_RETRY_HOURS) instead
+-- of being asked for again every 20 minutes. Only the link, the outlet, a
+-- short reason (the wording of the run's error line) and the time: NEVER any
+-- page text. Ingestion deletes rows older than the wait on every run that
+-- fetches pages.
+create table if not exists failed_links (
+  url        text primary key,
+  source     text not null,
+  reason     text not null,
+  failed_at  timestamptz not null default now()
+);
+create index if not exists failed_links_failed_idx on failed_links (failed_at);
+
 -- Events, PRIVATE (PP-4). Stories from different outlets about the same news
 -- event share one event, so the next step can write one fact sheet per event
 -- from all its sources. Grouping is a plain word-matching rule run by the
@@ -166,6 +181,10 @@ create policy "stories are public" on stories for select using (true);
 -- service-role key, which skips these rules, reads or writes it.
 alter table story_bodies enable row level security;
 revoke all on story_bodies from anon, authenticated;
+
+-- failed_links: private the same way (RLS on, no policy, no grants).
+alter table failed_links enable row level security;
+revoke all on failed_links from anon, authenticated;
 
 alter table games enable row level security;
 drop policy if exists "published games are public" on games;
