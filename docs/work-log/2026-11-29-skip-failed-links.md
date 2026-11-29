@@ -18,3 +18,7 @@ The run's report now says how many links it skipped and how many it newly
 wrote down, and if the table cannot be read or written it says FAILED
 rather than printing a zero. This was the last item on the overview's "Not
 safe to switch on yet" list.
+
+After the change that makes feeds from the same outlet share one page limit
+landed first, this one was brought up to date with it: a skipped link still
+costs nothing, so it never eats into the limit an outlet's other feeds share.
