@@ -10,6 +10,7 @@ import { ingestAll, ingestXml } from "../src/lib/ingest.js";
 import { fullCopyPolicy, RETENTION_DAYS } from "../src/lib/fullCopy.js";
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { linkEvents, countEvents, EVENT_WINDOW_HOURS } from "../src/lib/events.js";
+import { shiftPubDates } from "../src/lib/sampleDates.js";
 
 /** Lines about full copy: counts only, never the text itself. A failed step says so. */
 function fullCopyLines(feedList, fc, writing) {
@@ -42,7 +43,8 @@ const args = new Set(process.argv.slice(2));
 const feeds = JSON.parse(readFileSync(new URL("../data/feeds.json", import.meta.url))).feeds;
 
 if (args.has("--local")) {
-  const xml = readFileSync(new URL("./sample/sample-feed.xml", import.meta.url), "utf8");
+  // The saved sample's dates are fixed; move them so the newest is ~3 hours old today.
+  const xml = shiftPubDates(readFileSync(new URL("./sample/sample-feed.xml", import.meta.url), "utf8"));
   const sampleFeed = { name: "Sample Wire", category: "top" };
   const rows = await ingestXml(xml, sampleFeed);
   console.log(`Parsed ${rows.length} stories from local fixture:\n`);
