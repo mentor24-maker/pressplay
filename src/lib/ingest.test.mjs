@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH,
 } from "./ingest.js";
-import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, siteOfLink } from "./fullCopy.js";
+import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS, siteOfLink } from "./fullCopy.js";
+import { fullCopyLines } from "./ingestReport.js";
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
 const LONG = "The council voted seven to two on Tuesday night. ".repeat(20).trim();
@@ -26,26 +28,39 @@ const parsedFeed = () => ({
  * like the real one (select/delete, then filters) and run when awaited.
  * `kept` maps "games"/"predictions" to the story ids they point to; `removed`
  * is the count the stories delete reports; `pageCap` caps rows per page the
- * way a server's max-rows setting would.
+ * way a server's max-rows setting would. `failedLinks` is the failed_links
+ * table: upserts land in it and reads filter it, so one fake can serve two runs.
  */
-function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap = Infinity } = {}) {
+function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap = Infinity, failedLinks = [] } = {}) {
   const calls = [];
   const from = (table) => {
     const q = { table, op: null, filters: [] };
     const run = () => {
       calls.push(q);
       if (fail[`${table}:${q.op}`]) return { error: { message: "boom" } };
+      if (q.op === "delete" && table === "failed_links") {
+        const before = failedLinks.length;
+        failedLinks.splice(0, Infinity, ...failedLinks.filter((r) => !(r.failed_at < q.cutoff)));
+        return { error: null, count: before - failedLinks.length };
+      }
       if (q.op === "delete") return { error: null, count: table === "stories" ? removed : 0 };
+      if (table === "failed_links") return { data: failedLinks.filter((r) => q.vals.includes(r.url) && r.failed_at >= q.since).map((r) => ({ url: r.url })), error: null };
       if (table === "story_bodies") return { data: stored.filter((g) => q.vals.includes(g)).map((g) => ({ story_guid: g })), error: null };
       const [a, z] = q.range || [0, Infinity];
       return { data: (kept[table] || []).slice(a, Math.min(z + 1, a + pageCap)).map((id) => ({ story_id: id })), error: null };
     };
     const b = {
-      upsert: async (rows, opts) => { calls.push({ table, op: "upsert", rows, opts }); return fail[`${table}:upsert`] ? { error: { message: "boom" } } : { error: null, count: rows.length }; },
+      upsert: async (rows, opts) => {
+        calls.push({ table, op: "upsert", rows, opts });
+        if (fail[`${table}:upsert`]) return { error: { message: "boom" } };
+        if (table === "failed_links") for (const r of rows) failedLinks.splice(0, Infinity, ...failedLinks.filter((x) => x.url !== r.url), r);
+        return { error: null, count: rows.length };
+      },
       select: (cols) => { q.op = "select"; q.cols = cols; return b; },
       delete: (opts) => { q.op = "delete"; q.opts = opts; return b; },
       in: (col, vals) => { q.vals = vals; return b; },
       lt: (col, cutoff) => { q.col = col; q.cutoff = cutoff; return b; },
+      gte: (col, since) => { q.since = since; return b; },
       not: (col, op, value) => { q.filters.push({ col, op, value }); return b; },
       order: () => b,
       range: (a, z) => { q.range = [a, z]; return b; },
@@ -53,7 +68,7 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap 
     };
     return b;
   };
-  return { from, calls };
+  return { from, calls, failedLinks };
 }
 
 const noFetch = async () => { throw new Error("no page may be fetched"); };
@@ -67,7 +82,7 @@ test("with full copy off, stories are written as before and story_bodies only ge
   const ops = sb.calls.map((c) => `${c.table}:${c.op}`);
   assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "stories:delete", "stories:upsert"], "clean-up runs first");
   assert.equal(sb.calls[0].cutoff, "2026-10-10T18:00:00.000Z");
-  assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, skippedForTime: 0, failed: [] });
+  assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, skippedForTime: 0, skippedRecentFailures: 0, failuresRecorded: 0, failed: [] });
 });
 
 test("a permitted feed stores full copy privately and the public row is unchanged", async () => {
@@ -104,7 +119,7 @@ test("a dry run fetches no article page and stores nothing", async () => {
   const feed = { name: "Partner", url: "u", category: "top", fullCopy: { allowed: true, method: "page" } };
   const res = await ingestAll([feed], null, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
   assert.equal(res.fetched, 2);
-  assert.deepEqual(res.fullCopy, { candidates: 2, stored: 0, deleted: 0, skippedForTime: 0, failed: [] });
+  assert.deepEqual(res.fullCopy, { candidates: 2, stored: 0, deleted: 0, skippedForTime: 0, skippedRecentFailures: 0, failuresRecorded: 0, failed: [] });
   assert.deepEqual(res.storyCleanUp, { removed: 0, failed: false }, "a dry run deletes no story");
 });
 
@@ -461,4 +476,172 @@ test("if the games or predictions cannot be read, no story is deleted and the ru
     assert.ok(res.errors.includes(`supabase (stories clean-up skipped, could not read ${table}): boom`));
     assert.equal(res.written, 2);
   }
+});
+
+// ── Failed and teaser links are left alone for a while (PP-18) ─────────────
+const failedLinkCalls = (sb) => sb.calls.filter((c) => c.table === "failed_links");
+/** Fetches pages, refusing any link in `forbidden` (the test fails if one is asked for). */
+function pageFetcher({ forbidden = [], reply = htmlReply } = {}) {
+  const fetched = [];
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    if (forbidden.some((f) => url === f)) throw new Error(`${url} was fetched while it should be skipped`);
+    fetched.push(url);
+    return reply(url);
+  };
+  return { fetchImpl, fetched };
+}
+
+test("a link whose page fetch failed is recorded and not fetched on the next run", async () => {
+  assert.equal(FAILED_LINK_RETRY_HOURS, 24);
+  const sb = fakeSupabase();
+  const feedItems = items("p", 3);
+  const bad = "https://news.example/p1";
+  const first = pageFetcher({ reply: (url) => (url === bad ? { ok: false, status: 500 } : htmlReply(url)) });
+  const a = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: feedItems }), fetchImpl: first.fetchImpl, now: NOW });
+  assert.equal(a.fullCopy.failuresRecorded, 1);
+  assert.deepEqual(sb.failedLinks, [{ url: bad, source: "Partner", reason: "HTTP 500", failed_at: new Date(NOW).toISOString() }]);
+
+  // An hour later the good ones are stored; only the bad link is still a candidate.
+  const second = pageFetcher({ forbidden: [bad] });
+  const later = NOW + 36e5;
+  const b = await ingestAll([pageFeed("Partner")], fakeSupabase({ stored: ["p0", "p2"], failedLinks: sb.failedLinks }),
+    { parseFeed: async () => ({ items: feedItems }), fetchImpl: second.fetchImpl, now: later });
+  assert.deepEqual(second.fetched, [], "the failed link was not asked for again");
+  assert.equal(b.fullCopy.skippedRecentFailures, 1);
+  assert.equal(b.fullCopy.failuresRecorded, 0);
+  assert.deepEqual(b.fullCopy.failed, []);
+});
+
+test("a page that came back teaser-length is recorded and skipped the same way", async () => {
+  const sb = fakeSupabase();
+  const teaser = { ok: true, status: 200, headers: { get: () => "text/html" }, body: new Response("<article><p>Just a teaser.</p></article>").body };
+  const first = pageFetcher({ reply: () => teaser });
+  const a = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("t", 1) }), fetchImpl: first.fetchImpl, now: NOW });
+  assert.equal(a.fullCopy.stored, 0);
+  assert.equal(a.fullCopy.failuresRecorded, 1);
+  assert.equal(sb.failedLinks[0].reason, "too short to be the full article, not stored");
+
+  const second = pageFetcher({ forbidden: ["https://news.example/t0"] });
+  const b = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("t", 1) }), fetchImpl: second.fetchImpl, now: NOW + 60e3 });
+  assert.equal(b.fullCopy.skippedRecentFailures, 1);
+});
+
+test("once the wait has passed, the link is tried again and old rows are deleted", async () => {
+  const bad = "https://news.example/p0";
+  const sb = fakeSupabase({ failedLinks: [{ url: bad, source: "Partner", reason: "HTTP 500", failed_at: new Date(NOW).toISOString() }] });
+  const again = pageFetcher();
+  const later = NOW + (FAILED_LINK_RETRY_HOURS + 1) * 36e5;
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("p", 1) }), fetchImpl: again.fetchImpl, now: later });
+  assert.deepEqual(again.fetched, [bad], "tried again after the wait");
+  assert.equal(res.fullCopy.skippedRecentFailures, 0);
+  assert.equal(res.fullCopy.stored, 1);
+  const del = failedLinkCalls(sb).find((c) => c.op === "delete");
+  assert.equal(del.cutoff, new Date(later - FAILED_LINK_RETRY_HOURS * 36e5).toISOString());
+  assert.deepEqual(sb.failedLinks, [], "the expired row is gone");
+});
+
+test("skipped links do not use up the feed's page-request budget", async () => {
+  const bads = items("bad", MAX_PAGE_ATTEMPTS_PER_FEED);
+  const sb = fakeSupabase({ failedLinks: bads.map((i) => ({ url: i.link, source: "Partner", reason: "HTTP 503", failed_at: new Date(NOW - 36e5).toISOString() })) });
+  const run = pageFetcher({ forbidden: bads.map((i) => i.link) });
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: [...bads, ...items("good", 3)] }), fetchImpl: run.fetchImpl, now: NOW });
+  assert.equal(res.fullCopy.skippedRecentFailures, MAX_PAGE_ATTEMPTS_PER_FEED);
+  assert.equal(run.fetched.length, 3, "the stories behind them are still fetched");
+  assert.equal(res.fullCopy.stored, 3);
+});
+
+test("skipped links on one feed do not use up the page budget an outlet's other feed shares", async () => {
+  const bads = items("bad", MAX_PAGE_ATTEMPTS_PER_FEED, "www.outlet.example");
+  const goods = items("good", 3, "outlet.example");
+  const sb = fakeSupabase({ failedLinks: bads.map((i) => ({ url: i.link, source: "Outlet News", reason: "HTTP 503", failed_at: new Date(NOW - 36e5).toISOString() })) });
+  const run = pageFetcher({ forbidden: bads.map((i) => i.link) });
+  const parseFeed = async (u) => ({ items: u === "Outlet News" ? bads : goods });
+  const res = await ingestAll([pageFeed("Outlet News"), pageFeed("Outlet Politics")], sb, { parseFeed, fetchImpl: run.fetchImpl, now: NOW });
+  assert.equal(siteOfLink(bads[0].link), siteOfLink(goods[0].link), "both feeds are one outlet");
+  assert.equal(res.fullCopy.skippedRecentFailures, MAX_PAGE_ATTEMPTS_PER_FEED);
+  assert.equal(run.fetched.length, 3, "the other feed's stories are still fetched");
+  assert.equal(res.fullCopy.stored, 3);
+});
+
+test("a recorded row holds only link, outlet, reason and time; no page text anywhere", async () => {
+  const sb = fakeSupabase();
+  // Long enough to read, but each page is cut short by an HTTP error or robots.txt, or a teaser.
+  const robots = { ok: true, status: 200, text: async () => "User-agent: *\nDisallow: /p1" };
+  const fetchImpl = async (url) => (url.endsWith("/robots.txt") ? robots
+    : url.endsWith("/p0") ? { ok: false, status: 404, text: async () => LONG }
+      : { ok: true, status: 200, headers: { get: () => "text/html" }, body: new Response(`<p>${LONG.slice(0, 80)}</p>`).body });
+  const res = await ingestAll([pageFeed("Partner")], sb, { parseFeed: async () => ({ items: items("p", 3) }), fetchImpl, now: NOW });
+  assert.equal(res.fullCopy.failuresRecorded, 3);
+  const [up] = failedLinkCalls(sb).filter((c) => c.op === "upsert");
+  for (const row of up.rows) assert.deepEqual(Object.keys(row).sort(), ["failed_at", "reason", "source", "url"]);
+  assert.deepEqual(up.rows.map((r) => r.reason), ["HTTP 404", "robots.txt does not allow it", "too short to be the full article, not stored"]);
+  assert.deepEqual(up.opts, { onConflict: "url", ignoreDuplicates: false, count: "exact" });
+  for (const blob of [up.rows, res.fullCopy, res.errors]) assert.equal(JSON.stringify(blob).includes("council"), false, "no article text");
+  assert.equal(typeof res.fullCopy.skippedRecentFailures, "number");
+});
+
+test("the same link in two feeds is recorded once", async () => {
+  const sb = fakeSupabase();
+  const shared = items("x", 1);
+  const parseFeed = async () => ({ items: shared.map((i) => ({ ...i, guid: `${i.guid}-${Math.random()}` })) });
+  const run = pageFetcher({ reply: () => ({ ok: false, status: 500 }) });
+  const res = await ingestAll([pageFeed("A"), pageFeed("B")], sb, { parseFeed, fetchImpl: run.fetchImpl, now: NOW });
+  const [up] = failedLinkCalls(sb).filter((c) => c.op === "upsert");
+  assert.equal(up.rows.length, 1);
+  assert.equal(res.fullCopy.failuresRecorded, 1);
+});
+
+test("a failed read or write of failed_links is named in fullCopy.failed and printed as FAILED", async () => {
+  const feeds = [pageFeed("Partner")];
+  const opts = (fetchImpl) => ({ parseFeed: async () => ({ items: items("p", 2) }), fetchImpl, now: NOW });
+  const failing = pageFetcher({ reply: () => ({ ok: false, status: 500 }) });
+
+  const noRead = fakeSupabase({ fail: { "failed_links:select": true } });
+  const a = await ingestAll(feeds, noRead, opts(failing.fetchImpl));
+  assert.deepEqual(a.fullCopy.failed, ["failed-links read"]);
+  assert.ok(a.errors.includes("supabase (failed_links read): boom"));
+  const aLines = fullCopyLines(feeds, a.fullCopy, true);
+  assert.match(aLines, /^Failed links: FAILED \(read\), see the errors below; 0 skipped/m);
+  assert.match(aLines, /, 0 newly stored in story_bodies,/, "storing itself did not fail");
+
+  const noWrite = fakeSupabase({ fail: { "failed_links:upsert": true } });
+  const b = await ingestAll(feeds, noWrite, opts(failing.fetchImpl));
+  assert.deepEqual(b.fullCopy.failed, ["failed-links write"]);
+  assert.equal(b.fullCopy.failuresRecorded, 0);
+  assert.match(fullCopyLines(feeds, b.fullCopy, true), /^Failed links: FAILED \(write\)/m);
+
+  const noClean = fakeSupabase({ fail: { "failed_links:delete": true } });
+  const c = await ingestAll(feeds, noClean, opts(failing.fetchImpl));
+  assert.deepEqual(c.fullCopy.failed, ["failed-links clean-up"]);
+  assert.equal(c.fullCopy.failuresRecorded, 2, "recording still works");
+
+  const ok = fakeSupabase();
+  const d = await ingestAll(feeds, ok, opts(failing.fetchImpl));
+  assert.match(fullCopyLines(feeds, d.fullCopy, true), /^Failed links: 0 skipped \(failed in the last 24 h\), 2 newly recorded\.$/m);
+});
+
+test("a dry run, or a run with no page-method feed, never touches failed_links", async () => {
+  const dry = await ingestAll([pageFeed("Partner")], null, { parseFeed: async () => ({ items: items("p", 2) }), fetchImpl: noFetch, now: NOW });
+  assert.equal(dry.fullCopy.skippedRecentFailures, 0);
+  assert.equal(dry.fullCopy.failuresRecorded, 0);
+
+  // A feed-method teaser sends no request, so there is nothing to record.
+  const sb = fakeSupabase();
+  const short = { items: [{ title: "T", link: "https://n.example/t", guid: "t", isoDate: new Date(NOW).toISOString(), "content:encoded": "<p>Just a teaser.</p>" }] };
+  const feed = { name: "Partner", url: "u", category: "top", fullCopy: { allowed: true, method: "feed" } };
+  const res = await ingestAll([feed], sb, { parseFeed: async () => short, fetchImpl: noFetch, now: NOW });
+  assert.equal(failedLinkCalls(sb).length, 0);
+  assert.equal(res.fullCopy.failuresRecorded, 0);
+});
+
+test("failed_links is private: RLS on, no policy, no grants to the public keys", () => {
+  const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(sql, /create table if not exists failed_links \(/);
+  assert.match(sql, /^alter table failed_links enable row level security;$/m);
+  assert.match(sql, /^revoke all on failed_links from anon, authenticated;$/m);
+  assert.doesNotMatch(sql, /create policy[^;]* on failed_links/i);
+  assert.doesNotMatch(sql, /grant [^;]* on failed_links/i);
+  const table = sql.slice(sql.indexOf("create table if not exists failed_links"));
+  assert.doesNotMatch(table.slice(0, table.indexOf(");")), /body|text_|html/i, "no column for page text");
 });

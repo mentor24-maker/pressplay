@@ -32,6 +32,17 @@ export const MAX_PAGES_PER_FEED = 15;
 export const MAX_PAGE_ATTEMPTS_PER_FEED = 25;
 /** Shorter than this is a teaser or an empty page, not full copy. */
 export const MIN_BODY_CHARS = 200;
+/**
+ * Hours a "page"-method link that failed (an error, a robots.txt refusal, or
+ * teaser-length text) is left alone before it is tried again (PP-18). It is
+ * kept in the private `failed_links` table: link, outlet, reason, time.
+ */
+export const FAILED_LINK_RETRY_HOURS = 24;
+
+/** ISO time before which a failed link may be tried again. */
+export function failedLinkCutoff(now = Date.now(), hours = FAILED_LINK_RETRY_HOURS) {
+  return new Date(now - hours * 36e5).toISOString();
+}
 
 /**
  * What a feed's entry allows. Only an explicit `allowed: true` with a known

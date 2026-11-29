@@ -13,7 +13,7 @@
 import Parser from "rss-parser";
 import { cleanText } from "./text.js";
 import {
-  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff, siteOfLink,
+  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff, failedLinkCutoff, siteOfLink,
   MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, MIN_BODY_CHARS, USER_AGENT,
 } from "./fullCopy.js";
 
@@ -157,14 +157,21 @@ const outletOf = (c) => siteOfLink(c.url) ?? `feed:${c.source}`;
  * `skippedForTime` and waits for the next run. When `onBatch` is given, it is
  * awaited with every BODY_WRITE_BATCH new rows, and once more with whatever
  * is left at the end, so rows are saved while the outlet is still going.
+ * A "page" link in `recentFailures` (it failed within FAILED_LINK_RETRY_HOURS)
+ * is skipped before any request, robots.txt included, and does not use up the
+ * outlet's page budget; each is counted in `skippedRecentFailures`. Page links
+ * that fail this run (an error, a robots.txt refusal, or teaser length) come
+ * back in `failures` as {url, source, reason} to be recorded: never any text.
  */
 export async function resolveBodies(candidates, {
   already = new Set(), fetchImpl = fetch, now = Date.now(), robotsCache = new Map(),
-  deadline = Infinity, clock = Date.now, onBatch = null,
+  deadline = Infinity, clock = Date.now, onBatch = null, recentFailures = new Set(),
 } = {}) {
   const rows = [];
   const errors = [];
+  const failures = [];
   let skippedForTime = 0;
+  let skippedRecentFailures = 0;
   let pending = [];
   const flush = async () => {
     if (!onBatch || !pending.length) return;
@@ -182,6 +189,7 @@ export async function resolveBodies(candidates, {
     let text = c.text;
     const site = outletOf(c);
     if (c.method === "page") {
+      if (recentFailures.has(c.url)) { skippedRecentFailures++; continue; } // failed lately: left alone until the wait is over
       const requests = requestsBySite.get(site) || 0;
       if ((storedBySite.get(site) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
       if (deadline - clock() < PAGE_TIME_NEEDED_MS) { skippedForTime++; continue; } // out of time: the next run fetches it
@@ -190,11 +198,18 @@ export async function resolveBodies(candidates, {
       const counting = (url, opts) => { if (!String(url).endsWith("/robots.txt")) sent++; return fetchImpl(url, opts); };
       const got = await fetchPageBody(c.url, { fetchImpl: counting, robotsCache });
       requestsBySite.set(site, requests + sent);
-      if (got.error) { errors.push(`${c.source}: full copy for ${c.url}: ${got.error}`); continue; }
+      if (got.error) {
+        errors.push(`${c.source}: full copy for ${c.url}: ${got.error}`);
+        failures.push({ url: c.url, source: c.source, reason: got.error });
+        continue;
+      }
       text = got.text;
     }
     if (!text || text.length < MIN_BODY_CHARS) {
-      errors.push(`${c.source}: full copy for ${c.url}: too short to be the full article, not stored`);
+      const reason = "too short to be the full article, not stored";
+      errors.push(`${c.source}: full copy for ${c.url}: ${reason}`);
+      // A feed-method teaser sent no request, so there is nothing to save by skipping it.
+      if (c.method === "page") failures.push({ url: c.url, source: c.source, reason });
       continue;
     }
     // Only downloaded pages count against the outlet's cap: text a full-text
@@ -206,7 +221,23 @@ export async function resolveBodies(candidates, {
     if (pending.length >= BODY_WRITE_BATCH) await flush();
   }
   await flush();
-  return { rows, errors, skippedForTime };
+  return { rows, errors, skippedForTime, skippedRecentFailures, failures };
+}
+
+/**
+ * The "page" links among `urls` that failed after `cutoff`, read in batches
+ * of GUID_BATCH (links are long and `.in()` puts them all in the URL).
+ * Returns {links: Set} or {error}.
+ */
+async function recentFailedLinks(supabase, urls, cutoff) {
+  const links = new Set();
+  for (let i = 0; i < urls.length; i += GUID_BATCH) {
+    const { data, error } = await supabase.from("failed_links").select("url")
+      .in("url", urls.slice(i, i + GUID_BATCH)).gte("failed_at", cutoff);
+    if (error) return { error };
+    for (const d of data || []) links.add(d.url);
+  }
+  return { links };
 }
 
 /**
@@ -265,6 +296,11 @@ function uniqueByGuid(rows) {
  * Full copy has one deadline for the whole run, FULL_COPY_BUDGET_MS after the
  * start (read from `clock`); `fullCopy.skippedForTime` counts the pages it
  * left for the next run.
+ * When any "page" link is a candidate, links that failed within
+ * FAILED_LINK_RETRY_HOURS (the private `failed_links` table) are skipped
+ * (`fullCopy.skippedRecentFailures`), this run's page failures are recorded
+ * (`fullCopy.failuresRecorded`), and rows older than the wait are deleted.
+ * A run with no page link never touches that table.
  */
 export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl = fetch, now = Date.now(), clock = Date.now } = {}) {
   const deadline = clock() + FULL_COPY_BUDGET_MS;
@@ -276,7 +312,10 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
   let written = 0;
   // `failed` names each story_bodies step that did not work this run, so the
   // report says so instead of printing a count of zero as if all was well.
-  const fullCopy = { candidates: candidates.length, stored: 0, deleted: 0, skippedForTime: 0, failed: [] };
+  const fullCopy = {
+    candidates: candidates.length, stored: 0, deleted: 0, skippedForTime: 0,
+    skippedRecentFailures: 0, failuresRecorded: 0, failed: [],
+  };
   const storyCleanUp = { removed: 0, failed: false };
   if (!supabase) return { fetched: rows.length, written, errors, rows, fullCopy, storyCleanUp };
 
@@ -315,6 +354,19 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
     }
     if (!readOk) fullCopy.failed.push("read");
     else {
+      // Links that failed lately are skipped; if they cannot be read, the run
+      // goes on without skipping (the behaviour before PP-18) and says so.
+      const pageUrls = [...new Set(candidates.filter((c) => c.method === "page").map((c) => c.url))];
+      let recentFailures = new Set();
+      if (pageUrls.length) {
+        const cutoff = failedLinkCutoff(now);
+        const old = await supabase.from("failed_links").delete({ count: "exact" }).lt("failed_at", cutoff);
+        if (old.error) { errors.push(`supabase (failed_links clean-up): ${old.error.message}`); fullCopy.failed.push("failed-links clean-up"); }
+        const recent = await recentFailedLinks(supabase, pageUrls, cutoff);
+        if (recent.error) { errors.push(`supabase (failed_links read): ${recent.error.message}`); fullCopy.failed.push("failed-links read"); }
+        else recentFailures = recent.links;
+      }
+      const newFailures = new Map();
       // Candidates are grouped by outlet (the link's site, see outletOf), not
       // by feed: two feeds from one outlet share one cap and fetch one page
       // at a time against that site. Different outlets fetch side by side,
@@ -334,11 +386,20 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
           if (up.error) { errors.push(`supabase (story_bodies write, ${feedNames}): ${up.error.message}`); writeFailed = true; }
           else fullCopy.stored += up.count ?? batch.length;
         };
-        const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache, deadline, clock, onBatch });
+        const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache, deadline, clock, onBatch, recentFailures });
         errors.push(...resolved.errors);
         fullCopy.skippedForTime += resolved.skippedForTime;
+        fullCopy.skippedRecentFailures += resolved.skippedRecentFailures;
+        for (const f of resolved.failures) newFailures.set(f.url, f); // one row per link: a repeated key would fail the whole upsert
       }));
       if (writeFailed) fullCopy.failed.push("write");
+      if (newFailures.size) {
+        const failedAt = new Date(now).toISOString();
+        const failedRows = [...newFailures.values()].map((f) => ({ url: f.url, source: f.source, reason: f.reason, failed_at: failedAt }));
+        const up = await supabase.from("failed_links").upsert(failedRows, { onConflict: "url", ignoreDuplicates: false, count: "exact" });
+        if (up.error) { errors.push(`supabase (failed_links write): ${up.error.message}`); fullCopy.failed.push("failed-links write"); }
+        else fullCopy.failuresRecorded = up.count ?? failedRows.length;
+      }
     }
   }
 

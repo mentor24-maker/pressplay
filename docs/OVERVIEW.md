@@ -127,7 +127,11 @@ anywhere. The rules, in `src/lib/fullCopy.js`:
   - a limit on the size and type of a downloaded page, and closing a page we
     stop reading after a redirect or an error;
   - one shared page cap when two feeds come from the same outlet;
-  - not trying failed or teaser links again, and logging them, on every run.
+  - ~~not trying failed or teaser links again, and logging them, on every
+    run~~ — done (PP-18): a page link that fails, that robots.txt refuses or
+    that comes back as a teaser is written to the private `failed_links`
+    table and left alone for 24 hours (`FAILED_LINK_RETRY_HOURS`); the run
+    prints how many it skipped and how many it newly recorded.
 
 A dry run never opens an article page and stores nothing.
 
@@ -213,6 +217,7 @@ columns).
 | `predictions` | "What happens next?" questions tied to a story, with the options, when it resolves, and (later) the outcome. | No. |
 | `prediction_picks` | Each player's pick on a prediction, and the points awarded. One pick per player per prediction. | No. |
 | `story_bodies` | **Private.** The full text of a story, from outlets that allow it: how it was fetched (`feed` or `page`), the outlet, and when. Deleted after 30 days, and with its story. | Written by ingestion only for feeds with full copy on (none yet). |
+| `failed_links` | **Private.** Article links whose page could not be fetched, that robots.txt refused, or that came back as a teaser: the link, the outlet, a short reason and when. Never any page text. Skipped for 24 hours, then deleted. | Written by ingestion only for feeds with full copy on by the `page` method (none yet). |
 | `events` | **Private.** One row per news event: stories from different outlets about the same thing share one event, so one fact sheet can be written per event. Its key is the first story's guid. | **Yes.** Ingestion writes it every run (`src/lib/events.js`). |
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
@@ -220,12 +225,12 @@ columns).
 
 (The ticket for this overview listed five tables; the schema had six, with
 `prediction_picks` the sixth. `story_bodies` made seven on 9 November 2026; `events` and `story_events`
-made nine the same day; `fact_sheets` and `ai_spend` made eleven.)
+made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links` made twelve on 29 November 2026.)
 
 **Row Level Security** (database rules about who may read or change which
 rows) is switched on for every table: anyone may read stories, published
 games and predictions; a player may see and update their own profile, and
-see and add their own plays and picks. `story_bodies`, `events` and
+see and add their own plays and picks. `story_bodies`, `failed_links`, `events` and
 `story_events` have **no** rule letting
 anyone read it, and the public and signed-in keys are refused access to it
 outright, so only the server can read full copy or the event groups. The server's own master key
