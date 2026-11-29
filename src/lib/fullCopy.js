@@ -74,17 +74,27 @@ export function bodyFromFeedItem(item) {
 }
 
 /**
- * The article's paragraphs from a page. Prefers the <article> element when
- * there is one; keeps only <p> text so menus, footers and ads are dropped.
+ * The article's paragraphs from a page. Keeps only <p> text so menus,
+ * footers and ads are dropped. When the page has <article> elements, looks
+ * at every one and keeps the one whose paragraph text is longest (a page
+ * often puts a short related-story card before the real story); a tie goes
+ * to the earlier one. With no <article>, reads paragraphs from the whole page.
  */
 export function extractArticleText(html = "") {
   const src = String(html).replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ");
-  const article = src.match(/<article\b[\s\S]*?<\/article>/i);
-  const scope = article ? article[0] : src;
-  const paras = [...scope.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+  const articles = [...src.matchAll(/<article\b[\s\S]*?<\/article>/gi)].map((m) => paragraphsOf(m[0]));
+  if (articles.length === 0) return paragraphsOf(src).join("\n\n");
+  const length = (paras) => paras.reduce((n, t) => n + t.length, 0);
+  let best = articles[0];
+  for (const paras of articles.slice(1)) if (length(paras) > length(best)) best = paras;
+  return best.join("\n\n");
+}
+
+/** The non-empty <p> texts inside a piece of HTML. */
+function paragraphsOf(scope) {
+  return [...scope.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
     .map((m) => paraText(m[1]))
     .filter((t) => t.length > 0);
-  return paras.join("\n\n");
 }
 
 /**
