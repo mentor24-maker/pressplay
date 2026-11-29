@@ -13,7 +13,7 @@
 import Parser from "rss-parser";
 import { cleanText } from "./text.js";
 import {
-  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff,
+  fullCopyPolicy, bodyFromFeedItem, fetchPageBody, retentionCutoff, siteOfLink,
   MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, MIN_BODY_CHARS, USER_AGENT,
 } from "./fullCopy.js";
 
@@ -138,17 +138,25 @@ export async function ingestXml(xml, feed, now = Date.now()) {
 }
 
 /**
- * Turn one feed's candidates into private `story_bodies` rows: skip stories
- * already stored and guids seen twice, read the text a full-text feed
- * carries, fetch pages (robots.txt honoured). Per feed per run, at most
- * MAX_PAGES_PER_FEED pages are stored and at most MAX_PAGE_ATTEMPTS_PER_FEED
- * page requests are sent, so links that keep failing cannot block the
- * stories behind them. Errors name the feed and the link, never the text.
+ * The key full copy is grouped and capped by: the outlet's site (host name,
+ * lower-cased, leading "www." removed), so two feeds from one outlet share
+ * one budget. A link that is not a readable web address keeps its feed name.
+ */
+const outletOf = (c) => siteOfLink(c.url) ?? `feed:${c.source}`;
+
+/**
+ * Turn candidates into private `story_bodies` rows: skip stories already
+ * stored and guids seen twice, read the text a full-text feed carries, fetch
+ * pages (robots.txt honoured). Per outlet (site, see outletOf) per run, at
+ * most MAX_PAGES_PER_FEED pages are stored and at most
+ * MAX_PAGE_ATTEMPTS_PER_FEED page requests are sent, however many feeds that
+ * outlet has, so links that keep failing cannot block the stories behind
+ * them. Errors name the feed and the link, never the text.
  * No page request starts once less than PAGE_TIME_NEEDED_MS is left before
  * `deadline` (read from `clock`); each such page is counted in
  * `skippedForTime` and waits for the next run. When `onBatch` is given, it is
  * awaited with every BODY_WRITE_BATCH new rows, and once more with whatever
- * is left at the end, so rows are saved while the feed is still going.
+ * is left at the end, so rows are saved while the outlet is still going.
  */
 export async function resolveBodies(candidates, {
   already = new Set(), fetchImpl = fetch, now = Date.now(), robotsCache = new Map(),
@@ -165,22 +173,23 @@ export async function resolveBodies(candidates, {
     await onBatch(batch);
   };
   const seen = new Set(already);
-  const storedBySource = new Map();
-  const requestsBySource = new Map();
+  const storedBySite = new Map();
+  const requestsBySite = new Map();
   const fetchedAt = new Date(now).toISOString();
   for (const c of candidates) {
     if (seen.has(c.story_guid)) continue;
     seen.add(c.story_guid);
     let text = c.text;
+    const site = outletOf(c);
     if (c.method === "page") {
-      const requests = requestsBySource.get(c.source) || 0;
-      if ((storedBySource.get(c.source) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
+      const requests = requestsBySite.get(site) || 0;
+      if ((storedBySite.get(site) || 0) >= MAX_PAGES_PER_FEED || requests >= MAX_PAGE_ATTEMPTS_PER_FEED) continue; // the rest wait for the next run
       if (deadline - clock() < PAGE_TIME_NEEDED_MS) { skippedForTime++; continue; } // out of time: the next run fetches it
       // Count page requests (each redirect hop is one); robots.txt reads are cached per site and not counted.
       let sent = 0;
       const counting = (url, opts) => { if (!String(url).endsWith("/robots.txt")) sent++; return fetchImpl(url, opts); };
       const got = await fetchPageBody(c.url, { fetchImpl: counting, robotsCache });
-      requestsBySource.set(c.source, requests + sent);
+      requestsBySite.set(site, requests + sent);
       if (got.error) { errors.push(`${c.source}: full copy for ${c.url}: ${got.error}`); continue; }
       text = got.text;
     }
@@ -188,7 +197,9 @@ export async function resolveBodies(candidates, {
       errors.push(`${c.source}: full copy for ${c.url}: too short to be the full article, not stored`);
       continue;
     }
-    storedBySource.set(c.source, (storedBySource.get(c.source) || 0) + 1);
+    // Only downloaded pages count against the outlet's cap: text a full-text
+    // feed carries costs the site nothing, and must not crowd out a page feed.
+    if (c.method === "page") storedBySite.set(site, (storedBySite.get(site) || 0) + 1);
     const row = { story_guid: c.story_guid, body: text, method: c.method, source: c.source, fetched_at: fetchedAt };
     rows.push(row);
     pending.push(row);
@@ -304,20 +315,23 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
     }
     if (!readOk) fullCopy.failed.push("read");
     else {
-      // Each feed is a different outlet, so feeds fetch side by side (one
-      // page at a time within a feed), all against the one deadline, and rows
-      // are written in small batches as they come in: a run cut short by the
-      // time limit keeps what it already fetched instead of losing it all.
-      const bySource = new Map();
-      for (const c of candidates) bySource.set(c.source, [...(bySource.get(c.source) || []), c]);
+      // Candidates are grouped by outlet (the link's site, see outletOf), not
+      // by feed: two feeds from one outlet share one cap and fetch one page
+      // at a time against that site. Different outlets fetch side by side,
+      // all against the one deadline, and rows are written in small batches
+      // as they come in: a run cut short by the time limit keeps what it
+      // already fetched instead of losing it all.
+      const bySite = new Map();
+      for (const c of candidates) { const k = outletOf(c); bySite.set(k, [...(bySite.get(k) || []), c]); }
       const robotsCache = new Map();
       let writeFailed = false;
-      await Promise.all([...bySource.values()].map(async (group) => {
+      await Promise.all([...bySite.values()].map(async (group) => {
+        const feedNames = [...new Set(group.map((c) => c.source))].join(", ");
         const onBatch = async (batch) => {
           const up = await supabase
             .from("story_bodies")
             .upsert(batch, { onConflict: "story_guid", ignoreDuplicates: true, count: "exact" });
-          if (up.error) { errors.push(`supabase (story_bodies write, ${group[0].source}): ${up.error.message}`); writeFailed = true; }
+          if (up.error) { errors.push(`supabase (story_bodies write, ${feedNames}): ${up.error.message}`); writeFailed = true; }
           else fullCopy.stored += up.count ?? batch.length;
         };
         const resolved = await resolveBodies(group, { already, fetchImpl, now, robotsCache, deadline, clock, onBatch });
