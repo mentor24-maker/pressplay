@@ -28,6 +28,17 @@ const SNIPPET_MAX = 280;
 const MAX_AGE_HOURS = 48;
 /** story_bodies lookups per request: guids are often long links, and `.in()` puts them all in the URL. */
 export const GUID_BATCH = 50;
+/**
+ * Stories older than this are deleted every real run (PP-14). They stopped
+ * being refreshed after MAX_AGE_HOURS, so they would sit forever with a frozen
+ * score; and since a feed item older than MAX_AGE_HOURS is skipped, a removed
+ * story never comes back.
+ */
+export const STORY_RETENTION_DAYS = 14;
+/** Rows per request when reading which stories games and predictions point to. */
+export const STORY_ID_PAGE = 1000;
+/** Tables whose rows cascade from a story: a story any of them points to is never cleaned up. */
+const STORY_KEEPERS = ["games", "predictions"];
 
 /** Truncate at a word boundary. */
 export function snippet(text, max = SNIPPET_MAX) {
@@ -152,6 +163,44 @@ export async function resolveBodies(candidates, { already = new Set(), fetchImpl
   return { rows, errors };
 }
 
+/**
+ * Every story_id one table points to, read a page at a time. It stops only on
+ * an empty page: the server may cap a page below STORY_ID_PAGE, and stopping
+ * on a short page could then miss ids (and delete a story with a game).
+ */
+async function storyIdsIn(supabase, table) {
+  const ids = [];
+  for (let start = 0; ;) {
+    const { data, error } = await supabase.from(table).select("story_id")
+      .not("story_id", "is", null).order("id").range(start, start + STORY_ID_PAGE - 1);
+    if (error) return { error };
+    if (!data || !data.length) return { ids };
+    for (const d of data) ids.push(d.story_id);
+    start += data.length; // the next page starts right after the rows actually returned
+  }
+}
+
+/**
+ * Delete stories published more than STORY_RETENTION_DAYS ago, keeping every
+ * story a game or a prediction points to (those cascade, so deleting the
+ * story would delete the game, its plays and the prediction picks). Their
+ * private story_bodies and story_events rows go with them by cascade.
+ * Returns {removed} or {error}; if the keepers cannot be read, nothing is deleted.
+ */
+async function removeOldStories(supabase, now) {
+  const keep = new Set();
+  for (const table of STORY_KEEPERS) {
+    const r = await storyIdsIn(supabase, table);
+    if (r.error) return { error: `supabase (stories clean-up skipped, could not read ${table}): ${r.error.message}` };
+    for (const id of r.ids) keep.add(id);
+  }
+  let q = supabase.from("stories").delete({ count: "exact" }).lt("published_at", retentionCutoff(now, STORY_RETENTION_DAYS));
+  if (keep.size) q = q.not("id", "in", `(${[...keep].join(",")})`);
+  const { error, count } = await q;
+  if (error) return { error: `supabase (stories clean-up): ${error.message}` };
+  return { removed: count ?? 0 };
+}
+
 /** The first row for each guid: two feeds carrying one story would make the whole upsert fail. */
 function uniqueByGuid(rows) {
   const seen = new Set();
@@ -164,6 +213,9 @@ function uniqueByGuid(rows) {
  * page is fetched on a dry run).
  * Full copy goes only to the private `story_bodies` table, and only for feeds
  * that allow it; rows older than RETENTION_DAYS are deleted every run.
+ * Stories older than STORY_RETENTION_DAYS are deleted every run too (except
+ * those a game or prediction points to); `storyCleanUp` says how many, or
+ * `failed: true` (with `removed: null`) when that step did not work.
  */
 export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl = fetch, now = Date.now() } = {}) {
   const results = await Promise.all(feeds.map((f) => ingestFeed(f, { parseFeed, now })));
@@ -175,7 +227,8 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
   // `failed` names each story_bodies step that did not work this run, so the
   // report says so instead of printing a count of zero as if all was well.
   const fullCopy = { candidates: candidates.length, stored: 0, deleted: 0, failed: [] };
-  if (!supabase) return { fetched: rows.length, written, errors, rows, fullCopy };
+  const storyCleanUp = { removed: 0, failed: false };
+  if (!supabase) return { fetched: rows.length, written, errors, rows, fullCopy, storyCleanUp };
 
   // Retention first, every run, even with every feed off: page fetches below
   // can be slow, and a run cut short by the time limit must still clear old
@@ -183,6 +236,11 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
   const del = await supabase.from("story_bodies").delete({ count: "exact" }).lt("fetched_at", retentionCutoff(now));
   if (del.error) { errors.push(`supabase (story_bodies clean-up): ${del.error.message}`); fullCopy.failed.push("clean-up"); }
   else fullCopy.deleted = del.count ?? 0;
+
+  // Old stories next, for the same reason: before the slow steps below.
+  const old = await removeOldStories(supabase, now);
+  if (old.error) { errors.push(old.error); storyCleanUp.failed = true; storyCleanUp.removed = null; }
+  else storyCleanUp.removed = old.removed;
 
   let storiesSaved = true;
   if (rows.length) {
@@ -229,5 +287,5 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
     }
   }
 
-  return { fetched: rows.length, written, errors, rows, fullCopy };
+  return { fetched: rows.length, written, errors, rows, fullCopy, storyCleanUp };
 }

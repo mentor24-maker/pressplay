@@ -21,7 +21,7 @@ export async function GET(request) {
   const { feeds } = JSON.parse(readFileSync(file, "utf8"));
   const supabase = supabaseAdmin();
   // fullCopy is counts only; the text itself never leaves the server.
-  const { fetched, written, errors, fullCopy } = await ingestAll(feeds, supabase);
+  const { fetched, written, errors, fullCopy, storyCleanUp } = await ingestAll(feeds, supabase);
   // Group the last 48 hours of stories into events (private tables; counts only here).
   let events = null;
   if (supabase) {
@@ -29,5 +29,5 @@ export async function GET(request) {
     errors.push(...ev.errors);
     events = { considered: ev.considered, linked: ev.linked, newEvents: ev.newEvents, failed: ev.failed };
   }
-  return Response.json({ ok: true, fetched, written, fullCopy, events, dryRun: !supabase, errors });
+  return Response.json({ ok: true, fetched, written, fullCopy, storyCleanUp, events, dryRun: !supabase, errors });
 }

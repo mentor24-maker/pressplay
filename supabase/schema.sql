@@ -5,6 +5,9 @@
 -- Full text from outlets that have said yes lives ONLY in the private
 -- `story_bodies` table below, for 30 days, readable by the service role alone.
 
+-- Ingestion deletes stories published more than 14 days ago on every run
+-- (src/lib/ingest.js, STORY_RETENTION_DAYS), except any a game or a
+-- prediction points to: those cascade from a story.
 create table if not exists stories (
   id            bigint generated always as identity primary key,
   guid          text not null unique,          -- upsert key from the feed
