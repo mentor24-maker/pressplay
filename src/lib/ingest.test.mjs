@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ingestAll, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
+  ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH,
 } from "./ingest.js";
-import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED } from "./fullCopy.js";
+import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, siteOfLink } from "./fullCopy.js";
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
 const LONG = "The council voted seven to two on Tuesday night. ".repeat(20).trim();
@@ -243,6 +243,32 @@ test("two feeds on one outlet share one page-request budget and never fetch from
   assert.equal(pageRequests, MAX_PAGE_ATTEMPTS_PER_FEED, "both feeds together stay within one outlet's budget");
   assert.equal(maxInFlight, 1, "one page at a time against that outlet");
   assert.ok(res.errors.length > 0 && res.errors.every((e) => /^Outlet (News|Politics): full copy for /.test(e)), "errors still start with the feed's name");
+});
+
+test("a full-text feed's stories do not use up the page cap of a page feed on the same outlet", async () => {
+  const feedRows = Array.from({ length: MAX_PAGES_PER_FEED + 5 }, (_, i) => ({
+    story_guid: `f${i}`, url: `https://outlet.example/f${i}`, source: "Outlet Wire", method: "feed", text: LONG,
+  }));
+  const pageRows = Array.from({ length: 5 }, (_, i) => ({
+    story_guid: `p${i}`, url: `https://www.outlet.example/p${i}`, source: "Outlet News", method: "page", text: "",
+  }));
+  let pageRequests = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith("/robots.txt")) return okRobots;
+    pageRequests++;
+    return htmlReply(url);
+  };
+  const { rows } = await resolveBodies([...feedRows, ...pageRows], { fetchImpl, now: NOW });
+  assert.equal(rows.filter((r) => r.method === "feed").length, feedRows.length);
+  assert.equal(pageRequests, pageRows.length, "the page feed still sends its page requests");
+  assert.equal(rows.filter((r) => r.method === "page").length, pageRows.length);
+});
+
+test("a link with no host is not an outlet, so it falls back to its feed name", () => {
+  assert.equal(siteOfLink("https://www.Outlet.example/a"), "outlet.example");
+  for (const link of ["mailto:desk@outlet.example", "urn:uuid:1234", "data:text/plain,hi", "not a link"]) {
+    assert.equal(siteOfLink(link), null, link);
+  }
 });
 
 test("each feed's full copy is written as soon as that feed is done, not after every feed", async () => {

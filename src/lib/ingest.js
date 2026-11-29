@@ -197,7 +197,9 @@ export async function resolveBodies(candidates, {
       errors.push(`${c.source}: full copy for ${c.url}: too short to be the full article, not stored`);
       continue;
     }
-    storedBySite.set(site, (storedBySite.get(site) || 0) + 1);
+    // Only downloaded pages count against the outlet's cap: text a full-text
+    // feed carries costs the site nothing, and must not crowd out a page feed.
+    if (c.method === "page") storedBySite.set(site, (storedBySite.get(site) || 0) + 1);
     const row = { story_guid: c.story_guid, body: text, method: c.method, source: c.source, fetched_at: fetchedAt };
     rows.push(row);
     pending.push(row);

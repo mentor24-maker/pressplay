@@ -21,3 +21,11 @@ landed on the same code. The two are now combined: outlets share one page
 limit as above, and every outlet still stops starting new pages when the
 run's one overall time limit is nearly used up, saving pages in small
 batches as it goes.
+
+Third round: review found that stories whose full text comes inside the
+feed itself (no download needed) were counted against the outlet's page
+limit. An outlet with a full-text feed and a page feed could use up its
+whole limit on the first and never download a page for the second. Now
+only downloaded pages count. Odd links with no website in them (an email
+address, say) are also no longer lumped together as one "outlet"; each
+stays with its own feed.
