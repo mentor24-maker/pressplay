@@ -28,6 +28,14 @@ export { cleanText };
 
 const SNIPPET_MAX = 280;
 const MAX_AGE_HOURS = 48;
+/**
+ * How far ahead of now a story's date may be and still count (PP-23): room
+ * for two clocks that differ slightly. A story dated later than this would
+ * otherwise score full freshness until its date caught up.
+ */
+export const FUTURE_ALLOWANCE_HOURS = 1;
+/** True when `at` is more than FUTURE_ALLOWANCE_HOURS after `now`. */
+const tooFarAhead = (at, now) => (at.getTime() - now) / 36e5 > FUTURE_ALLOWANCE_HOURS;
 /** story_bodies lookups per request (defined in batches.js, shared with events.js). */
 export { GUID_BATCH };
 /**
@@ -75,6 +83,8 @@ export function snippet(text, max = SNIPPET_MAX) {
  * never ties a fresh story one outlet ran at a capped 100.
  * A new story is in no event yet, so ingestion scores it with one outlet;
  * boostAttention adds the coverage once events are grouped.
+ * Future dates: up to FUTURE_ALLOWANCE_HOURS ahead counts as brand new;
+ * later than that, normalizeItem skips the story and boostAttention scores it 0.
  * Later ideas: share velocity, search trends, click-through.
  */
 export const FRESHNESS_MAX = 80;
@@ -98,6 +108,7 @@ export function normalizeItem(item, feed, now = Date.now()) {
   const publishedAt = item.isoDate ? new Date(item.isoDate) : item.pubDate ? new Date(item.pubDate) : new Date(now);
   if (Number.isNaN(publishedAt.getTime())) return null;
   if ((now - publishedAt.getTime()) / 36e5 > MAX_AGE_HOURS) return null; // stale
+  if (tooFarAhead(publishedAt, now)) return null; // dated in the future: a later run stores it once its date is near
 
   return {
     guid: item.guid || url, // stable identity for upsert
@@ -430,6 +441,9 @@ export async function ingestAll(feeds, supabase = null, { parseFeed, fetchImpl =
  * different outlets (`source`) per event, works out each story's score with
  * attentionScore, and writes back only the stories whose score changed.
  * A story with no event counts as one outlet.
+ * A story dated more than FUTURE_ALLOWANCE_HOURS ahead (stored before PP-23)
+ * scores 0 and is left out of its event's outlet count, until its date is
+ * within the allowance.
  * Writes go one score at a time, GUID_BATCH stories per request (scores run
  * 0–100, so there are few distinct values): an update, never an upsert, so
  * nothing but `attention` is ever touched.
@@ -464,10 +478,11 @@ export async function boostAttention(supabase, { now = Date.now() } = {}) {
       for (const d of data || []) eventOf.set(d.story_guid, d.event_key);
     }
 
+    const ahead = (s) => tooFarAhead(new Date(s.published_at), now);
     const outletsOf = new Map(); // event key -> Set of sources
     for (const s of stories) {
       const key = eventOf.get(s.guid);
-      if (key == null) continue;
+      if (key == null || ahead(s)) continue;
       if (!outletsOf.has(key)) outletsOf.set(key, new Set());
       outletsOf.get(key).add(s.source);
     }
@@ -477,7 +492,7 @@ export async function boostAttention(supabase, { now = Date.now() } = {}) {
       const at = new Date(s.published_at);
       if (Number.isNaN(at.getTime())) continue;
       const key = eventOf.get(s.guid);
-      const score = attentionScore(at, now, key == null ? 1 : outletsOf.get(key).size);
+      const score = ahead(s) ? 0 : attentionScore(at, now, key == null ? 1 : outletsOf.get(key)?.size ?? 1);
       if (score === s.attention) continue;
       if (!byScore.has(score)) byScore.set(score, []);
       byScore.get(score).push(s.guid);
