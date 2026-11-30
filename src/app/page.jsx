@@ -1,9 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { categoryLabel } from "@/lib/categories";
 
 export const revalidate = 300; // re-render at most every 5 minutes
-
-const CAT = { top:"Top Story", pol:"Politics", biz:"Business", tec:"Technology",
-              spt:"Sports", ent:"Entertainment", sci:"Science", loc:"Local", str:"Strange but True" };
 
 export default async function Home() {
   const supabase = supabaseAdmin();
@@ -64,7 +62,7 @@ export default async function Home() {
       {(stories ?? []).map((s) => (
         <article className="story" key={s.id}>
           <div className="meta">
-            <span className="chip">{CAT[s.category] ?? s.category}</span>
+            <span className="chip">{categoryLabel(s.category)}</span>
             <span className="att">Attention {s.attention}</span>
             <span>{s.source}</span>
             <span>· {new Date(s.published_at).toLocaleString()}</span>
