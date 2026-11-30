@@ -107,7 +107,9 @@ logic is in `src/lib/ingest.js`. For every feed, at the same time:
 8. **Clear out old stories.** Every real run (not a dry run) deletes stories
    more than 14 days old (`STORY_RETENTION_DAYS`), except any story that has
    a game or a prediction, since deleting it would take players' answers and
-   points with it. If that lookup fails, it deletes nothing that run. The run
+   points with it, and any story picked for Today's Five (the `todays_five`
+   table refuses to let a picked story be deleted). If any of those lookups
+   fails, it deletes nothing that run. The run
    summary says how many it removed, or FAILED if the delete went wrong.
 
 If one feed fails (site down, bad data), the others carry on; the failure is
@@ -247,12 +249,13 @@ columns).
 
 | Table | What it is for | Used by anything today? |
 |---|---|---|
-| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction. | **Yes.** Ingestion writes it; the homepage reads it. |
+| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five. | **Yes.** Ingestion writes it; the homepage reads it. |
 | `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. | No. |
 | `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played. | No. |
 | `plays` | One row each time a player plays a game: their answer, whether it was right, the points earned. A player can play each game only once. | No. |
 | `predictions` | "What happens next?" questions tied to a story, with the options, when it resolves, and (later) the outcome. | No. |
 | `prediction_picks` | Each player's pick on a prediction, and the points awarded. One pick per player per prediction. | No. |
+| `todays_five` | Each day's Today's Five: one row per day and slot (1 to 5), naming the picked story's guid, who picked it and when. One day never holds the same story twice. A picked story cannot be deleted: the database refuses with an error, so a slot never empties without anyone noticing. Before saving, picks are checked by `checkPicks` (`src/lib/todaysFive.js`): exactly five, no story twice, each published within the last 48 hours. | Not yet written by anything (the picking screen is a later step); ingestion's clean-up reads it so it never deletes a picked story. |
 | `story_bodies` | **Private.** The full text of a story, from outlets that allow it: how it was fetched (`feed` or `page`), the outlet, and when. Deleted after 30 days, and with its story. | Written by ingestion only for feeds with full copy on (none yet). |
 | `failed_links` | **Private.** Article links whose page could not be fetched, that robots.txt refused, or that came back as a teaser: the link, the outlet, a short reason and when. Never any page text. Skipped for 24 hours, then deleted. | Written by ingestion only for feeds with full copy on by the `page` method (none yet). |
 | `events` | **Private.** One row per news event: stories from different outlets about the same thing share one event, so one fact sheet can be written per event. Its key is the first story's guid. | **Yes.** Ingestion writes it every run (`src/lib/events.js`). |
@@ -262,11 +265,11 @@ columns).
 
 (The ticket for this overview listed five tables; the schema had six, with
 `prediction_picks` the sixth. `story_bodies` made seven on 9 November 2026; `events` and `story_events`
-made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links` made twelve on 29 November 2026.)
+made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links` made twelve on 29 November 2026; `todays_five` made thirteen on 30 November 2026.)
 
 **Row Level Security** (database rules about who may read or change which
 rows) is switched on for every table: anyone may read stories, published
-games and predictions; a player may see and update their own profile, and
+games, predictions and Today's Five (which only the server may write); a player may see and update their own profile, and
 see and add their own plays and picks. `story_bodies`, `failed_links`, `events` and
 `story_events` have **no** rule letting
 anyone read it, and the public and signed-in keys are refused access to it

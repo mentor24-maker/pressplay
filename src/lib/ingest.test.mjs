@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH, attentionScore, boostAttention, groupAndBoost,
+  quotedList,
 } from "./ingest.js";
 import { PAGE_ROWS } from "./events.js";
 import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS, siteOfLink } from "./fullCopy.js";
@@ -27,7 +28,8 @@ const parsedFeed = () => ({
 /**
  * A stand-in for the Supabase client that records every call. Queries chain
  * like the real one (select/delete, then filters) and run when awaited.
- * `kept` maps "games"/"predictions" to the story ids they point to; `removed`
+ * `kept` maps "games"/"predictions" to the story ids they point to, and
+ * "todays_five" to the story guids it points to; `removed`
  * is the count the stories delete reports; `pageCap` caps rows per page the
  * way a server's max-rows setting would. `failedLinks` is the failed_links
  * table: upserts land in it and reads filter it, so one fake can serve two runs.
@@ -48,7 +50,8 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap 
       if (table === "failed_links") return { data: failedLinks.filter((r) => q.vals.includes(r.url) && r.failed_at >= q.since).map((r) => ({ url: r.url })), error: null };
       if (table === "story_bodies") return { data: stored.filter((g) => q.vals.includes(g)).map((g) => ({ story_guid: g })), error: null };
       const [a, z] = q.range || [0, Infinity];
-      return { data: (kept[table] || []).slice(a, Math.min(z + 1, a + pageCap)).map((id) => ({ story_id: id })), error: null };
+      const col = table === "todays_five" ? "story_guid" : "story_id";
+      return { data: (kept[table] || []).slice(a, Math.min(z + 1, a + pageCap)).map((v) => ({ [col]: v })), error: null };
     };
     const b = {
       upsert: async (rows, opts) => {
@@ -63,7 +66,7 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap 
       lt: (col, cutoff) => { q.col = col; q.cutoff = cutoff; return b; },
       gte: (col, since) => { q.since = since; return b; },
       not: (col, op, value) => { q.filters.push({ col, op, value }); return b; },
-      order: () => b,
+      order: (col) => { (q.order ||= []).push(col); return b; },
       range: (a, z) => { q.range = [a, z]; return b; },
       then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
     };
@@ -81,7 +84,7 @@ test("with full copy off, stories are written as before and story_bodies only ge
   assert.equal(res.written, 2);
   assert.deepEqual(res.errors, []);
   const ops = sb.calls.map((c) => `${c.table}:${c.op}`);
-  assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "stories:delete", "stories:upsert"], "clean-up runs first");
+  assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "todays_five:select", "stories:delete", "stories:upsert"], "clean-up runs first");
   assert.equal(sb.calls[0].cutoff, "2026-10-10T18:00:00.000Z");
   assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, skippedForTime: 0, skippedRecentFailures: 0, failuresRecorded: 0, failed: [] });
 });
@@ -477,6 +480,47 @@ test("if the games or predictions cannot be read, no story is deleted and the ru
     assert.ok(res.errors.includes(`supabase (stories clean-up skipped, could not read ${table}): boom`));
     assert.equal(res.written, 2);
   }
+});
+
+// ── PP-24: a story picked for Today's Five is never cleaned up ─────────────
+
+test("an old story picked for Today's Five is kept by the clean-up", async () => {
+  const sb = fakeSupabase({ kept: { games: [5], todays_five: ["pick-a", "pick-b", "pick-a"] }, removed: 4 });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const read = sb.calls.find((c) => c.table === "todays_five");
+  assert.equal(read.op, "select");
+  assert.equal(read.cols, "story_guid");
+  assert.deepEqual(read.order, ["day", "slot"], "paged in a steady order");
+  const [del] = storyDeletes(sb);
+  assert.deepEqual(del.filters, [
+    { col: "id", op: "in", value: "(5)" },
+    { col: "guid", op: "in", value: '("pick-a","pick-b")' },
+  ], "both the game's story and every picked story are kept, each guid once");
+  assert.deepEqual(res.storyCleanUp, { removed: 4, failed: false });
+});
+
+test("the picked guids are read page by page until an empty page", async () => {
+  const picks = Array.from({ length: STORY_ID_PAGE + 3 }, (_, i) => `g-${i}`);
+  const sb = fakeSupabase({ kept: { todays_five: picks }, pageCap: 600 });
+  await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const reads = sb.calls.filter((c) => c.table === "todays_five");
+  assert.deepEqual(reads.map((c) => c.range[0]), [0, 600, 1003]);
+  const [del] = storyDeletes(sb);
+  assert.equal(del.filters[0].value, quotedList(picks), "every picked story is kept");
+});
+
+test("if Today's Five cannot be read, no story is deleted and the run says so", async () => {
+  const sb = fakeSupabase({ fail: { "todays_five:select": true } });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.equal(storyDeletes(sb).length, 0, "nothing deleted");
+  assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
+  assert.ok(res.errors.includes("supabase (stories clean-up skipped, could not read todays_five): boom"));
+  assert.equal(res.written, 2, "the new stories are still saved");
+});
+
+test("a guid holding commas, brackets, quotes or backslashes is quoted so it stays one value", () => {
+  assert.equal(quotedList(["https://x.example/a,b(c)"]), '("https://x.example/a,b(c)")');
+  assert.equal(quotedList(['say "hi"', "back\\slash"]), '("say \\"hi\\"","back\\\\slash")');
 });
 
 // ── PP-19: attention counts how many outlets carry a story ──────────────────

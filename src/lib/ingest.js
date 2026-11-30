@@ -37,10 +37,15 @@ export { GUID_BATCH };
  * story never comes back.
  */
 export const STORY_RETENTION_DAYS = 14;
-/** Rows per request when reading which stories games and predictions point to. */
+/** Rows per request when reading which stories games, predictions and Today's Five point to. */
 export const STORY_ID_PAGE = 1000;
-/** Tables whose rows cascade from a story: a story any of them points to is never cleaned up. */
+/** Tables whose rows cascade from a story: a story any of them points to (by id) is never cleaned up. */
 const STORY_KEEPERS = ["games", "predictions"];
+/**
+ * Tables that point to a story by guid and refuse its delete (PP-24): a story
+ * any of them points to is never cleaned up. `order` pages them steadily.
+ */
+const STORY_GUID_KEEPERS = [{ table: "todays_five", order: ["day", "slot"] }];
 /**
  * The whole full-copy step's time allowance, measured from the start of
  * ingestAll and shared by every feed (PP-16). The scheduled run is cut off at
@@ -275,10 +280,38 @@ async function storyIdsIn(supabase, table) {
 }
 
 /**
+ * Every story_guid one table points to, paged the same way as storyIdsIn
+ * (stopping only on an empty page), ordered by `order` so pages never shift.
+ */
+async function storyGuidsIn(supabase, table, order) {
+  const guids = [];
+  for (let start = 0; ;) {
+    let q = supabase.from(table).select("story_guid");
+    for (const col of order) q = q.order(col);
+    const { data, error } = await q.range(start, start + STORY_ID_PAGE - 1);
+    if (error) return { error };
+    if (!data || !data.length) return { guids };
+    for (const d of data) guids.push(d.story_guid);
+    start += data.length;
+  }
+}
+
+/**
+ * A list of text values for a PostgREST `in` filter. Guids are often links
+ * holding commas or brackets, so each one is double-quoted, with any `"` or
+ * `\` inside escaped by a backslash.
+ */
+export function quotedList(values) {
+  return `(${values.map((v) => `"${String(v).replace(/[\\"]/g, (c) => `\\${c}`)}"`).join(",")})`;
+}
+
+/**
  * Delete stories published more than STORY_RETENTION_DAYS ago, keeping every
  * story a game or a prediction points to (those cascade, so deleting the
- * story would delete the game, its plays and the prediction picks). Their
- * private story_bodies and story_events rows go with them by cascade.
+ * story would delete the game, its plays and the prediction picks) and every
+ * story picked for Today's Five (that table refuses the delete, which would
+ * fail the whole clean-up). Their private story_bodies and story_events rows
+ * go with them by cascade.
  * Returns {removed} or {error}; if the keepers cannot be read, nothing is deleted.
  */
 async function removeOldStories(supabase, now) {
@@ -288,8 +321,15 @@ async function removeOldStories(supabase, now) {
     if (r.error) return { error: `supabase (stories clean-up skipped, could not read ${table}): ${r.error.message}` };
     for (const id of r.ids) keep.add(id);
   }
+  const keepGuids = new Set();
+  for (const { table, order } of STORY_GUID_KEEPERS) {
+    const r = await storyGuidsIn(supabase, table, order);
+    if (r.error) return { error: `supabase (stories clean-up skipped, could not read ${table}): ${r.error.message}` };
+    for (const g of r.guids) keepGuids.add(g);
+  }
   let q = supabase.from("stories").delete({ count: "exact" }).lt("published_at", retentionCutoff(now, STORY_RETENTION_DAYS));
   if (keep.size) q = q.not("id", "in", `(${[...keep].join(",")})`);
+  if (keepGuids.size) q = q.not("guid", "in", quotedList([...keepGuids]));
   const { error, count } = await q;
   if (error) return { error: `supabase (stories clean-up): ${error.message}` };
   return { removed: count ?? 0 };
@@ -308,7 +348,7 @@ function uniqueByGuid(rows) {
  * Full copy goes only to the private `story_bodies` table, and only for feeds
  * that allow it; rows older than RETENTION_DAYS are deleted every run.
  * Stories older than STORY_RETENTION_DAYS are deleted every run too (except
- * those a game or prediction points to); `storyCleanUp` says how many, or
+ * those a game, a prediction or a Today's Five pick points to); `storyCleanUp` says how many, or
  * `failed: true` (with `removed: null`) when that step did not work.
  * Full copy has one deadline for the whole run, FULL_COPY_BUDGET_MS after the
  * start (read from `clock`); `fullCopy.skippedForTime` counts the pages it
