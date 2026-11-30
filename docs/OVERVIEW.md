@@ -6,8 +6,10 @@ Updated 29 November 2026 for the fixes merged on 28 and 29 November (#13 to
 #20): the robots.txt name match, the largest-article pick, the 2 MB and
 web-page-only limits, the 14-day story clean-up, the slid-forward sample feed
 dates, the whole-run time limit, the shared page cap per outlet and the
-skipped failed links. If the code changes, this document can go out of date; the code is
-always the final word.*
+skipped failed links. Updated 29 November 2026 for the two changes merged
+after that (#21 and #23): the attention score now counts how many outlets
+cover a story, and a private `/admin` page lists the top stories. If the code
+changes, this document can go out of date; the code is always the final word.*
 
 PressPlay Today ("Where the News Becomes a Game") is meant to turn the day's
 biggest news stories into short games people play every day. **None of the
@@ -15,7 +17,8 @@ games exist yet.** What exists is the foundation underneath them:
 
 1. a **news pipeline** that collects headlines from ten news sites and ranks them,
 2. a **database** ready to hold stories, games, players and their scores,
-3. a one-page **website** that lists the top-ranked stories,
+3. a **website** whose homepage lists the top-ranked stories, plus a
+   password-protected admin page,
 4. three **design mockups** showing what the finished product should look like, and
 5. the **work loop** that builds and checks every change.
 
@@ -78,12 +81,24 @@ logic is in `src/lib/ingest.js`. For every feed, at the same time:
    publication time, and the link. Plus the feed's category. (Full article
    text, only for outlets that allow it, goes somewhere private: see
    "Full copy, kept private" below.)
-6. **Score it.** Each story gets an **attention score** from 0 to 100. Today
-   this is purely about freshness: a brand-new story scores 100 and the score
-   halves roughly every 8.3 hours (about 37 at 12 hours old, about 2 at 48).
-   The code notes this is a placeholder; ideas for a smarter score (the same
-   story appearing in several feeds, social sharing, search trends, what
-   readers click) are listed in the README but not built.
+6. **Score it.** Each story gets an **attention score** from 0 to 100, made
+   of two parts (`attentionScore` in `src/lib/ingest.js`):
+   - **Freshness**, at most 80: a brand-new story gets 80, and that halves
+     roughly every 8.3 hours (about 29 at 12 hours old, about 1 at 48).
+   - **Coverage**, at most 20: 5 points for each outlet beyond the first
+     that covers the same event (see "events" in section 2). Two stories from
+     the same outlet count once; one outlet adds nothing; five or more
+     outlets add the full 20.
+
+   The total never goes above 100. Freshness stops at 80 so that a fresh
+   story several outlets carry always outranks a fresh story only one outlet
+   ran. A story just collected is not in an event yet, so it is first scored
+   on freshness alone; after the stories are grouped into events, a second
+   step (`boostAttention`) recounts the outlets on each event from the last
+   48 hours and rewrites the score of any story whose number changed. If the
+   grouping fails, that step is skipped and the run says so. Ideas for a
+   smarter score still not built (social sharing, search trends, what
+   readers click) are listed in the README.
 7. **Save it** to the `stories` table in the database. Each story is
    identified by the feed's own ID for it (or its link, if the feed gives
    none), so running ingestion again **updates** a story already saved
@@ -264,8 +279,8 @@ outright, so only the server can read full copy or the event groups. The server'
 
 The website is built with **Next.js**, a framework (a ready-made structure)
 for building websites with **React**, a popular tool for building web pages.
-Today it has **one page**, the homepage, in `src/app/page.jsx`, wrapped by
-`src/app/layout.jsx`, which adds the top bar with the "PressPlay Today" name
+Today it has **two pages**: the public homepage, in `src/app/page.jsx`, and
+a private admin page (below). Both are wrapped by `src/app/layout.jsx`, which adds the top bar with the "PressPlay Today" name
 and sets the browser-tab title. The colours (navy, royal blue, teal) are the
 brand colours from the strategy document.
 
@@ -291,7 +306,33 @@ What the homepage shows depends on the database:
 The page is rebuilt at most every **5 minutes**, so a new ingestion run can
 take up to five minutes to appear.
 
-There is nothing to sign into, no game, and no other page.
+### The admin page (`/admin`)
+
+Since #23 (29 November 2026) there is a second page, `/admin`, for whoever
+runs PressPlay, not for the public (`src/app/admin/page.jsx`). It is
+**read-only**: nothing on it changes anything. It lists the **highest-scoring
+stories published in the last 48 hours, up to 50**, highest score first. Each
+row shows the headline (linking to the publisher's page), the source, the
+category, the attention score, and **how many different outlets cover that
+story's event** (`src/lib/adminStories.js`; a story in no event counts as 1).
+Search engines are asked not to list it.
+
+**It is locked with one password**, the setting `ADMIN_SECRET` (section 5).
+The browser shows its own password box: any user name works, and the
+password is `ADMIN_SECRET`. The check itself is in `src/lib/adminAuth.js`:
+
+- `ADMIN_SECRET` missing or empty: the page stays shut and answers **503**,
+  naming the setting, so a forgotten setting never leaves it open.
+- No password or the wrong one: **401**, and the browser asks again.
+- The right password: the page runs.
+
+The password is checked twice. First by the **Proxy** (`src/proxy.js`): a
+gate Next.js runs before a page, set to run **only on `/admin` addresses**,
+which refuses a request before the page does any work. The homepage and the
+cron addresses never pass through it. Then the page checks again itself, so
+the list stays shut even if the proxy ever stopped covering an address.
+
+There is no player sign-in yet and no game.
 
 ---
 
@@ -315,7 +356,7 @@ app in any way. They are the design target for the game and sign-in work.
 
 | Piece | Role |
 |---|---|
-| **Next.js 16** with **React 19** | The website and its server-side code (the homepage and the cron address). |
+| **Next.js 16** with **React 19** | The website and its server-side code (the homepage, the admin page and its proxy, and the cron addresses). |
 | **Supabase** | The database (and, later, player sign-in). |
 | **Vercel** | Hosting, plus the 20-minute cron job. |
 | `rss-parser` | A small ready-made **package** (code library) that reads RSS feeds. |
@@ -328,7 +369,7 @@ All of these are listed in `package.json`.
 Settings that differ per computer, including passwords, are kept out of the
 code in **environment variables**. `.env.example` lists them with placeholder
 values; a real copy, `.env.local`, is never committed (the repository is
-public). The five names:
+public). The six names:
 
 | Name | What it is |
 |---|---|
@@ -337,6 +378,7 @@ public). The five names:
 | `SUPABASE_SERVICE_ROLE_KEY` | The database's **master key**: server only, never shown to a browser. `src/lib/supabaseAdmin.js` uses it to connect. |
 | `CRON_SECRET` | The password the 20-minute cron job sends. |
 | `ANTHROPIC_API_KEY` | The key that lets the server call Claude for fact sheets. Server only, secret. |
+| `ADMIN_SECRET` | The password for the `/admin` page. Server only, secret. The browser asks for it, with any user name; without it the page stays shut (503). |
 
 `.env.example` also warns against putting a comment on the same line as a
 value: Vercel's settings screen keeps the comment as part of the value, which
@@ -400,10 +442,11 @@ These are notes, not changes; each would be its own ticket.
 ## Not built yet
 
 Everything below is planned in the README and the business documents in
-`docs/`. **None of it has been started.**
+`docs/`. **Only the first item has been started**, and only its first half.
 
-1. **Editorial queue**: an admin page listing today's top stories, where an
-   editor picks "Today's Five".
+1. **Editorial queue**: the list of today's top stories now exists (the
+   `/admin` page, section 3). Still missing: an editor picking
+   "Today's Five" from it.
 2. **AI game drafting**: sending a chosen story's headline, snippet and link to
    an AI model to draft quiz questions, saved as drafts in the `games` table.
 3. **Approval and publishing**: an editor reviews and edits the draft, then

@@ -17,6 +17,10 @@ src/lib/supabaseAdmin.js         Server-side Supabase client
 scripts/ingest.mjs               CLI: npm run ingest | ingest:dry | ingest:local
 scripts/sample/sample-feed.xml   Offline test fixture
 src/app/page.jsx                 Homepage: top 20 stories by attention
+src/app/admin/page.jsx           Private /admin page: top 50 stories of the last 48h + outlets per event (read-only)
+src/proxy.js                     Gate that runs only on /admin: checks the password before the page runs
+src/lib/adminAuth.js             The /admin password check (ADMIN_SECRET; 503 if unset, 401 if wrong)
+src/lib/adminStories.js          Counts distinct outlets per event for the /admin list
 src/app/api/cron/ingest/route.js Vercel Cron endpoint (every 20 min)
 src/lib/factSheets.js            Claude writes a private neutral fact sheet per event ($10/month cap)
 src/app/api/cron/fact-sheets/    Vercel Cron endpoint for fact sheets (10 min after each ingest)
@@ -49,8 +53,15 @@ schedules ingestion every 20 minutes automatically (set `CRON_SECRET`).
 
 For each feed: fetch → parse → **keep only headline, ≤280-char snippet, source
 name, timestamp, and link** → drop items older than 48h → compute an attention
-score (v1: recency decay, half-life ~8h) → upsert on `guid` so re-runs never
-duplicate. Feed failures are per-feed and non-fatal.
+score → upsert on `guid` so re-runs never duplicate → group stories into
+events → raise the score of stories several outlets cover. Feed failures are
+per-feed and non-fatal.
+
+The attention score (0–100, `attentionScore` in `src/lib/ingest.js`) is
+freshness plus coverage: freshness is `80 * exp(-ageHours / 12)`, so at most
+80; coverage adds 5 points for each outlet beyond the first on the story's
+event, at most 20. A new story is scored on freshness alone, and
+`boostAttention` adds the coverage once events are grouped.
 
 **Copyright posture (do not weaken):** never display or publish full article
 text or images: the site, the public API and games shown to players carry only
@@ -63,14 +74,14 @@ or remove any feed on request.
 
 ## Attention score v2 ideas
 
-Recency is a placeholder. Real "viral" ranking should blend: the same story
-appearing across multiple feeds (bigger story), social share velocity, search
-trends, and your own click-through data.
+Built: freshness plus multi-outlet coverage (the same event covered by
+several outlets scores higher; see "How ingestion works"). Not built yet:
+social share velocity, search trends, and your own click-through data.
 
 ## Next build steps (in order)
 
-1. **Editorial queue** — an `/admin` page listing today's top stories; editor
-   picks Today's Five.
+1. **Editorial queue** — the `/admin` page listing today's top stories exists
+   (password `ADMIN_SECRET`); what remains is the editor picking Today's Five.
 2. **AI game drafting** — send the chosen story's headline+snippet+source link
    to an LLM to draft quiz questions into `games` (status `draft`).
 3. **Approval → publish** — editor reviews, edits, and flips status to
