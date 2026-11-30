@@ -12,16 +12,13 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { GUID_BATCH } from "@/lib/batches";
 import { outletCounts, readInPages } from "@/lib/adminStories";
 import { adminRefusal } from "@/lib/adminAuth";
+import { categoryLabel } from "@/lib/categories";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "PressPlay admin", robots: { index: false, follow: false } };
 
 const WINDOW_HOURS = 48;
 const LIMIT = 50;
-
-// The same labels the home page (src/app/page.jsx) shows.
-const CAT = { top:"Top Story", pol:"Politics", biz:"Business", tec:"Technology",
-              spt:"Sports", ent:"Entertainment", sci:"Science", loc:"Local", str:"Strange but True" };
 
 /** Run one `.in()` lookup in batches, every page of each; returns { rows } or { failed: {step, error} }. */
 async function inBatches(step, values, query) {
@@ -129,7 +126,7 @@ export default async function Admin() {
                   <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
                 </td>
                 <td style={{ padding: "6px 8px" }}>{s.source}</td>
-                <td style={{ padding: "6px 8px" }}>{CAT[s.category] ?? s.category}</td>
+                <td style={{ padding: "6px 8px" }}>{categoryLabel(s.category)}</td>
                 <td style={{ padding: "6px 8px" }}>{s.attention}</td>
                 <td style={{ padding: "6px 8px" }}>{counts.get(s.guid) ?? 1}</td>
               </tr>
