@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH, attentionScore, boostAttention, groupAndBoost,
+  FUTURE_ALLOWANCE_HOURS,
 } from "./ingest.js";
 import { PAGE_ROWS } from "./events.js";
 import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS, siteOfLink } from "./fullCopy.js";
@@ -605,6 +606,57 @@ test("a story with no event yet counts as one outlet, and a stale frozen score i
   const res = await boostAttention(sb, { now: NOW });
   assert.equal(res.updated, 1);
   assert.equal(sb.rows[0].attention, attentionScore(new Date(iso(20)), NOW, 1));
+});
+
+const wireFeed = { name: "Wire", category: "top" };
+const aheadItem = (ms) => ({ title: "T", link: "https://x.example/f", isoDate: new Date(NOW + ms).toISOString() });
+
+test("the future-date allowance is 1 hour", () => {
+  assert.equal(FUTURE_ALLOWANCE_HOURS, 1);
+});
+
+test("normalizeItem skips a story dated 1 day ahead", () => {
+  assert.equal(normalizeItem(aheadItem(24 * 36e5), wireFeed, NOW), null);
+});
+
+test("normalizeItem keeps a story dated 5 minutes ahead, scored as brand new", () => {
+  const row = normalizeItem(aheadItem(5 * 60e3), wireFeed, NOW);
+  assert.ok(row, "kept");
+  assert.equal(row.attention, attentionScore(new Date(NOW), NOW));
+  assert.equal(row.published_at, new Date(NOW + 5 * 60e3).toISOString(), "the feed's date is stored as given");
+});
+
+test("normalizeItem keeps a story exactly at the allowance (1 hour ahead) and skips one at 1 hour 1 minute", () => {
+  assert.ok(normalizeItem(aheadItem(FUTURE_ALLOWANCE_HOURS * 36e5), wireFeed, NOW), "1 hour ahead is kept");
+  assert.equal(normalizeItem(aheadItem(FUTURE_ALLOWANCE_HOURS * 36e5 + 60e3), wireFeed, NOW), null, "1 hour 1 minute ahead is skipped");
+});
+
+test("boostAttention: a stored story 1 day ahead scores 0 and adds no coverage to its event", async () => {
+  const sb = boostSupabase({
+    stories: [story("future", "BBC", -24, 80), story("now", "AP", 2)],
+    links: [{ story_guid: "future", event_key: "E" }, { story_guid: "now", event_key: "E" }],
+  });
+  const res = await boostAttention(sb, { now: NOW });
+  assert.equal(res.failed, null);
+  const get = (g) => sb.rows.find((r) => r.guid === g).attention;
+  assert.equal(get("future"), 0, "clamped to 0, not left at the top");
+  assert.equal(get("now"), attentionScore(new Date(iso(2)), NOW, 1), "no coverage points from the future-dated story");
+  assert.equal(sb.rows.find((r) => r.guid === "future").published_at, iso(-24), "its date is not rewritten");
+
+  const later = NOW + 24 * 36e5;
+  await boostAttention(sb, { now: later });
+  assert.equal(get("future"), attentionScore(new Date(iso(-24)), later, 2), "scored normally once its date arrives");
+});
+
+test("boostAttention: a stored story 5 minutes ahead is scored as brand new", async () => {
+  const at = new Date(NOW + 5 * 60e3).toISOString();
+  const sb = boostSupabase({
+    stories: [{ guid: "soon", source: "AP", published_at: at, attention: 10 }, story("other", "BBC", 1)],
+    links: [{ story_guid: "soon", event_key: "E" }, { story_guid: "other", event_key: "E" }],
+  });
+  await boostAttention(sb, { now: NOW });
+  assert.equal(sb.rows.find((r) => r.guid === "soon").attention, attentionScore(new Date(NOW), NOW, 2));
+  assert.equal(sb.rows.find((r) => r.guid === "other").attention, attentionScore(new Date(iso(1)), NOW, 2), "it still counts as an outlet");
 });
 
 test("the boost step reads only the event window, reads links in batches and pages through stories", async () => {
