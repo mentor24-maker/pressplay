@@ -19,3 +19,8 @@ editor picks each day. Until now the database had nowhere to keep those picks.
 
 The picking screen itself is the next step; this gives it a safe place to
 save to.
+
+**Second round (same day):** while this waited for review, another change
+(#25, about stories dated in the future) landed first and touched the same
+line of a test file. Both changes are kept; nothing else needed to change,
+and every check passes again.
