@@ -7,7 +7,8 @@
 
 -- Ingestion deletes stories published more than 14 days ago on every run
 -- (src/lib/ingest.js, STORY_RETENTION_DAYS), except any a game or a
--- prediction points to: those cascade from a story.
+-- prediction points to (those cascade from a story) and any picked for
+-- Today's Five (`todays_five`, which refuses the delete instead).
 create table if not exists stories (
   id            bigint generated always as identity primary key,
   guid          text not null unique,          -- upsert key from the feed
@@ -120,6 +121,26 @@ alter table ai_spend add column if not exists story_guids text[];
 create index if not exists ai_spend_month_idx on ai_spend (month);
 create index if not exists ai_spend_event_idx on ai_spend (event_key);
 
+-- Today's Five (PP-24). One row per day and slot (1 to 5): the story an
+-- editor picked for that slot, who picked it and when. One day never holds the
+-- same story twice. The pick rules (exactly five, no story twice, each one
+-- published within the 48 hours before the pick) are checked before writing,
+-- by src/lib/todaysFive.js (checkPicks).
+-- `on delete restrict`, NOT cascade like the tables above: deleting a picked
+-- story FAILS with a foreign-key error instead of silently emptying a slot, so
+-- a gap in a day's five can never appear without anyone noticing. Ingestion's
+-- 14-day clean-up skips every picked story for the same reason.
+create table if not exists todays_five (
+  day         date not null,
+  slot        int  not null check (slot between 1 and 5),
+  story_guid  text not null references stories(guid) on delete restrict,
+  picked_by   text not null,
+  picked_at   timestamptz not null default now(),
+  primary key (day, slot),
+  unique (day, story_guid)
+);
+create index if not exists todays_five_story_idx on todays_five (story_guid);
+
 -- Games are AI-drafted, human-approved. Nothing publishes from status='draft'.
 create table if not exists games (
   id            bigint generated always as identity primary key,
@@ -211,6 +232,12 @@ drop policy if exists "read own picks" on prediction_picks;
 create policy "read own picks"   on prediction_picks for select using (auth.uid() = profile_id);
 drop policy if exists "insert own picks" on prediction_picks;
 create policy "insert own picks" on prediction_picks for insert with check (auth.uid() = profile_id);
+
+-- todays_five: the public may read it; there is deliberately NO insert,
+-- update or delete policy, so only the service-role key writes a pick.
+alter table todays_five enable row level security;
+drop policy if exists "todays five is public" on todays_five;
+create policy "todays five is public" on todays_five for select using (true);
 
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;

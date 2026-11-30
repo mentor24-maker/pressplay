@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH, attentionScore, boostAttention, groupAndBoost,
+  STORY_DELETE_BATCH,
   FUTURE_ALLOWANCE_HOURS,
 } from "./ingest.js";
 import { PAGE_ROWS } from "./events.js";
@@ -28,12 +29,14 @@ const parsedFeed = () => ({
 /**
  * A stand-in for the Supabase client that records every call. Queries chain
  * like the real one (select/delete, then filters) and run when awaited.
- * `kept` maps "games"/"predictions" to the story ids they point to; `removed`
- * is the count the stories delete reports; `pageCap` caps rows per page the
+ * `kept` maps "games"/"predictions" to the story ids they point to, and
+ * "todays_five" to the story guids it points to; `oldStories` is the
+ * {id, guid} rows published before the clean-up's cutoff (a stories delete
+ * reports one removed per id it names, or `removed` if given); `pageCap` caps rows per page the
  * way a server's max-rows setting would. `failedLinks` is the failed_links
  * table: upserts land in it and reads filter it, so one fake can serve two runs.
  */
-function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap = Infinity, failedLinks = [] } = {}) {
+function fakeSupabase({ stored = [], fail = {}, kept = {}, oldStories = [], removed = null, pageCap = Infinity, failedLinks = [] } = {}) {
   const calls = [];
   const from = (table) => {
     const q = { table, op: null, filters: [] };
@@ -45,11 +48,13 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap 
         failedLinks.splice(0, Infinity, ...failedLinks.filter((r) => !(r.failed_at < q.cutoff)));
         return { error: null, count: before - failedLinks.length };
       }
-      if (q.op === "delete") return { error: null, count: table === "stories" ? removed : 0 };
+      if (q.op === "delete") return { error: null, count: table === "stories" ? (removed ?? q.vals.length) : 0 };
       if (table === "failed_links") return { data: failedLinks.filter((r) => q.vals.includes(r.url) && r.failed_at >= q.since).map((r) => ({ url: r.url })), error: null };
       if (table === "story_bodies") return { data: stored.filter((g) => q.vals.includes(g)).map((g) => ({ story_guid: g })), error: null };
       const [a, z] = q.range || [0, Infinity];
-      return { data: (kept[table] || []).slice(a, Math.min(z + 1, a + pageCap)).map((id) => ({ story_id: id })), error: null };
+      if (table === "stories" && q.cols === "id,guid") return { data: oldStories.slice(a, Math.min(z + 1, a + pageCap)), error: null };
+      const col = table === "todays_five" ? "story_guid" : "story_id";
+      return { data: (kept[table] || []).slice(a, Math.min(z + 1, a + pageCap)).map((v) => ({ [col]: v })), error: null };
     };
     const b = {
       upsert: async (rows, opts) => {
@@ -64,7 +69,7 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, removed = 0, pageCap 
       lt: (col, cutoff) => { q.col = col; q.cutoff = cutoff; return b; },
       gte: (col, since) => { q.since = since; return b; },
       not: (col, op, value) => { q.filters.push({ col, op, value }); return b; },
-      order: () => b,
+      order: (col) => { (q.order ||= []).push(col); return b; },
       range: (a, z) => { q.range = [a, z]; return b; },
       then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
     };
@@ -82,7 +87,7 @@ test("with full copy off, stories are written as before and story_bodies only ge
   assert.equal(res.written, 2);
   assert.deepEqual(res.errors, []);
   const ops = sb.calls.map((c) => `${c.table}:${c.op}`);
-  assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "stories:delete", "stories:upsert"], "clean-up runs first");
+  assert.deepEqual(ops, ["story_bodies:delete", "games:select", "predictions:select", "todays_five:select", "stories:select", "stories:upsert"], "clean-up runs first; no old story, so no delete");
   assert.equal(sb.calls[0].cutoff, "2026-10-10T18:00:00.000Z");
   assert.deepEqual(res.fullCopy, { candidates: 0, stored: 0, deleted: 0, skippedForTime: 0, skippedRecentFailures: 0, failuresRecorded: 0, failed: [] });
 });
@@ -424,45 +429,75 @@ test("a failed batch write says so and is not counted as stored; the other batch
 const wire = { name: "Wire", url: "u", category: "top" };
 const storyDeletes = (sb) => sb.calls.filter((c) => c.table === "stories" && c.op === "delete");
 
+/** n old stories, ids from `from`, guids "old-<id>". */
+const oldRows = (n, from = 1) => Array.from({ length: n }, (_, i) => ({ id: from + i, guid: `old-${from + i}` }));
+const deletedIds = (sb) => storyDeletes(sb).flatMap((c) => c.vals);
+
 test("stories older than STORY_RETENTION_DAYS are deleted, with the right cutoff, and the count comes back", async () => {
   assert.equal(STORY_RETENTION_DAYS, 14);
-  const sb = fakeSupabase({ removed: 37 });
+  const sb = fakeSupabase({ oldStories: oldRows(37) });
   const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const read = sb.calls.find((c) => c.table === "stories" && c.op === "select" && c.cols === "id,guid");
+  assert.equal(read.col, "published_at");
+  assert.equal(read.cutoff, "2026-10-26T18:00:00.000Z", "14 days before now");
+  assert.deepEqual(read.order, ["id"], "paged in a steady order");
   const [del] = storyDeletes(sb);
   assert.equal(del.col, "published_at");
-  assert.equal(del.cutoff, "2026-10-26T18:00:00.000Z", "14 days before now");
+  assert.equal(del.cutoff, "2026-10-26T18:00:00.000Z", "each delete is still limited to old stories");
   assert.deepEqual(del.opts, { count: "exact" });
-  assert.deepEqual(del.filters, [], "nothing to keep, so no extra filter");
+  assert.deepEqual(del.filters, [], "no keep list is ever sent to the database");
+  assert.deepEqual(del.vals, oldRows(37).map((r) => r.id));
   assert.deepEqual(res.storyCleanUp, { removed: 37, failed: false });
   assert.deepEqual(res.errors, []);
 });
 
-test("a story a game or a prediction points to is never deleted", async () => {
-  const sb = fakeSupabase({ kept: { games: [5, 9], predictions: [9, 12] }, removed: 3 });
+test("with no old story, nothing is deleted and 0 is reported", async () => {
+  const sb = fakeSupabase();
   const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
-  const [del] = storyDeletes(sb);
-  assert.deepEqual(del.filters, [{ col: "id", op: "in", value: "(5,9,12)" }]);
+  assert.equal(storyDeletes(sb).length, 0);
+  assert.deepEqual(res.storyCleanUp, { removed: 0, failed: false });
+});
+
+test("a story a game or a prediction points to is never deleted", async () => {
+  const sb = fakeSupabase({ kept: { games: [5, 9], predictions: [9, 12] }, oldStories: oldRows(14) });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.deepEqual(deletedIds(sb), [1, 2, 3, 4, 6, 7, 8, 10, 11, 13, 14]);
   for (const t of ["games", "predictions"]) {
     const read = sb.calls.find((c) => c.table === t);
     assert.equal(read.cols, "story_id");
     assert.deepEqual(read.filters, [{ col: "story_id", op: "is", value: null }]);
   }
-  assert.equal(res.storyCleanUp.removed, 3);
+  assert.equal(res.storyCleanUp.removed, 11);
 });
 
 test("the kept ids are read page by page until an empty page, even when the server caps a page", async () => {
   const games = Array.from({ length: STORY_ID_PAGE + 7 }, (_, i) => i + 1);
-  const sb = fakeSupabase({ kept: { games }, pageCap: 400 });
+  const sb = fakeSupabase({ kept: { games }, oldStories: oldRows(STORY_ID_PAGE + 10), pageCap: 400 });
   await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
   const reads = sb.calls.filter((c) => c.table === "games");
   // Pages of 400, 400 and 207 rows, then an empty page ends it.
   assert.deepEqual(reads.map((c) => c.range[0]), [0, 400, 800, 1007]);
-  const [del] = storyDeletes(sb);
-  assert.equal(del.filters[0].value, `(${games.join(",")})`, "every game's story is kept");
+  assert.deepEqual(deletedIds(sb), [1008, 1009, 1010], "every game's story is kept");
+});
+
+test("the old stories are read page by page until an empty page, even when the server caps a page", async () => {
+  const sb = fakeSupabase({ oldStories: oldRows(STORY_ID_PAGE + 5), pageCap: 300 });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const reads = sb.calls.filter((c) => c.table === "stories" && c.cols === "id,guid");
+  assert.deepEqual(reads.map((c) => c.range[0]), [0, 300, 600, 900, 1005]);
+  assert.equal(res.storyCleanUp.removed, STORY_ID_PAGE + 5);
+});
+
+test("old stories are deleted in batches, and the counts are added up", async () => {
+  const n = STORY_DELETE_BATCH * 2 + 17;
+  const sb = fakeSupabase({ oldStories: oldRows(n) });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.deepEqual(storyDeletes(sb).map((c) => c.vals.length), [STORY_DELETE_BATCH, STORY_DELETE_BATCH, 17]);
+  assert.deepEqual(res.storyCleanUp, { removed: n, failed: false });
 });
 
 test("a failed delete is reported as FAILED, never as 0 removed", async () => {
-  const sb = fakeSupabase({ fail: { "stories:delete": true } });
+  const sb = fakeSupabase({ oldStories: oldRows(3), fail: { "stories:delete": true } });
   const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
   assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
   assert.ok(res.errors.includes("supabase (stories clean-up): boom"));
@@ -471,13 +506,89 @@ test("a failed delete is reported as FAILED, never as 0 removed", async () => {
 
 test("if the games or predictions cannot be read, no story is deleted and the run says so", async () => {
   for (const table of ["games", "predictions"]) {
-    const sb = fakeSupabase({ fail: { [`${table}:select`]: true } });
+    const sb = fakeSupabase({ oldStories: oldRows(3), fail: { [`${table}:select`]: true } });
     const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
     assert.equal(storyDeletes(sb).length, 0, `nothing deleted when ${table} cannot be read`);
     assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
     assert.ok(res.errors.includes(`supabase (stories clean-up skipped, could not read ${table}): boom`));
     assert.equal(res.written, 2);
   }
+});
+
+// ── PP-24: a story picked for Today's Five is never cleaned up ─────────────
+
+test("an old story picked for Today's Five is kept by the clean-up", async () => {
+  const oldStories = [{ id: 1, guid: "pick-a" }, { id: 2, guid: "plain" }, { id: 5, guid: "gamed" }, { id: 7, guid: "pick-b" }];
+  const sb = fakeSupabase({ kept: { games: [5], todays_five: ["pick-a", "pick-b", "pick-a"] }, oldStories });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const read = sb.calls.find((c) => c.table === "todays_five");
+  assert.equal(read.op, "select");
+  assert.equal(read.cols, "story_guid");
+  assert.deepEqual(read.order, ["day", "slot"], "paged in a steady order");
+  assert.deepEqual(deletedIds(sb), [2], "both the game's story and every picked story are kept");
+  assert.deepEqual(res.storyCleanUp, { removed: 1, failed: false });
+});
+
+test("the picked guids are read page by page until an empty page", async () => {
+  const picks = Array.from({ length: STORY_ID_PAGE + 3 }, (_, i) => `g-${i}`);
+  const sb = fakeSupabase({ kept: { todays_five: picks }, oldStories: [{ id: 1, guid: "g-1002" }, { id: 2, guid: "g-x" }], pageCap: 600 });
+  await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const reads = sb.calls.filter((c) => c.table === "todays_five");
+  assert.deepEqual(reads.map((c) => c.range[0]), [0, 600, 1003]);
+  assert.deepEqual(deletedIds(sb), [2], "the pick on the last page is kept too");
+});
+
+test("a year of picks with long-link guids never puts more than one batch into a request", async () => {
+  // Five picks a day for a year, each guid a long article link (PP-24 review:
+  // one list of them all was refused as "Request headers too large").
+  const picks = Array.from({ length: 5 * 365 }, (_, i) => `https://news.example.com/2026/section/a-long-article-headline-slug-${i}?utm_source=rss&id=${i}`);
+  const oldStories = [
+    ...picks.map((guid, i) => ({ id: i + 1, guid })),
+    ...oldRows(STORY_DELETE_BATCH + 50, 100000),
+  ];
+  const sb = fakeSupabase({ kept: { todays_five: picks }, oldStories });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const dels = storyDeletes(sb);
+  assert.ok(dels.length > 1, "more than one batch was needed");
+  for (const d of dels) {
+    assert.ok(d.vals.length <= STORY_DELETE_BATCH, "no request names more than one batch");
+    assert.deepEqual(d.filters, [], "no keep list rides in the request");
+    assert.ok(d.vals.every((id) => id >= 100000), "no picked story is deleted");
+  }
+  assert.deepEqual(res.storyCleanUp, { removed: STORY_DELETE_BATCH + 50, failed: false });
+});
+
+test("if Today's Five cannot be read, no story is deleted and the run says so", async () => {
+  const sb = fakeSupabase({ oldStories: oldRows(3), fail: { "todays_five:select": true } });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.equal(storyDeletes(sb).length, 0, "nothing deleted");
+  assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
+  assert.ok(res.errors.includes("supabase (stories clean-up skipped, could not read todays_five): boom"));
+  assert.equal(res.written, 2, "the new stories are still saved");
+});
+
+test("if the old stories cannot be read, nothing is deleted and the run says so", async () => {
+  const sb = fakeSupabase({ fail: { "stories:select": true } });
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.equal(storyDeletes(sb).length, 0, "nothing deleted");
+  assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
+  assert.ok(res.errors.includes("supabase (stories clean-up skipped, could not read the old stories): boom"));
+});
+
+test("a delete that fails part-way says how many went before it stopped", async () => {
+  let n = 0;
+  const sb = fakeSupabase({ oldStories: oldRows(STORY_DELETE_BATCH + 1) });
+  const from = sb.from;
+  sb.from = (table) => {
+    const b = from(table);
+    if (table !== "stories") return b;
+    const del = b.delete;
+    b.delete = (opts) => (++n === 2 ? { ...b, in: () => ({ lt: () => Promise.resolve({ error: { message: "boom" } }) }) } : del(opts));
+    return b;
+  };
+  const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
+  assert.ok(res.errors.includes(`supabase (stories clean-up): boom (${STORY_DELETE_BATCH} removed before it stopped)`));
 });
 
 // ── PP-19: attention counts how many outlets carry a story ──────────────────

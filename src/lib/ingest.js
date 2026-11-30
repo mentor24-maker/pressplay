@@ -45,10 +45,20 @@ export { GUID_BATCH };
  * story never comes back.
  */
 export const STORY_RETENTION_DAYS = 14;
-/** Rows per request when reading which stories games and predictions point to. */
+/** Rows per request when reading which stories games, predictions and Today's Five point to. */
 export const STORY_ID_PAGE = 1000;
-/** Tables whose rows cascade from a story: a story any of them points to is never cleaned up. */
+/** Tables whose rows cascade from a story: a story any of them points to (by id) is never cleaned up. */
 const STORY_KEEPERS = ["games", "predictions"];
+/**
+ * Tables that point to a story by guid and refuse its delete (PP-24): a story
+ * any of them points to is never cleaned up. `order` pages them steadily.
+ */
+const STORY_GUID_KEEPERS = [{ table: "todays_five", order: ["day", "slot"] }];
+/**
+ * Old stories deleted per request, by id. Ids are short, so a batch this size
+ * keeps each request address small however many stories are kept.
+ */
+export const STORY_DELETE_BATCH = 200;
 /**
  * The whole full-copy step's time allowance, measured from the start of
  * ingestAll and shared by every feed (PP-16). The scheduled run is cut off at
@@ -286,24 +296,84 @@ async function storyIdsIn(supabase, table) {
 }
 
 /**
+ * Every story_guid one table points to, paged the same way as storyIdsIn
+ * (stopping only on an empty page), ordered by `order` so pages never shift.
+ */
+async function storyGuidsIn(supabase, table, order) {
+  const guids = [];
+  for (let start = 0; ;) {
+    let q = supabase.from(table).select("story_guid");
+    for (const col of order) q = q.order(col);
+    const { data, error } = await q.range(start, start + STORY_ID_PAGE - 1);
+    if (error) return { error };
+    if (!data || !data.length) return { guids };
+    for (const d of data) guids.push(d.story_guid);
+    start += data.length;
+  }
+}
+
+/**
+ * Every story published before `cutoff`, as {id, guid}, read a page at a time
+ * in id order and stopping only on an empty page (like storyIdsIn). Nothing
+ * is deleted while this reads, so the pages never shift.
+ */
+async function storiesBefore(supabase, cutoff) {
+  const rows = [];
+  for (let start = 0; ;) {
+    const { data, error } = await supabase.from("stories").select("id,guid")
+      .lt("published_at", cutoff).order("id").range(start, start + STORY_ID_PAGE - 1);
+    if (error) return { error };
+    if (!data || !data.length) return { rows };
+    rows.push(...data);
+    start += data.length;
+  }
+}
+
+/**
  * Delete stories published more than STORY_RETENTION_DAYS ago, keeping every
  * story a game or a prediction points to (those cascade, so deleting the
- * story would delete the game, its plays and the prediction picks). Their
- * private story_bodies and story_events rows go with them by cascade.
- * Returns {removed} or {error}; if the keepers cannot be read, nothing is deleted.
+ * story would delete the game, its plays and the prediction picks) and every
+ * story picked for Today's Five (that table refuses the delete, which would
+ * fail the whole clean-up). Their private story_bodies and story_events rows
+ * go with them by cascade.
+ *
+ * The keepers only ever grow (five picks a day, kept for good), so they are
+ * never sent to the database as one list: a request address that long is
+ * refused before it reaches the database. Instead the old stories are read,
+ * the keepers are dropped here, and the rest are deleted by id,
+ * STORY_DELETE_BATCH at a time.
+ * Returns {removed} or {error}; if the keepers or the old stories cannot be
+ * read, nothing is deleted.
  */
 async function removeOldStories(supabase, now) {
+  const cutoff = retentionCutoff(now, STORY_RETENTION_DAYS);
   const keep = new Set();
   for (const table of STORY_KEEPERS) {
     const r = await storyIdsIn(supabase, table);
     if (r.error) return { error: `supabase (stories clean-up skipped, could not read ${table}): ${r.error.message}` };
     for (const id of r.ids) keep.add(id);
   }
-  let q = supabase.from("stories").delete({ count: "exact" }).lt("published_at", retentionCutoff(now, STORY_RETENTION_DAYS));
-  if (keep.size) q = q.not("id", "in", `(${[...keep].join(",")})`);
-  const { error, count } = await q;
-  if (error) return { error: `supabase (stories clean-up): ${error.message}` };
-  return { removed: count ?? 0 };
+  const keepGuids = new Set();
+  for (const { table, order } of STORY_GUID_KEEPERS) {
+    const r = await storyGuidsIn(supabase, table, order);
+    if (r.error) return { error: `supabase (stories clean-up skipped, could not read ${table}): ${r.error.message}` };
+    for (const g of r.guids) keepGuids.add(g);
+  }
+  const old = await storiesBefore(supabase, cutoff);
+  if (old.error) return { error: `supabase (stories clean-up skipped, could not read the old stories): ${old.error.message}` };
+  const doomed = old.rows.filter((s) => !keep.has(s.id) && !keepGuids.has(s.guid)).map((s) => s.id);
+  let removed = 0;
+  for (let i = 0; i < doomed.length; i += STORY_DELETE_BATCH) {
+    // The date filter stays on each delete too, so only an old story can ever go.
+    const { error, count } = await supabase.from("stories").delete({ count: "exact" })
+      .in("id", doomed.slice(i, i + STORY_DELETE_BATCH)).lt("published_at", cutoff);
+    if (error) {
+      const sofar = removed ? ` (${removed} removed before it stopped)` : "";
+      return { error: `supabase (stories clean-up): ${error.message}${sofar}` };
+    }
+    removed += count ?? 0;
+  }
+  return { removed };
 }
 
 /** The first row for each guid: two feeds carrying one story would make the whole upsert fail. */
@@ -319,7 +389,7 @@ function uniqueByGuid(rows) {
  * Full copy goes only to the private `story_bodies` table, and only for feeds
  * that allow it; rows older than RETENTION_DAYS are deleted every run.
  * Stories older than STORY_RETENTION_DAYS are deleted every run too (except
- * those a game or prediction points to); `storyCleanUp` says how many, or
+ * those a game, a prediction or a Today's Five pick points to); `storyCleanUp` says how many, or
  * `failed: true` (with `removed: null`) when that step did not work.
  * Full copy has one deadline for the whole run, FULL_COPY_BUDGET_MS after the
  * start (read from `clock`); `fullCopy.skippedForTime` counts the pages it
