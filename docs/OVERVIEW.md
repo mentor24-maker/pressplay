@@ -1,7 +1,12 @@
 # PressPlay Today: what is built so far
 
 *Written 8 November 2026, checked line by line against the code on `main` at
-that date. Updated 9 November 2026 for the private full-copy store (PP-3). If the code changes, this document can go out of date; the code is
+that date. Updated 9 November 2026 for the private full-copy store (PP-3).
+Updated 29 November 2026 for the fixes merged on 28 and 29 November (#13 to
+#20): the robots.txt name match, the largest-article pick, the 2 MB and
+web-page-only limits, the 14-day story clean-up, the slid-forward sample feed
+dates, the whole-run time limit, the shared page cap per outlet and the
+skipped failed links. If the code changes, this document can go out of date; the code is
 always the final word.*
 
 PressPlay Today ("Where the News Becomes a Game") is meant to turn the day's
@@ -84,6 +89,11 @@ logic is in `src/lib/ingest.js`. For every feed, at the same time:
    none), so running ingestion again **updates** a story already saved
    (refreshing its score) instead of saving a second copy. This
    save-or-update is called an **upsert**.
+8. **Clear out old stories.** Every real run (not a dry run) deletes stories
+   more than 14 days old (`STORY_RETENTION_DAYS`), except any story that has
+   a game or a prediction, since deleting it would take players' answers and
+   points with it. If that lookup fails, it deletes nothing that run. The run
+   summary says how many it removed, or FAILED if the delete went wrong.
 
 If one feed fails (site down, bad data), the others carry on; the failure is
 reported as a "non-fatal" error rather than stopping the run.
@@ -102,36 +112,48 @@ anywhere. The rules, in `src/lib/fullCopy.js`:
   offer a full-text feed; the ordinary description is a teaser and is never
   used); `"page"` opens the article page and keeps its paragraphs, but only if
   the site's **robots.txt** (a file where a site says which pages automatic
-  readers may open) allows our reader. Per feed per run, at most 15 pages are
-  stored and at most 25 page requests are sent, so links that keep failing
-  cannot block the stories behind them. Feeds fetch side by side, and each
-  feed's text is saved as soon as that feed is done. There is no time limit on
-  the run as a whole yet, so a run cut off by the scheduled run's 60-second
-  limit loses the text of any feed it was still fetching.
-  If robots.txt cannot be read, the page is not opened. No paywall or login is
-  ever got around.
+  readers may open) allows our reader. If robots.txt cannot be read, the page
+  is not opened. No paywall or login is ever got around.
+- **robots.txt rules written for us count**, whatever version follows the "/"
+  and in any mix of capitals: `PressPlayToday/0.1`, `pressplaytoday/2.0` and
+  `PRESSPLAYTODAY` are all our reader; another robot's name, or a part of
+  ours (`pressplay`), is not.
+- **The real article is kept.** From a page, the article block with the most
+  paragraph text is kept (the earlier one wins a tie), so a small
+  related-story card ahead of the story is not mistaken for it.
+- **Only a web page, at most 2 MB.** A reply is read only if it is a web page
+  (`text/html` or `application/xhtml+xml`), and never past 2 MB. Any reply
+  not used (a redirect, an error, the wrong type, too big) is hung up on, with
+  a short named error such as `not a web page (application/pdf), not read`
+  that never holds page text.
+- **One page cap per outlet.** Per outlet per run, however many feeds it has,
+  at most 15 pages are stored and at most 25 page requests are sent, so links
+  that keep failing cannot block the stories behind them. "www.outlet.example"
+  and "outlet.example" are the same outlet. One outlet's feeds share that cap
+  and take turns, one page at a time; different outlets fetch side by side.
+- **One time limit for the whole run.** Page fetching has one deadline, 40
+  seconds from the start, shared by every outlet, well inside the scheduled
+  run's 60-second limit. No new page is started with less than 10 seconds
+  left; those wait for the next run, and the summary says how many. Text is
+  saved five pages at a time as it arrives, so a run cut short keeps what it
+  got.
+- **Failed links are left alone for a day.** A page link that fails, that
+  robots.txt refuses or that comes back as a teaser is written to the private
+  `failed_links` table and skipped for 24 hours (`FAILED_LINK_RETRY_HOURS`),
+  without counting against the outlet's cap; the run prints how many it
+  skipped and how many it newly recorded, or FAILED if the table could not be
+  read or written.
 - **Stored privately** in the `story_bodies` table (below), never in the
   public `stories` table. Text shorter than 200 characters is a teaser, not
   the article, and is not stored.
 - **Never in a log.** Errors name the feed and the link, never the text; the
   run reports only counts ("Full copy: off for all 12 feeds").
 - **Kept 30 days**, then deleted on the next run.
-- **Not safe to switch on yet.** The PP-3 review (9 November 2026) found
-  these must be fixed before any outlet's `allowed` is turned on:
-  - one time limit for the whole run, with text saved in batches as it
-    arrives, so a cut-off run keeps what it fetched;
-  - robots.txt matching our reader's name on the part before the "/", so a
-    site that writes `PressPlayToday/0.1` gets the rules it wrote for us;
-  - keeping the article itself, not the first `<article>` on the page (often
-    a related-story card), since stored text is kept for good;
-  - a limit on the size and type of a downloaded page, and closing a page we
-    stop reading after a redirect or an error;
-  - one shared page cap when two feeds come from the same outlet;
-  - ~~not trying failed or teaser links again, and logging them, on every
-    run~~ — done (PP-18): a page link that fails, that robots.txt refuses or
-    that comes back as a teaser is written to the private `failed_links`
-    table and left alone for 24 hours (`FAILED_LINK_RETRY_HOURS`); the run
-    prints how many it skipped and how many it newly recorded.
+- **Not safe to switch on yet: nothing left on that list.** The PP-3 review
+  (9 November 2026) named six fixes needed before any outlet's `allowed` is
+  turned on. All six are done (pull requests #14, #15, #16, #18, #19 and #20,
+  on 28 and 29 November 2026) and are described above. Turning an outlet on
+  is still Dane's decision, made once that outlet agrees.
 
 A dry run never opens an article page and stores nothing.
 
@@ -144,7 +166,7 @@ shortcuts:
 |---|---|
 | `npm run ingest` | Fetches all 12 feeds and saves the results to the database. If the database settings are missing, it says so and falls back to a dry run. |
 | `npm run ingest:dry` | Fetches all 12 feeds, prints how many fresh stories each category got (`By category: top 49, pol 17, …`) and the top 10 by attention score, **writes nothing**. |
-| `npm run ingest:local` | Needs no internet: reads a sample feed file kept in the repository (`scripts/sample/sample-feed.xml`) and prints what it found. Writes nothing. |
+| `npm run ingest:local` | Needs no internet: reads a sample feed file kept in the repository (`scripts/sample/sample-feed.xml`) and prints what it found. Writes nothing. Each run slides the sample's dates forward together so the newest story is three hours old, so it finds stories on any day (the one story meant to be too old is still dropped). |
 
 All three read the settings file `.env.local` if one exists (see section 5).
 
@@ -210,7 +232,7 @@ columns).
 
 | Table | What it is for | Used by anything today? |
 |---|---|---|
-| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. | **Yes.** Ingestion writes it; the homepage reads it. |
+| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction. | **Yes.** Ingestion writes it; the homepage reads it. |
 | `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. | No. |
 | `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played. | No. |
 | `plays` | One row each time a player plays a game: their answer, whether it was right, the points earned. A player can play each game only once. | No. |
@@ -369,17 +391,9 @@ tooling, copied from Spirality and never edited here. How it all works is in
 
 These are notes, not changes; each would be its own ticket.
 
-- **The offline test now finds nothing.** `npm run ingest:local` printed
-  "Parsed 0 stories from local fixture" on 8 November 2026. The sample feed's
-  dates are from late July 2026, so the 48-hour cutoff drops every item. The
-  sample needs fresh dates (or dates set relative to "now") to be useful.
 - **The public "visitor" key is not used yet.** No code reads
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`; the homepage reads stories with the server's
   master key. It will matter once pages run in the visitor's browser.
-- **Old stories are never removed and their scores freeze.** Once a story is
-  older than 48 hours, ingestion stops updating it, so it keeps its last score
-  (about 2) and stays in the table indefinitely. It sinks below fresh stories,
-  so the homepage is unaffected for now.
 
 ---
 
