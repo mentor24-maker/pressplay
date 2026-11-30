@@ -4,11 +4,14 @@
  * Lists the highest-scoring stories published in the last 48 hours, each
  * with how many distinct outlets cover its event. Read-only: nothing here
  * writes to the database. The password check runs before this page, in
- * src/proxy.js. Reads `stories` and `story_events` only.
+ * src/proxy.js, and again here, so the list stays shut even if the proxy
+ * ever stops covering a path. Reads `stories` and `story_events` only.
  */
+import { headers } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { GUID_BATCH } from "@/lib/batches";
-import { outletCounts } from "@/lib/adminStories";
+import { outletCounts, readInPages } from "@/lib/adminStories";
+import { adminRefusal } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "PressPlay admin", robots: { index: false, follow: false } };
@@ -20,15 +23,10 @@ const LIMIT = 50;
 const CAT = { top:"Top Story", pol:"Politics", biz:"Business", tec:"Technology",
               spt:"Sports", ent:"Entertainment", sci:"Science", loc:"Local", str:"Strange but True" };
 
-/** Run one `.in()` lookup in batches; returns { rows } or { failed: {step, error} }. */
+/** Run one `.in()` lookup in batches, every page of each; returns { rows } or { failed: {step, error} }. */
 async function inBatches(step, values, query) {
-  const rows = [];
-  for (let i = 0; i < values.length; i += GUID_BATCH) {
-    const { data, error } = await query(values.slice(i, i + GUID_BATCH));
-    if (error) return { failed: { step, error } };
-    rows.push(...(data || []));
-  }
-  return { rows };
+  const res = await readInPages(values, query, { batch: GUID_BATCH });
+  return res.error ? { failed: { step, error: res.error } } : { rows: res.rows };
 }
 
 async function readTopStories(supabase, since) {
@@ -45,20 +43,20 @@ async function readTopStories(supabase, since) {
 
   // Each top story's event ...
   const own = await inBatches("read the top stories' events", stories.map((s) => s.guid), (guids) =>
-    supabase.from("story_events").select("story_guid,event_key").in("story_guid", guids));
+    supabase.from("story_events").select("story_guid,event_key").in("story_guid", guids).order("story_guid"));
   if (own.failed) return own;
   const keys = [...new Set(own.rows.map((l) => l.event_key))];
 
   // ... every story on those events ...
   const members = await inBatches("read the other stories on those events", keys, (batch) =>
-    supabase.from("story_events").select("story_guid,event_key").in("event_key", batch));
+    supabase.from("story_events").select("story_guid,event_key").in("event_key", batch).order("story_guid"));
   if (members.failed) return members;
 
   // ... and the outlet of each one inside the same 48-hour window.
   const known = new Set(stories.map((s) => s.guid));
   const others = [...new Set(members.rows.map((l) => l.story_guid))].filter((g) => !known.has(g));
   const outlets = await inBatches("read the outlets on those events", others, (guids) =>
-    supabase.from("stories").select("guid,source").in("guid", guids).gte("published_at", since));
+    supabase.from("stories").select("guid,source").in("guid", guids).gte("published_at", since).order("guid"));
   if (outlets.failed) return outlets;
 
   const counts = outletCounts([...stories, ...outlets.rows], [...own.rows, ...members.rows]);
@@ -66,6 +64,17 @@ async function readTopStories(supabase, since) {
 }
 
 export default async function Admin() {
+  // The second lock: the proxy normally answers first, with the right status.
+  const refusal = adminRefusal(process.env.ADMIN_SECRET, (await headers()).get("authorization"));
+  if (refusal) {
+    return (
+      <main className="wrap">
+        <h1>Admin: {refusal.status === 503 ? "not set up." : "password required."}</h1>
+        <p className="sub">{refusal.body}</p>
+      </main>
+    );
+  }
+
   const supabase = supabaseAdmin();
   // Safe to display: the NEXT_PUBLIC_ url, not a secret.
   const host = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/^https?:\/\//, "") || "not set";

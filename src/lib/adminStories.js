@@ -29,3 +29,28 @@ export function outletCounts(stories, links) {
   }
   return counts;
 }
+
+/** Rows per page: Supabase stops at 1,000 rows without an error. Same as events.js. */
+export const PAGE_ROWS = 1000;
+
+/**
+ * Run one `.in()` lookup over `values`, `batch` values per request, and read
+ * every page of each request (`.range`) until a short page comes back, so
+ * no row is dropped at Supabase's 1,000-row cap. `query(batch)` must return
+ * a query builder with a stable order. Returns { rows } or { error }.
+ *
+ * No `@/` imports, so `node --test` can load it with a fake client.
+ */
+export async function readInPages(values, query, { batch = 50, pageRows = PAGE_ROWS } = {}) {
+  const rows = [];
+  for (let i = 0; i < values.length; i += batch) {
+    const slice = values.slice(i, i + batch);
+    for (let from = 0; ; from += pageRows) {
+      const { data, error } = await query(slice).range(from, from + pageRows - 1);
+      if (error) return { error };
+      rows.push(...(data || []));
+      if (!data || data.length < pageRows) break;
+    }
+  }
+  return { rows };
+}

@@ -16,3 +16,12 @@ page and the timed jobs are untouched.
 It only reads. It never looks at the private article text or the fact
 sheets, and nothing on it changes the database. Picking Today's Five comes
 later. Once this is live, Dane adds the `ADMIN_SECRET` value in Vercel.
+
+After review: the outlet count could quietly come out too low on a busy
+day, because the database hands back at most 1,000 rows per request without
+saying it stopped. The page now reads each lookup a page at a time until
+nothing is left, with tests proving it keeps going after a full page. The
+page also checks the password itself, a second lock in case the first one
+ever stops covering it. And the settings template now leaves `ADMIN_SECRET`
+blank, so copying it without filling it in keeps the page shut instead of
+open with a password anyone could read here.
