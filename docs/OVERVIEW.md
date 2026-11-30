@@ -108,9 +108,11 @@ logic is in `src/lib/ingest.js`. For every feed, at the same time:
    more than 14 days old (`STORY_RETENTION_DAYS`), except any story that has
    a game or a prediction, since deleting it would take players' answers and
    points with it, and any story picked for Today's Five (the `todays_five`
-   table refuses to let a picked story be deleted). If any of those lookups
-   fails, it deletes nothing that run. The run
-   summary says how many it removed, or FAILED if the delete went wrong.
+   table refuses to let a picked story be deleted). It reads the old stories,
+   sets the keepers aside itself, and deletes the rest by id in batches of
+   `STORY_DELETE_BATCH`, so no request grows as picks pile up over the
+   months. If any of those lookups fails, it deletes nothing that run. The
+   run summary says how many it removed, or FAILED if a delete went wrong.
 
 If one feed fails (site down, bad data), the others carry on; the failure is
 reported as a "non-fatal" error rather than stopping the run.

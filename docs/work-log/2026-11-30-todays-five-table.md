@@ -24,3 +24,13 @@ save to.
 (#25, about stories dated in the future) landed first and touched the same
 line of a test file. Both changes are kept; nothing else needed to change,
 and every check passes again.
+
+**Third round (same day):** review found a slow-burning problem in the
+tidy-up. It used to send the full list of every story ever picked inside one
+web request. Picks pile up five a day for good, so within a few months that
+request would grow too long, the server would refuse it, and old stories
+would stop being cleared for good. Now the tidy-up fetches the old stories,
+sets aside the ones to keep on its own side, and deletes the rest a couple of
+hundred at a time, so no request grows however long PressPlay runs. A new
+test uses a full year of long story links to prove no request ever carries
+more than one batch.
