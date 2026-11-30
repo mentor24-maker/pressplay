@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { categoryLabel } from "@/lib/categories";
+import { formatStoryTime } from "@/lib/storyTime";
 
 export const revalidate = 300; // re-render at most every 5 minutes
 
@@ -65,7 +66,7 @@ export default async function Home() {
             <span className="chip">{categoryLabel(s.category)}</span>
             <span className="att">Attention {s.attention}</span>
             <span>{s.source}</span>
-            <span>· {new Date(s.published_at).toLocaleString()}</span>
+            {formatStoryTime(s.published_at) && <span>· {formatStoryTime(s.published_at)}</span>}
           </div>
           <h3>{s.title}</h3>
           {s.snippet && <p className="snippet">{s.snippet}</p>}
