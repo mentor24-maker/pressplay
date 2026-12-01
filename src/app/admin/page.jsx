@@ -13,6 +13,7 @@ import { GUID_BATCH } from "@/lib/batches";
 import { outletCounts, readInPages } from "@/lib/adminStories";
 import { adminRefusal } from "@/lib/adminAuth";
 import { categoryLabel } from "@/lib/categories";
+import { formatStoryTime } from "@/lib/storyTime";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "PressPlay admin", robots: { index: false, follow: false } };
@@ -116,7 +117,7 @@ export default async function Admin() {
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ textAlign: "left" }}>
-              <th>Headline</th><th>Source</th><th>Category</th><th>Score</th><th>Outlets on its event</th>
+              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on its event</th>
             </tr>
           </thead>
           <tbody>
@@ -126,6 +127,7 @@ export default async function Admin() {
                   <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
                 </td>
                 <td style={{ padding: "6px 8px" }}>{s.source}</td>
+                <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{formatStoryTime(s.published_at)}</td>
                 <td style={{ padding: "6px 8px" }}>{categoryLabel(s.category)}</td>
                 <td style={{ padding: "6px 8px" }}>{s.attention}</td>
                 <td style={{ padding: "6px 8px" }}>{counts.get(s.guid) ?? 1}</td>
