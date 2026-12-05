@@ -466,3 +466,7 @@ and not started: the daily "What happens next?" prediction, a newsletter
 signup, topic filters, a trend signal for spotting fast-rising stories, and
 analytics (measuring visits, completions, shares and clicks through to the
 original articles).
+
+Which game to build first: `docs/TOP_3_GAMES.md` weighs every game idea in the
+planning documents and ranks the top three (Daily News Quiz, What Happens
+Next?, and Fact, Fiction, or Satire), with the reasons.
