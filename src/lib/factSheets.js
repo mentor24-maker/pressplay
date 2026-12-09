@@ -93,7 +93,7 @@ export function costOf(usage = {}) {
 }
 
 /** Dollars for a request with these token counts, at the price its prompt length is billed at. */
-function priced(inputTokens, outputTokens) {
+export function priced(inputTokens, outputTokens) {
   const p = inputTokens > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
   return (inputTokens * p.input + outputTokens * p.output) / 1e6;
 }
