@@ -15,6 +15,7 @@
     "fact-sheets:due": "node --env-file-if-exists=.env.local scripts/fact-sheets.mjs --due",
     "local-predict": "node --env-file-if-exists=.env.local scripts/local-predict.mjs",
     "local-predict:dry": "node --env-file-if-exists=.env.local scripts/local-predict.mjs --dry",
+    "local-quiz": "node --env-file-if-exists=.env.local scripts/local-quiz.mjs",
     "clickup": "node loop/scripts/with_doppler.mjs node loop/scripts/clickup.mjs",
     "doctor": "node loop/scripts/doctor.mjs",
     "test:app": "node --test \"src/**/*.test.mjs\"",
