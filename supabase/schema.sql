@@ -103,7 +103,7 @@ create table if not exists fact_sheets (
 create table if not exists ai_spend (
   id             bigint generated always as identity primary key,
   month          text not null,                -- 'YYYY-MM', UTC
-  purpose        text not null,                -- 'fact_sheet' | 'local_quiz' | 'local_poll' (src/lib/local*.js)
+  purpose        text not null,                -- 'fact_sheet' | 'local_quiz' | 'local_poll' | 'local_headline' (src/lib/local*.js)
   event_key      text,
   story_set      text,
   story_guids    text[],                       -- the stories sent; only a NEW story makes the event due again

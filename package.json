@@ -17,6 +17,8 @@
     "local-predict:dry": "node --env-file-if-exists=.env.local scripts/local-predict.mjs --dry",
     "local-quiz": "node --env-file-if-exists=.env.local scripts/local-quiz.mjs",
     "local-poll": "node --env-file-if-exists=.env.local scripts/local-poll.mjs",
+    "local-headline": "node --env-file-if-exists=.env.local scripts/local-headline.mjs",
+    "local-headline:dry": "node --env-file-if-exists=.env.local scripts/local-headline.mjs --dry",
     "clickup": "node loop/scripts/with_doppler.mjs node loop/scripts/clickup.mjs",
     "doctor": "node loop/scripts/doctor.mjs",
     "test:app": "node --test \"src/**/*.test.mjs\"",

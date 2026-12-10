@@ -161,7 +161,8 @@ export async function todaysLocalQuiz(supabase, now = Date.now()) {
     .order("id", { ascending: false });
   if (error) throw new Error(error.message);
   const today = dayIn(now);
-  return (data || []).find((g) => g.payload?.local === true && dayIn(g.created_at) === today) || null;
+  // A quiz with a `format` is another local game (the headline game, PP-32), not Know Your City.
+  return (data || []).find((g) => g.payload?.local === true && !g.payload?.format && dayIn(g.created_at) === today) || null;
 }
 
 async function askClaude(client, stories, signal) {
