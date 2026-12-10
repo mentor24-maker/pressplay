@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  draftLocalHeadline, readHeadlines, findWord, SMALL_WORDS, headlineReportLine, headlineItemLines, buildHeadlinePrompt, headlineWorstCaseCost,
+  draftLocalHeadline, readHeadlines, findWord, trimWord, SMALL_WORDS, headlineReportLine, headlineItemLines, buildHeadlinePrompt, headlineWorstCaseCost,
   HEADLINE_SCHEMA, SPEND_PURPOSE, HEADLINE_FORMAT, HEADLINE_TITLE, MAX_STORIES, BLANK,
 } from "./localHeadline.js";
 import { draftLocalQuiz } from "./localQuiz.js";
@@ -185,7 +185,7 @@ test("an answer that appears twice in the headline is dropped, so the puzzle nev
   const stories = [
     { ...story("a1"), title: "Aurora council OKs Aurora budget" },
     { ...story("a2"), title: "AURORA council OKs aurora budget" }, // the same word in another case is still a repeat
-    { ...story("a3"), title: "Aurora council OKs Auroran budget" }, // inside a longer word is not a repeat
+    { ...story("a3"), title: "Aurora council OKs new budget" }, // once only: kept
   ];
   const wrong = ["Denver", "Boulder", "Lakewood"];
   const { items, dropped } = readHeadlines({
@@ -193,7 +193,67 @@ test("an answer that appears twice in the headline is dropped, so the puzzle nev
   }, stories);
   assert.equal(dropped, 2);
   assert.deepEqual(items.map((x) => x.story_guid), ["a3"]);
-  assert.equal(items[0].blanked, "_____ council OKs Auroran budget");
+  assert.equal(items[0].blanked, "_____ council OKs new budget");
+});
+
+test("an answer that also shows inside a longer word in the headline is dropped", () => {
+  const stories = [
+    { ...story("f1"), title: "Firefighters battle fire in Evergreen" },
+    { ...story("f2"), title: "Wildfire near Boulder: fire crews hold line" },
+    { ...story("f3"), title: "Aurora council OKs Auroran budget" },
+    { ...story("f4"), title: "Crews battle fire in Evergreen" }, // once only: kept
+  ];
+  const { items, dropped } = readHeadlines({
+    items: [
+      item("f1", { answer: "fire", wrong: ["flood", "storm", "drought"] }),
+      item("f2", { answer: "fire", wrong: ["flood", "storm", "drought"] }),
+      item("f3", { answer: "Aurora", wrong: ["Denver", "Boulder", "Lakewood"] }),
+      item("f4", { answer: "fire", wrong: ["flood", "storm", "drought"] }),
+    ],
+  }, stories);
+  assert.equal(dropped, 3);
+  assert.deepEqual(items.map((x) => x.story_guid), ["f4"]);
+  assert.equal(items[0].blanked, "Crews battle _____ in Evergreen");
+});
+
+test("punctuation is trimmed from the answer and the wrong words, so only the word is blanked and no option stands out", () => {
+  const stories = [{ ...story("p1"), title: "Denver: Broncos beat Raiders 24-10" }];
+  const { items, dropped } = readHeadlines({
+    items: [item("p1", { answer: "Denver:", wrong: ["Aurora,", "\"Boulder\"", "Golden!"] })],
+  }, stories);
+  assert.equal(dropped, 0);
+  assert.equal(items[0].answer, "Denver");
+  assert.equal(items[0].blanked, "_____: Broncos beat Raiders 24-10", "the colon stays in the headline, outside the blank");
+  assert.deepEqual(items[0].wrong, ["Aurora", "Boulder", "Golden"]);
+  assert.equal(trimWord("  'Broncos' "), "Broncos");
+  assert.equal(trimWord("24-10"), "24-10", "punctuation inside a word is kept");
+});
+
+test("a wrong word that is the answer with punctuation added counts as the same word, and is dropped", () => {
+  const stories = [{ ...story("b1"), title: "Broncos beat Raiders in overtime" }];
+  const { items, dropped } = readHeadlines({
+    items: [
+      item("b1", { answer: "Broncos", wrong: ["Broncos'", "Chiefs", "Chargers"] }),
+      item("b1", { answer: "Broncos", wrong: ["Chiefs", "chiefs.", "Chargers"] }),
+    ],
+  }, stories);
+  assert.equal(dropped, 2);
+  assert.deepEqual(items, []);
+});
+
+test("a wrong word already visible in the headline is dropped", () => {
+  const stories = [
+    { ...story("w1"), title: "Broncos beat Raiders 24-10" },
+    { ...story("w2"), title: "Broncos beat Raiders 24-10 in overtime" },
+  ];
+  const { items, dropped } = readHeadlines({
+    items: [
+      item("w1", { answer: "24", wrong: ["10", "17", "31"] }), // "10" is in the headline
+      item("w2", { answer: "Broncos", wrong: ["Raiders", "Chiefs", "Chargers"] }), // "Raiders" is in the headline
+    ],
+  }, stories);
+  assert.equal(dropped, 2);
+  assert.deepEqual(items, []);
 });
 
 test("a small word like the, of or to is never kept as the answer", () => {

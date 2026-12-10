@@ -16,8 +16,9 @@
  *
  * CHECKED, NEVER TRUSTED: an item is kept only if it names a guid that was
  * sent, its hidden word really appears in that story's STORED headline as a
- * whole word, and its three wrong words are different from it and from each
- * other. A kept item's headline, source and url are copied from the story's
+ * whole word and nowhere else in it (not even inside a longer word), and its
+ * three wrong words are different from it and from each other and not already
+ * in the headline (see readHeadlines). A kept item's headline, source and url are copied from the story's
  * row in the database, never from Claude's text. Fewer than MIN_ITEMS good
  * items: nothing is saved.
  *
@@ -122,13 +123,30 @@ export const SMALL_WORDS = new Set([
   "not", "no", "if", "than", "then", "s",
 ]);
 
+/** A word with any punctuation trimmed from both ends ("Denver:" -> "Denver"). */
+export const trimWord = (w) => text(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+/** How many times `part` appears anywhere in `whole`, ignoring case, inside longer words too. */
+const timesIn = (whole, part) => whole.toLowerCase().split(part.toLowerCase()).length - 1;
+
 /**
  * Check Claude's items against the stories sent. Returns { items, dropped }:
  * each kept item carries the headline (and the same headline with the word
  * blanked out), source and url from the story's database row; one item per
- * story; at most MAX_ITEMS are kept. An answer that appears more than once in
- * the headline, or is a small word (SMALL_WORDS), is dropped. `dropped`
- * counts rejected items only, never good ones past MAX_ITEMS.
+ * story; at most MAX_ITEMS are kept. `dropped` counts rejected items only,
+ * never good ones past MAX_ITEMS.
+ *
+ * The blanked headline must never give its answer away, so an item is
+ * dropped when:
+ * - the answer shows anywhere else in the headline, as a second copy or
+ *   inside a longer word ("fire" in "Firefighters battle fire");
+ * - the answer is a small word (SMALL_WORDS);
+ * - a wrong word is already visible in the headline as a word;
+ * - two of the four options are the same once punctuation and case are set
+ *   aside ("Broncos" and "Broncos'").
+ * Punctuation is trimmed from both ends of the answer and the wrong words
+ * first, so only the word itself is blanked and no option stands out by a
+ * stray colon or quote mark.
  */
 export function readHeadlines(answer, stories) {
   const byGuid = new Map(stories.map((s) => [s.guid, s]));
@@ -138,14 +156,14 @@ export function readHeadlines(answer, stories) {
   let dropped = 0;
   for (const it of list) {
     const story = it && typeof it.story_guid === "string" ? byGuid.get(it.story_guid) : undefined;
-    const found = story ? findWord(story.title, text(it.answer)) : null;
-    const wrong = Array.isArray(it?.wrong) ? it.wrong.map(text) : [];
+    const found = story ? findWord(story.title, trimWord(it.answer)) : null;
+    const wrong = Array.isArray(it?.wrong) ? it.wrong.map(trimWord) : [];
     const all = found ? [found.match, ...wrong].map((w) => w.toLowerCase()) : [];
-    // The answer must stand in the headline exactly once: a second copy would
-    // stay visible in the blanked headline and give the answer away.
-    const good = found && found.count === 1 && !SMALL_WORDS.has(found.match.toLowerCase())
+    const good = found && found.count === 1 && timesIn(story.title, found.match) === 1
+      && !SMALL_WORDS.has(found.match.toLowerCase())
       && !used.has(story.guid)
       && wrong.length === WRONG_WORDS && wrong.every(isWord)
+      && wrong.every((w) => !findWord(story.title, w))
       && new Set(all).size === all.length;
     if (!good) { dropped++; continue; }
     // Good items past the fifth are not rejections, so they are not counted.
