@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  draftLocalHeadline, readHeadlines, findWord, headlineReportLine, headlineItemLines, buildHeadlinePrompt, headlineWorstCaseCost,
+  draftLocalHeadline, readHeadlines, findWord, SMALL_WORDS, headlineReportLine, headlineItemLines, buildHeadlinePrompt, headlineWorstCaseCost,
   HEADLINE_SCHEMA, SPEND_PURPOSE, HEADLINE_FORMAT, HEADLINE_TITLE, MAX_STORIES, BLANK,
 } from "./localHeadline.js";
 import { draftLocalQuiz } from "./localQuiz.js";
@@ -181,6 +181,43 @@ test("an item naming a story guid that was not sent is dropped", () => {
   assert.deepEqual(items.map((x) => x.story_guid), ["l1"]);
 });
 
+test("an answer that appears twice in the headline is dropped, so the puzzle never shows its own answer", () => {
+  const stories = [
+    { ...story("a1"), title: "Aurora council OKs Aurora budget" },
+    { ...story("a2"), title: "AURORA council OKs aurora budget" }, // the same word in another case is still a repeat
+    { ...story("a3"), title: "Aurora council OKs Auroran budget" }, // inside a longer word is not a repeat
+  ];
+  const wrong = ["Denver", "Boulder", "Lakewood"];
+  const { items, dropped } = readHeadlines({
+    items: [item("a1", { answer: "Aurora", wrong }), item("a2", { answer: "Aurora", wrong }), item("a3", { answer: "Aurora", wrong })],
+  }, stories);
+  assert.equal(dropped, 2);
+  assert.deepEqual(items.map((x) => x.story_guid), ["a3"]);
+  assert.equal(items[0].blanked, "_____ council OKs Auroran budget");
+});
+
+test("a small word like the, of or to is never kept as the answer", () => {
+  const stories = [
+    { ...story("s1"), title: "Denver approves the budget" },
+    { ...story("s2"), title: "Denver votes to raise fares" },
+    { ...story("s3"), title: "Mayor of Denver signs budget" },
+    { ...story("s4"), title: "Denver approves the budget" },
+  ];
+  const wrong = ["Boulder", "Aurora", "Golden"];
+  const { items, dropped } = readHeadlines({
+    items: [
+      item("s1", { answer: "The", wrong: ["a", "its", "his"] }),
+      item("s2", { answer: "to", wrong: ["not", "and", "or"] }),
+      item("s3", { answer: "of", wrong: ["in", "for", "at"] }),
+      item("s4", { answer: "Denver", wrong }),
+    ],
+  }, stories);
+  assert.equal(dropped, 3);
+  assert.deepEqual(items.map((x) => x.story_guid), ["s4"]);
+  assert.ok(SMALL_WORDS.has("the") && SMALL_WORDS.has("a") && SMALL_WORDS.has("of") && SMALL_WORDS.has("to") && SMALL_WORDS.has("in"),
+    "every small word the prompt names is checked");
+});
+
 test("readHeadlines drops bad wrong words and repeats, and keeps at most five", () => {
   const stories = [...localSeed(), story("l5"), story("l6"), story("l7")];
   const { items, dropped } = readHeadlines({
@@ -192,20 +229,21 @@ test("readHeadlines drops bad wrong words and repeats, and keeps at most five", 
       item("l1", { answer: "City Council" }), // the answer is not one word
       { story_guid: "l2" }, // missing fields
       item("l1"), item("l1"), // the same story twice: the second is dropped
-      item("l2"), item("l3"), item("l4"), item("l5"), item("l6"), item("l7"), // past five
+      item("l2"), item("l3"), item("l4"), item("l5"), item("l6"), item("l7"), // l6 and l7 are past five
     ],
   }, stories);
   assert.equal(items.length, 5);
-  assert.equal(dropped, 9);
+  assert.equal(dropped, 7, "good items past the fifth are left out, not counted as dropped");
   assert.deepEqual(items.map((x) => x.story_guid), ["l1", "l2", "l3", "l4", "l5"]);
   assert.deepEqual(readHeadlines(null, stories), { items: [], dropped: 0 });
 });
 
 test("findWord matches whole words only, ignoring case, and treats punctuation as a boundary", () => {
-  assert.deepEqual(findWord("Denver's RTD fare (free) plan", "Denver"), { index: 0, match: "Denver" });
-  assert.deepEqual(findWord("Denver's RTD fare (free) plan", "free"), { index: 19, match: "free" });
+  assert.deepEqual(findWord("Denver's RTD fare (free) plan", "Denver"), { index: 0, match: "Denver", count: 1 });
+  assert.deepEqual(findWord("Denver's RTD fare (free) plan", "free"), { index: 19, match: "free", count: 1 });
   assert.equal(findWord("Aurora approves 2027 budget", "Auror"), null);
-  assert.deepEqual(findWord("Aurora approves 2027 budget", "2027"), { index: 16, match: "2027" });
+  assert.deepEqual(findWord("Aurora approves 2027 budget", "2027"), { index: 16, match: "2027", count: 1 });
+  assert.deepEqual(findWord("Aurora council OKs aurora budget", "AURORA"), { index: 0, match: "Aurora", count: 2 });
   assert.equal(findWord("Aurora approves budget", "a.prove"), null, "the word is matched literally, never as a pattern");
   assert.equal(findWord("Aurora approves budget", ""), null);
 });

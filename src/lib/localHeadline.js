@@ -100,20 +100,35 @@ const isWord = (w) => w.length > 0 && !/\s/.test(w) && /[\p{L}\p{N}]/u.test(w);
 
 /**
  * Where `word` stands in `headline` as a whole word (not inside a longer
- * word), ignoring case: { index, match } for its first place, or null.
+ * word), ignoring case: { index, match } for its first place and `count`,
+ * how many places it stands in; or null.
  */
 export function findWord(headline, word) {
   if (typeof headline !== "string" || !isWord(word)) return null;
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "iu");
-  const m = re.exec(headline);
-  return m ? { index: m.index, match: m[0] } : null;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "giu");
+  const all = [...headline.matchAll(re)];
+  return all.length ? { index: all[0].index, match: all[0][0], count: all.length } : null;
 }
+
+/**
+ * Small words that never make a fair blank: the prompt asks Claude to avoid
+ * them, and this list is the check that it did.
+ */
+export const SMALL_WORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "nor", "so", "yet",
+  "of", "to", "in", "on", "at", "by", "for", "from", "with", "as", "into", "onto", "over", "off", "up", "out", "after", "amid", "about",
+  "is", "are", "was", "were", "be", "been", "has", "have", "had", "will", "can", "may",
+  "it", "its", "his", "her", "he", "she", "they", "their", "this", "that", "these", "those", "who", "what",
+  "not", "no", "if", "than", "then", "s",
+]);
 
 /**
  * Check Claude's items against the stories sent. Returns { items, dropped }:
  * each kept item carries the headline (and the same headline with the word
  * blanked out), source and url from the story's database row; one item per
- * story; at most MAX_ITEMS are kept.
+ * story; at most MAX_ITEMS are kept. An answer that appears more than once in
+ * the headline, or is a small word (SMALL_WORDS), is dropped. `dropped`
+ * counts rejected items only, never good ones past MAX_ITEMS.
  */
 export function readHeadlines(answer, stories) {
   const byGuid = new Map(stories.map((s) => [s.guid, s]));
@@ -126,10 +141,15 @@ export function readHeadlines(answer, stories) {
     const found = story ? findWord(story.title, text(it.answer)) : null;
     const wrong = Array.isArray(it?.wrong) ? it.wrong.map(text) : [];
     const all = found ? [found.match, ...wrong].map((w) => w.toLowerCase()) : [];
-    const good = found && !used.has(story.guid)
+    // The answer must stand in the headline exactly once: a second copy would
+    // stay visible in the blanked headline and give the answer away.
+    const good = found && found.count === 1 && !SMALL_WORDS.has(found.match.toLowerCase())
+      && !used.has(story.guid)
       && wrong.length === WRONG_WORDS && wrong.every(isWord)
       && new Set(all).size === all.length;
-    if (!good || items.length >= MAX_ITEMS) { dropped++; continue; }
+    if (!good) { dropped++; continue; }
+    // Good items past the fifth are not rejections, so they are not counted.
+    if (items.length >= MAX_ITEMS) continue;
     used.add(story.guid);
     const headline = story.title;
     const blanked = headline.slice(0, found.index) + BLANK + headline.slice(found.index + found.match.length);
