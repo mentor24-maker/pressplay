@@ -203,6 +203,14 @@ test("a fact-sheet quiz or a non-local quiz from today does not count as today's
   assert.ok(r.drafted);
 });
 
+test("a Guess the Neighborhood quiz from today does not count as today's Know Your City quiz", async () => {
+  const neighborhood = { id: 1, type: "quiz", status: "draft", payload: { local: true, format: "neighborhood", questions: [] }, created_at: new Date(NOW - 36e5).toISOString() };
+  const db = fakeDb({ stories: localSeed(), games: [neighborhood] });
+  const r = await draftLocalQuiz(db, { client: fakeClaude(), now: NOW });
+  assert.equal(r.already, null);
+  assert.ok(r.drafted);
+});
+
 test("fewer than three local stories: Claude is not asked and nothing is booked", async () => {
   const db = fakeDb({ stories: [story("l1"), story("l2"), story("t1", { category: "top" })] });
   const claude = fakeClaude();

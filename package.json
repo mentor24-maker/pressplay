@@ -21,6 +21,8 @@
     "local-satire:dry": "node --env-file-if-exists=.env.local scripts/local-satire.mjs --dry",
     "local-headline": "node --env-file-if-exists=.env.local scripts/local-headline.mjs",
     "local-headline:dry": "node --env-file-if-exists=.env.local scripts/local-headline.mjs --dry",
+    "local-neighborhood": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs",
+    "local-neighborhood:dry": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs --dry",
     "clickup": "node loop/scripts/with_doppler.mjs node loop/scripts/clickup.mjs",
     "doctor": "node loop/scripts/doctor.mjs",
     "test:app": "node --test \"src/**/*.test.mjs\"",
