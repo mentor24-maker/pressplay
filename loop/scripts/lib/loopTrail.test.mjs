@@ -37,14 +37,6 @@ test('the newest PR line wins', () => {
   assert.equal(findPullRequest(comments).number, 2);
 });
 
-test('a PR body names its ticket by either ClickUp link shape', () => {
-  assert.equal(bodyNamesTicket('ClickUp: https://app.clickup.com/t/86c12abcd', '86c12abcd'), true);
-  assert.equal(bodyNamesTicket('see https://app.clickup.com/t/90141423066/86c12abcd', '86c12abcd'), true);
-  assert.equal(bodyNamesTicket('https://app.clickup.com/t/86c12abcde', '86c12abcd'), false);
-  assert.equal(bodyNamesTicket('no link here', '86c12abcd'), false);
-  assert.equal(bodyNamesTicket('anything', ''), false);
-});
-
 test('a PR body names a tracker ticket by the tracker link or the ClickUp link, never a neighbour (SP-32)', () => {
   const opts = { tracker: 'api', trackerPrefix: 'SP', trackerUrl: 'http://mac-mini.local:4180' };
   for (const body of ['Ticket: http://mac-mini.local:4180/tickets/SP-12', 'ClickUp: https://app.clickup.com/t/SP-12']) {
