@@ -4,6 +4,7 @@
   "loopQueueListId": "0",
   "operatorUserId": "1",
   "machineUserId": "13",
+  "manifestVersion": 2,
   "githubRepo": "mentor24-maker/pressplay",
   "dopplerProject": "pressplay",
   "dopplerConfig": "dev",
