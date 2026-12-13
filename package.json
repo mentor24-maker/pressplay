@@ -23,8 +23,8 @@
     "local-headline:dry": "node --env-file-if-exists=.env.local scripts/local-headline.mjs --dry",
     "local-neighborhood": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs",
     "local-neighborhood:dry": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs --dry",
-    "clickup": "node loop/scripts/with_doppler.mjs node loop/scripts/clickup.mjs",
-    "doctor": "node loop/scripts/doctor.mjs",
+    "clickup": "node scripts/spirality.mjs clickup",
+    "doctor": "node scripts/spirality.mjs doctor",
     "test:app": "node --test \"src/**/*.test.mjs\"",
     "test:loop": "node --test \"loop/**/*.test.js\" \"loop/**/*.test.mjs\""
   },
