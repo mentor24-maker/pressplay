@@ -278,6 +278,50 @@ anyone read it, and the public and signed-in keys are refused access to it
 outright, so only the server can read full copy or the event groups. The server's own master key
 (below) skips these rules, which is how ingestion writes stories.
 
+### Backups (PP-35)
+
+PressPlay's database sits on Supabase's **free** plan (moved 14 December
+2026), which keeps **no backups of its own** and caps the database at 500 MB
+([pricing](https://supabase.com/pricing)). It also **pauses a free project
+after a week of low activity** ([Supabase's page](https://supabase.com/docs/guides/platform/free-project-pausing));
+a paused project can be restored from the dashboard within 90 days, and
+nothing promises that a nightly copy counts as activity, so do not rely on it.
+
+So the Mini takes its own copy every night at 2:45 AM Mountain time:
+
+- `scripts/db_backup.sh` (run as `npm run db-backup`, under Doppler) dumps the
+  `public` and `auth` schemas with `pg_dump` into
+  `~/pressplay-backups/pressplay-YYYY-MM-DD.sql.gz`, keeping the newest 14. It
+  writes to a hidden `.partial` file first and only renames it once the file
+  is whole: a valid gzip, ending with the dump's closing line, naming all 13
+  tables in `supabase/schema.sql`. A failed run exits non-zero with one plain
+  line (the password never appears) and leaves no new file.
+- The password is `SUPABASE_DB_PASSWORD` in Doppler (project `pressplay`).
+  The address comes from `NEXT_PUBLIC_SUPABASE_URL`. If the Mini cannot reach
+  the direct address (the free plan answers over IPv6 only), put the "Session
+  pooler" host in `SUPABASE_DB_HOST` and `postgres.<project ref>` in
+  `SUPABASE_DB_USER`, both from Supabase's Connect panel.
+- `scripts/install_db_backup.sh` installs the nightly launchd job
+  (`com.pressplay.db-backup`); it has `--status`, `--uninstall` and
+  `--print-plist`.
+- `npm run db-backup:check` (`src/lib/dbBackupCheck.js`) exits 1 with one line
+  when there is no copy, the newest is over 36 hours old, or it is under half
+  the size of the one before. Spirality runs it hourly as the `db-backup`
+  application check (`spirality.project.json`) and raises an alarm on
+  PressPlay's bus.
+- No copy leaves the Mini.
+
+**To restore one** into a throwaway local database (never the live one):
+
+```bash
+createdb pressplay_restore
+gunzip -c ~/pressplay-backups/pressplay-YYYY-MM-DD.sql.gz | psql pressplay_restore
+```
+
+Expect errors about Supabase's own roles and `auth` helpers; the `public`
+tables and rows still load. Check with
+`psql pressplay_restore -c 'select count(*) from stories'`.
+
 ---
 
 ## 3. The website

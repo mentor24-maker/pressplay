@@ -27,6 +27,15 @@
   "operatorName": "Dane",
   "productSlug": "pressplay",
   "legacyMachinePrefixes": [],
+  "busProject": "pressplay",
+  "applicationChecks": [
+    {
+      "name": "db-backup",
+      "command": "node scripts/db_backup_check.mjs",
+      "everyMinutes": 60,
+      "alarm": true
+    }
+  ],
   "productScripts": {},
   "trackerPrefix": "PP",
   "tracker": "api",
