@@ -3,9 +3,10 @@
  *
  * Lists the highest-scoring stories published in the last 48 hours, each
  * with how many distinct outlets cover its event. Read-only: nothing here
- * writes to the database. The password check runs before this page, in
+ * writes to the database, except the Approve button on a drafted Know Your City
+ * quiz (PP-37, src/app/admin/actions.js). The password check runs before this page, in
  * src/proxy.js, and again here, so the list stays shut even if the proxy
- * ever stops covering a path. Reads `stories` and `story_events` only.
+ * ever stops covering a path. Reads `stories`, `story_events` and `games`.
  */
 import { headers } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -14,6 +15,8 @@ import { outletCounts, readInPages } from "@/lib/adminStories";
 import { adminRefusal } from "@/lib/adminAuth";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
+import { draftKnowYourCity, PAGE_PATH } from "@/lib/knowYourCity";
+import { approveQuiz } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "PressPlay admin", robots: { index: false, follow: false } };
@@ -107,11 +110,39 @@ export default async function Admin() {
   }
 
   const { stories, counts } = res;
+  let drafts = [];
+  let draftsError = null;
+  try { drafts = await draftKnowYourCity(supabase); } catch (err) { draftsError = err.message; }
   return (
     <main className="wrap">
+      <h2>Know Your City drafts</h2>
+      <p className="sub">
+        A drafted quiz is never shown until you approve it. Approving puts it on <a href={PAGE_PATH}>{PAGE_PATH}</a>.
+      </p>
+      {draftsError && <p><strong>Could not read the drafts:</strong> {draftsError}</p>}
+      {!draftsError && !drafts.length && <p className="sub">No drafts waiting.</p>}
+      {drafts.map((g) => (
+        <article className="story" key={g.id}>
+          <div className="meta"><span className="chip">Draft {g.id}</span><span>{formatStoryTime(g.created_at)}</span></div>
+          <ol style={{ margin: "0 0 12px 20px" }}>
+            {g.payload.questions.map((q, i) => (
+              <li key={i}>
+                {q.question}
+                <ul style={{ margin: "0 0 6px 18px", color: "#5A6690", fontSize: 14 }}>
+                  {q.options.map((o, j) => <li key={j}>{j === q.answer ? <strong>{o} (answer)</strong> : o}</li>)}
+                </ul>
+              </li>
+            ))}
+          </ol>
+          <form action={approveQuiz}>
+            <input type="hidden" name="id" value={g.id} />
+            <button type="submit" className="btn">Approve and publish</button>
+          </form>
+        </article>
+      ))}
       <h1>Top stories, last {WINDOW_HOURS} hours</h1>
       <p className="sub">
-        Up to {LIMIT} stories, highest score first. Read-only: nothing on this page changes anything.
+        Up to {LIMIT} stories, highest score first. Read-only: nothing in this list changes anything.
       </p>
       {stories.length > 0 && (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>

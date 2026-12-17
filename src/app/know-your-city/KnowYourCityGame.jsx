@@ -1,0 +1,56 @@
+"use client";
+/** The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end. */
+import { useState } from "react";
+
+export default function KnowYourCityGame({ questions }) {
+  const [index, setIndex] = useState(0);
+  const [picked, setPicked] = useState(null);
+  const [score, setScore] = useState(0);
+  const done = index >= questions.length;
+
+  if (done) {
+    return (
+      <div className="story game">
+        <h3>You got {score} of {questions.length}.</h3>
+        <p className="snippet">A new Know Your City comes out each day.</p>
+        <p style={{ marginTop: 12 }}>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>Play again</button>
+        </p>
+      </div>
+    );
+  }
+
+  const q = questions[index];
+  const answered = picked !== null;
+  const choose = (i) => {
+    if (answered) return;
+    setPicked(i);
+    if (i === q.answer) setScore((s) => s + 1);
+  };
+
+  return (
+    <div className="story game">
+      <div className="meta"><span className="chip">Question {index + 1} of {questions.length}</span></div>
+      <h3>{q.question}</h3>
+      <div className="options">
+        {q.options.map((o, i) => {
+          const state = !answered ? "" : i === q.answer ? " right" : i === picked ? " wrong" : "";
+          return (
+            <button key={i} type="button" className={`option${state}`} disabled={answered} onClick={() => choose(i)}>{o}</button>
+          );
+        })}
+      </div>
+      {answered && (
+        <div className="reveal">
+          <p><strong>{picked === q.answer ? "Correct." : "Not quite."}</strong> {q.explanation}</p>
+          {q.url && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
+          <p style={{ marginTop: 12 }}>
+            <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); }}>
+              {index + 1 < questions.length ? "Next question" : "See my score"}
+            </button>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
