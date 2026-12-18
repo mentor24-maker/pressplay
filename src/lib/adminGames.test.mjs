@@ -125,3 +125,141 @@ test("a failed or lost write says so", async () => {
   assert.match((await publishGame(fakeDb([game()], { loseUpdate: true }), 1, { userId: "u" })).error, /was not changed/);
   assert.equal((await retireGame(fakeDb([], {}), 5)).ok, false);
 });
+
+// ---- PP-50: editing a draft ----
+import { editGame, editShape, applyEdit, canEdit, getGame } from "./adminGames.js";
+
+const quizGame = (extra = {}) => game({
+  payload: { local: true, title: "T", model: "m", questions: [
+    { question: "Q1?", options: ["a", "b", "c"], answer: 1, explanation: "Because.", story_guid: "g1", source: "S", url: "u1" },
+    { question: "Q2?", options: ["x", "y", "z"], answer: 0, explanation: "Why.", story_guid: "g2", source: "S", url: "u2" },
+  ] }, ...extra });
+const quizFields = (o = {}) => ({
+  "q0.question": "New Q1?", "q0.opt0": "a", "q0.opt1": "B!", "q0.opt2": "c", "q0.answer": "2", "q0.explanation": "Better.",
+  "q1.question": "Q2?", "q1.opt0": "x", "q1.opt1": "y", "q1.opt2": "z", "q1.answer": "0", "q1.explanation": "Why.", ...o,
+});
+const unchanged = (db, before) => assert.deepEqual(db.rows[0].payload, before);
+
+test("a good quiz edit changes the edited fields and keeps the drafter's own", async () => {
+  const db = fakeDb([quizGame()]);
+  assert.deepEqual(await editGame(db, "1", { fields: quizFields(), expected: "draft" }), { ok: true });
+  const p = db.rows[0].payload;
+  assert.equal(p.questions[0].question, "New Q1?");
+  assert.deepEqual(p.questions[0].options, ["a", "B!", "c"]);
+  assert.equal(p.questions[0].answer, 2);
+  assert.equal(p.questions[0].explanation, "Better.");
+  assert.equal(p.questions[0].story_guid, "g1");
+  assert.equal(p.questions[0].url, "u1");
+  assert.equal(p.local, true);
+  assert.equal(p.model, "m");
+});
+
+test("quiz refusals say what is wrong and leave the row unchanged", async () => {
+  const cases = [
+    [{ "q1.answer": "" }, /Question 2 has no right answer\./],
+    [{ "q1.answer": "7" }, /Question 2 has no right answer\./],
+    [{ "q0.question": "  " }, /Question 1 is empty\./],
+    [{ "q0.opt1": "" }, /Question 1 has an empty option\./],
+    [{ "q0.opt1": "A" }, /Question 1 has two options that are the same\./],
+    [{ "q0.explanation": "" }, /Question 1 has lost its explanation\./],
+  ];
+  for (const [change, msg] of cases) {
+    const db = fakeDb([quizGame()]);
+    const before = structuredClone(db.rows[0].payload);
+    const r = await editGame(db, 1, { fields: quizFields(change) });
+    assert.equal(r.ok, false);
+    assert.match(r.error, msg);
+    unchanged(db, before);
+  }
+  const one = game({ payload: { questions: [{ question: "Q", options: ["only"], answer: 0 }] } });
+  assert.match(applyEdit(one, { "q0.question": "Q", "q0.opt0": "only", "q0.answer": "0" }).error, /at least two options/);
+});
+
+test("a headline quiz edits the blanked headline, answer and wrong options; the real headline stays", async () => {
+  const items = [{ headline: "Denver fire closes road", blanked: "Denver _____ closes road", answer: "fire", wrong: ["flood", "snow", "crash"], story_guid: "g", source: "S", url: "u" }];
+  const db = fakeDb([game({ payload: { local: true, format: "headline", items } })]);
+  const f = { "i0.blanked": "Denver _____ shuts road", "i0.answer": "fire", "i0.wrong0": "flood", "i0.wrong1": "ice", "i0.wrong2": "crash" };
+  assert.equal(editShape(db.rows[0]), "items");
+  assert.equal((await editGame(db, 1, { fields: f })).ok, true);
+  const it = db.rows[0].payload.items[0];
+  assert.equal(it.blanked, "Denver _____ shuts road");
+  assert.deepEqual(it.wrong, ["flood", "ice", "crash"]);
+  assert.equal(it.headline, "Denver fire closes road");
+  assert.equal(db.rows[0].payload.format, "headline");
+  const before = structuredClone(db.rows[0].payload);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.blanked": "Denver shuts road" } })).error, /no blank/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.wrong0": "Fire" } })).error, /two options that are the same/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.answer": "" } })).error, /no right answer/);
+  unchanged(db, before);
+});
+
+test("a predict draft edits question, options and date", async () => {
+  const payload = { question: "Will X?", options: ["Yes", "No"], answer_date: "2026-12-30", url: "u", source: "S", story_guid: "g", model: "m" };
+  const db = fakeDb([game({ type: "predict", payload })]);
+  const f = { question: "Will X pass?", opt0: "Yes", opt1: "Not yet", answer_date: "2027-01-05" };
+  assert.equal((await editGame(db, 1, { fields: f })).ok, true);
+  assert.deepEqual(db.rows[0].payload, { ...payload, question: "Will X pass?", options: ["Yes", "Not yet"], answer_date: "2027-01-05" });
+  for (const [change, msg] of [[{ question: "" }, /question is empty/], [{ opt1: "yes" }, /same/], [{ answer_date: "2026-02-31" }, /real date/], [{ answer_date: "soon" }, /real date/]]) {
+    const r = await editGame(db, 1, { fields: { ...f, ...change } });
+    assert.match(r.error, msg);
+  }
+  assert.equal(db.rows[0].payload.answer_date, "2027-01-05");
+});
+
+test("a poll draft edits question and choices, and has no right answer to check", async () => {
+  const payload = { title: "T", question: "Which?", choices: ["A", "B", "C"], headline: "H", source: "S", url: "u" };
+  const db = fakeDb([game({ type: "poll", payload })]);
+  assert.equal((await editGame(db, 1, { fields: { question: "Which one?", opt0: "A", opt1: "B2", opt2: "C" } })).ok, true);
+  assert.deepEqual(db.rows[0].payload.choices, ["A", "B2", "C"]);
+  assert.equal(db.rows[0].payload.headline, "H");
+  assert.match((await editGame(db, 1, { fields: { question: "Which?", opt0: "A", opt1: "", opt2: "C" } })).error, /empty option/);
+  assert.match((await editGame(db, 1, { fields: { question: "", opt0: "A", opt1: "B", opt2: "C" } })).error, /empty/);
+});
+
+test("a satire draft edits invented headlines only; real ones and every kind stay as they were", async () => {
+  const headlines = [
+    { headline: "Real one", answer: "fact", needs_editor_check: false, story_guid: "g", source: "S", url: "u" },
+    { headline: "Made up", answer: "fiction", needs_editor_check: true },
+    { headline: "Joke", answer: "satire", needs_editor_check: true },
+  ];
+  const db = fakeDb([game({ type: "satire", payload: { local: true, headlines } })]);
+  const f = { "h0.headline": "TAMPERED", "h1.headline": "Made up better", "h2.headline": "Joke better" };
+  assert.equal((await editGame(db, 1, { fields: f })).ok, true);
+  const h = db.rows[0].payload.headlines;
+  assert.deepEqual(h.map((x) => x.headline), ["Real one", "Made up better", "Joke better"]);
+  assert.deepEqual(h.map((x) => x.answer), ["fact", "fiction", "satire"]);
+  assert.equal(h[0].url, "u");
+  assert.match((await editGame(db, 1, { fields: { ...f, "h1.headline": "real ONE" } })).error, /copies a real one/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "h2.headline": " " } })).error, /Headline 3 is empty/);
+});
+
+test("a published or retired game cannot be saved", async () => {
+  for (const status of ["published", "retired"]) {
+    const db = fakeDb([quizGame({ status })]);
+    const before = structuredClone(db.rows[0].payload);
+    const r = await editGame(db, 1, { fields: quizFields() });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Unpublish it first to edit it\./);
+    unchanged(db, before);
+  }
+  assert.equal(canEdit("draft") && canEdit("approved"), true);
+  assert.equal(canEdit("published") || canEdit("retired"), false);
+});
+
+test("a page that is out of date, a missing game and a failed or lost write are all errors", async () => {
+  const db = fakeDb([quizGame({ status: "approved" })]);
+  assert.match((await editGame(db, 1, { fields: quizFields(), expected: "draft" })).error, /is approved, not draft/);
+  for (const id of ["abc", "0", "99"]) assert.equal((await editGame(db, id, { fields: quizFields() })).ok, false);
+  assert.match((await editGame(fakeDb([quizGame()], { failUpdate: true }), 1, { fields: quizFields() })).error, /boom/);
+  assert.match((await editGame(fakeDb([quizGame()], { loseUpdate: true }), 1, { fields: quizFields() })).error, /was not saved/);
+  assert.match((await editGame(fakeDb([], { failRead: true }), 1, { fields: quizFields() })).error, /down/);
+});
+
+test("an unknown payload shape is refused, and getGame reads one game", async () => {
+  assert.equal(editShape(game({ payload: {} })), null);
+  assert.match(applyEdit(game({ payload: {} }), {}).error, /not in a shape/);
+  const db = fakeDb([quizGame()]);
+  assert.equal((await getGame(db, "1")).game.id, 1);
+  assert.equal((await getGame(db, "9")).missing, true);
+  assert.equal((await getGame(db, "x")).missing, true);
+});

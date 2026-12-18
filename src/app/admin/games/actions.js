@@ -6,7 +6,7 @@ import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
-import { publishGame, unpublishGame, retireGame, recordOutcome } from "@/lib/adminGames";
+import { publishGame, unpublishGame, retireGame, recordOutcome, editGame } from "@/lib/adminGames";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
 import { PAGE_PATH as PREDICT_PATH } from "@/lib/whatHappensNext";
@@ -30,6 +30,7 @@ async function run(change, done, formData) {
   }
   if (!res.ok) return { error: res.error };
   revalidatePath("/admin/games");
+  revalidatePath(`/admin/games/${formData.get("id")}`);
   revalidatePath("/admin");
   revalidatePath(PAGE_PATH);
   revalidatePath(SATIRE_PATH);
@@ -50,4 +51,11 @@ export async function recordOutcomeAction(_prev, formData) {
     "Result recorded.",
     formData,
   );
+}
+
+/** Save an edit to a drafted game (PP-50). Only the form's text fields go to the checker; it refuses anything but a draft or approved game. */
+export async function editGameAction(_prev, formData) {
+  const fields = {};
+  for (const [k, v] of formData.entries()) if (typeof v === "string") fields[k] = v;
+  return run((supabase, id, opts) => editGame(supabase, id, { fields, expected: opts.expected }), "Saved.", formData);
 }
