@@ -214,6 +214,23 @@ create table if not exists staff (
 alter table staff enable row level security;
 revoke all on staff from anon, authenticated;
 
+-- pages (PP-49): pages staff build in /admin/pages and publish at /<slug>.
+-- The public may read published rows only; only the server's master key writes.
+create table if not exists pages (
+  id           bigint generated always as identity primary key,
+  slug         text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  title        text not null,
+  status       text not null default 'draft' check (status in ('draft','published')),
+  blocks       jsonb not null default '[]',
+  published_at timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+alter table pages enable row level security;
+drop policy if exists "published pages are public" on pages;
+create policy "published pages are public" on pages for select using (status = 'published');
+revoke insert, update, delete on pages from anon, authenticated;
+
 -- failed_links: private the same way (RLS on, no policy, no grants).
 alter table failed_links enable row level security;
 revoke all on failed_links from anon, authenticated;
