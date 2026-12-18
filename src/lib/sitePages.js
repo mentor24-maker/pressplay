@@ -12,14 +12,24 @@
  *   unpublishPage: each returns { ok, error } (or { rows } / { page }) and reads
  *   every write back.
  *
+ * PP-51 adds two blocks that show live content: a game card (one published
+ * game, by id) and latest headlines (1 to 10 newest stories, optionally one
+ * category). checkGamesPublished refuses a game card for a game that is not
+ * published; resolveBlocks fills the live content in at render time.
+ *
  * No `@/` imports, so `node --test` can load it with a fake client.
  */
+import { CATEGORY_LABELS } from "./categories.js";
+import { PAGE_PATH, isKnowYourCity } from "./knowYourCity.js";
+
 export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_SLUG = 60;
 export const MAX_TITLE = 120;
 export const MAX_BLOCKS = 100;
-export const BLOCK_TYPES = ["heading", "text", "button"];
-export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button link" };
+export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines"];
+export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button link", game: "Game card", headlines: "Latest headlines" };
+export const HEADLINES_DEFAULT = 5;
+export const HEADLINES_MAX = 10;
 
 /** Top-level addresses the site already uses (every folder and file name in src/app, the proxy's and Next's own). sitePages.test.mjs fails if a new folder in src/app is missing here. */
 export const RESERVED_SLUGS = [
@@ -90,7 +100,20 @@ export function checkBlock(block) {
     if (!href.ok) return href;
     return { ok: true, block: { type: "button", label, href: href.href } };
   }
-  return { ok: false, error: "A block must be a heading, text or button link." };
+  if (block.type === "game") {
+    const n = typeof block.gameId === "string" && /^\d+$/.test(block.gameId.trim()) ? Number(block.gameId) : block.gameId;
+    if (!Number.isInteger(n) || n <= 0) return { ok: false, error: "A game card needs a game. Pick one from the list." };
+    return { ok: true, block: { type: "game", gameId: n } };
+  }
+  if (block.type === "headlines") {
+    const raw = block.count === undefined || block.count === null || block.count === "" ? HEADLINES_DEFAULT : block.count;
+    const count = typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+    if (!Number.isInteger(count) || count < 1 || count > HEADLINES_MAX) return { ok: false, error: `Latest headlines needs a count from 1 to ${HEADLINES_MAX}.` };
+    const category = block.category === undefined || block.category === null || block.category === "" ? "all" : block.category;
+    if (category !== "all" && !(typeof category === "string" && Object.hasOwn(CATEGORY_LABELS, category))) return { ok: false, error: "Latest headlines has a category the site does not know. Pick one from the list, or All." };
+    return { ok: true, block: { type: "headlines", count, category } };
+  }
+  return { ok: false, error: "A block must be a heading, text, button link, game card or latest headlines." };
 }
 
 /** Every block, cleaned. The error names the block's place ("Block 2: A heading needs text."). */
@@ -127,7 +150,69 @@ export function blankBlock(type) {
   if (type === "heading") return { type, text: "" };
   if (type === "text") return { type, text: "" };
   if (type === "button") return { type, label: "", href: "" };
+  if (type === "game") return { type, gameId: "" };
+  if (type === "headlines") return { type, count: HEADLINES_DEFAULT, category: "all" };
   return null;
+}
+
+/** The type a reader sees for a game: Know Your City, Quiz, Prediction, Poll, or Fact, Fiction, or Satire. */
+export function gameTypeLabel(game) {
+  if (isKnowYourCity(game)) return "Know Your City";
+  return { quiz: "Quiz", predict: "Prediction", poll: "Poll", satire: "Fact, Fiction, or Satire" }[game?.type] || "Game";
+}
+
+/** What a game card shows for one published games row: { type, title, href } (href is "" when the game has no public page yet). */
+export function gameCardOf(game) {
+  const type = gameTypeLabel(game);
+  const t = game?.payload && typeof game.payload.title === "string" ? game.payload.title.trim() : "";
+  return { type, title: t || type, href: isKnowYourCity(game) ? PAGE_PATH : "" };
+}
+
+async function publishedGame(supabase, id) {
+  const { data, error } = await supabase.from("games").select("id,type,status,payload").eq("id", id).eq("status", "published").maybeSingle();
+  if (error) return { error: error.message };
+  return { game: data || null };
+}
+
+/** Every game card on the page must name a published game. { ok: true } or { ok: false, error } naming the block. */
+export async function checkGamesPublished(supabase, blocks) {
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i].type !== "game") continue;
+    const res = await publishedGame(supabase, blocks[i].gameId);
+    if (res.error) return { ok: false, error: `could not check game ${blocks[i].gameId}: ${res.error}` };
+    if (!res.game) return { ok: false, error: `Block ${i + 1}: that game is not published. Pick a published game.` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Fill in the live content of a page's blocks for showing: a game card gets
+ * `card` ({ type, title, href }), and is left out when its game is no longer
+ * published; latest headlines gets `stories`. A failed read leaves that block
+ * out (and says so on the server log), never breaking the rest of the page.
+ */
+export async function resolveBlocks(supabase, blocks) {
+  if (!Array.isArray(blocks)) return [];
+  const out = [];
+  for (const b of blocks) {
+    if (b?.type === "game") {
+      try {
+        const res = await publishedGame(supabase, b.gameId);
+        if (res.error) throw new Error(res.error);
+        if (res.game) out.push({ ...b, card: gameCardOf(res.game) });
+      } catch (e) { console.error(`A game card (game ${b.gameId}) could not be read: ${e?.message || e}`); }
+    } else if (b?.type === "headlines") {
+      try {
+        const count = Number.isInteger(b.count) && b.count >= 1 && b.count <= HEADLINES_MAX ? b.count : HEADLINES_DEFAULT;
+        let q = supabase.from("stories").select("id,title,url,source,category,published_at");
+        if (b.category && b.category !== "all" && Object.hasOwn(CATEGORY_LABELS, b.category)) q = q.eq("category", b.category);
+        const { data, error } = await q.order("published_at", { ascending: false }).limit(count);
+        if (error) throw new Error(error.message);
+        out.push({ ...b, stories: data || [] });
+      } catch (e) { console.error(`Latest headlines could not be read: ${e?.message || e}`); }
+    } else out.push(b);
+  }
+  return out;
 }
 
 function canonical(v) {
@@ -199,6 +284,8 @@ export async function savePage(supabase, id, { title, slug, blocks, expectedUpda
   if (!s.ok) return s;
   const b = checkBlocks(blocks);
   if (!b.ok) return b;
+  const g = await checkGamesPublished(supabase, b.blocks);
+  if (!g.ok) return g;
   const found = await supabase.from("pages").select(COLUMNS).eq("id", n).maybeSingle();
   if (found.error) return { ok: false, error: `could not read page ${n}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `page ${n} does not exist` };

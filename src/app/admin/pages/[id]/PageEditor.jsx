@@ -1,12 +1,14 @@
 "use client";
 /** One page's editor form (PP-49). Blocks are edited in the browser and sent whole when you click Save; the server checks every one again. */
+import Link from "next/link";
 import { useState, useActionState } from "react";
 import { savePageAction, publishPageAction, unpublishPageAction } from "../actions";
-import { BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
+import { CATEGORY_LABELS } from "@/lib/categories";
+import { HEADLINES_MAX, BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
 
 const wide = { width: "100%", maxWidth: 640 };
 
-export default function PageEditor({ page }) {
+export default function PageEditor({ page, gameOptions = [] }) {
   const [title, setTitle] = useState(page.title);
   const [slug, setSlug] = useState(page.slug);
   const [blocks, setBlocks] = useState(page.blocks || []);
@@ -35,6 +37,7 @@ export default function PageEditor({ page }) {
 
   return (
     <>
+      <p><Link href={`/admin/pages/${page.id}/preview`}>Preview</Link> (shows the saved copy, draft or published)</p>
       <p className="sub">
         {page.status === "published"
           ? <>Published at <a href={`/${page.slug}`}>/{page.slug}</a>. Unsaved changes to the address are not live until you save.</>
@@ -62,6 +65,26 @@ export default function PageEditor({ page }) {
               <div style={{ display: "grid", gap: 4 }}>
                 <input type="text" aria-label="Button label" placeholder="Label" value={b.label || ""} onChange={(e) => edit(i, { label: e.target.value })} style={wide} />
                 <input type="text" aria-label="Button address" placeholder="/know-your-city or https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} style={wide} />
+              </div>
+            )}
+            {b.type === "game" && (
+              <select aria-label="Game (published games only)" value={String(b.gameId ?? "")} onChange={(e) => edit(i, { gameId: e.target.value })} style={wide}>
+                <option value="">Pick a published game…</option>
+                {gameOptions.map((g) => <option key={g.id} value={String(g.id)}>{g.label}</option>)}
+                {b.gameId && !gameOptions.some((g) => String(g.id) === String(b.gameId)) && <option value={String(b.gameId)}>Game #{b.gameId} (no longer published)</option>}
+              </select>
+            )}
+            {b.type === "headlines" && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <label>How many (1 to {HEADLINES_MAX}){" "}
+                  <input type="number" min={1} max={HEADLINES_MAX} value={b.count ?? ""} onChange={(e) => edit(i, { count: e.target.value === "" ? "" : Number(e.target.value) })} style={{ width: 70 }} />
+                </label>
+                <label>Category{" "}
+                  <select value={b.category || "all"} onChange={(e) => edit(i, { category: e.target.value })}>
+                    <option value="all">All</option>
+                    {Object.entries(CATEGORY_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </label>
               </div>
             )}
             <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
