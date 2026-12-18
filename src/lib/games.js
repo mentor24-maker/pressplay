@@ -1,7 +1,7 @@
 /**
- * PressPlay Today — the games shown on the home page (PP-39).
+ * PressPlay Today — the games shown on the home page (PP-39) and on the Games page (PP-40).
  *
- * One list, so the home page cards and (later) the Games page can't disagree.
+ * One list, so the home page cards and the Games page can't disagree.
  * A game with an `href` is playable and its card opens that page; a game with
  * none shows a "Coming soon" card. When a game's page lands (PP-41 and the
  * tickets after it), add its `href` here and nothing else changes.
@@ -9,6 +9,7 @@
 export const GAMES = Object.freeze([
   {
     slug: "daily-news-quiz",
+    how: "Answer five questions about today’s news, then read why each answer is right.",
     kicker: "01 / Daily knowledge",
     title: "Daily News Quiz",
     blurb: "Five questions. Thoughtful explanations. One smarter daily ritual.",
@@ -18,6 +19,7 @@ export const GAMES = Object.freeze([
   },
   {
     slug: "what-happens-next",
+    how: "Pick what you think happens next, lock it in, and come back for the result.",
     kicker: "02 / Make your call",
     title: "What Happens Next?",
     blurb: "Lock your pick. Come back for the result. Learn from the evidence.",
@@ -27,6 +29,7 @@ export const GAMES = Object.freeze([
   },
   {
     slug: "know-your-city",
+    how: "Take a short quiz on today’s Denver news; every answer links to its story.",
     kicker: "03 / Local discovery",
     title: "Know Your City",
     blurb: "Explore your place, find its stories, and build your local knowledge.",
@@ -36,6 +39,7 @@ export const GAMES = Object.freeze([
   },
   {
     slug: "fact-fiction-satire",
+    how: "Read a headline, call it fact, fiction or satire, then see the explanation.",
     kicker: "04 / Spot the difference",
     title: "Fact, Fiction, or Satire",
     blurb: "Real headline, made-up story, or a joke? Make the call, then see why.",
