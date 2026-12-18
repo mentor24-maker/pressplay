@@ -1,0 +1,3 @@
+## 2026-12-17 — Match the live Press Play site's header, footer and colours (#39, second round)
+
+Review found the first try copied the old mock-up, not the live pressplay.starcaster.pro. This round copies the live site: its blue play-button logo, the dark strip above the header ("Less scrolling. More discovery."), the cream page background, dark slate text, a tall header with bold dark menu links (folding behind a hamburger button on a phone), and a full-width light grey footer. Headings now use the same heavy system font as the live site; body text stays Inter. Menu and footer links still go only to pages that exist.
