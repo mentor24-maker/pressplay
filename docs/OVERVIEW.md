@@ -424,6 +424,19 @@ explanation not emptied) and reads the row back after writing; a refusal says
 what is wrong in plain words, e.g. "Question 2 has no right answer.", and
 writes nothing. The same page has the Publish button.
 
+**Today's Five** (PP-52). `/admin/today` (admins and editors; "Today's Five" in
+the menu, right after Dashboard) is where a person chooses the day's five
+stories. It shows five numbered slots, each a list of the `top` stories
+published in the last 48 hours, newest first, with source and how long ago; a
+slot starts on its saved story. **Save** checks the sign-in and role itself,
+looks up each story's real publication time in the database, runs `checkPicks`
+(exactly five, no story twice, each within 48 hours) and, only if that passes,
+replaces today's rows in `todays_five` (today is the Mountain-time day), then
+reads them back and compares. A refusal lists every problem in plain words and
+writes nothing; a failed write puts the earlier picks back. Saved stories are
+kept past the 14-day clean-up. The public home page does not read the table
+yet. The rules are in `src/lib/adminTodaysFive.js`.
+
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then
 **Active**). An admin can **invite** an email as admin or editor (Supabase's
