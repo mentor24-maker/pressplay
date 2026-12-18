@@ -262,7 +262,7 @@ columns).
 | `failed_links` | **Private.** Article links whose page could not be fetched, that robots.txt refused, or that came back as a teaser: the link, the outlet, a short reason and when. Never any page text. Skipped for 24 hours, then deleted. | Written by ingestion only for feeds with full copy on by the `page` method (none yet). |
 | `events` | **Private.** One row per news event: stories from different outlets about the same thing share one event, so one fact sheet can be written per event. Its key is the first story's guid. | **Yes.** Ingestion writes it every run (`src/lib/events.js`). |
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
-| `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Until the Users page exists (PP-47), a row is added by hand in the Supabase dashboard. | No. Read by the admin on every page and action. |
+| `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
@@ -377,9 +377,9 @@ out** button sits in the admin menu. The decision itself is in
 - The Supabase settings missing: the admin stays shut and says "Supabase is
   not connected", so a forgotten setting never leaves it open.
 - Not signed in: a redirect to `/admin/login`.
-- Signed in: the person's **staff role** decides (PP-46, below). Accounts are
-  made by hand in the Supabase dashboard (Authentication, Users), and
-  "Allow new users to sign up" must stay off.
+- Signed in: the person's **staff role** decides (PP-46, below). Accounts come
+  only from an admin's invite (PP-47, below), and "Allow new users to sign up"
+  in Supabase must stay off.
 
 **Roles** (`src/lib/staffRole.js`, the private `staff` table). An **admin** can
 do everything. An **editor** can open the dashboard, Stories, Games (and
@@ -391,6 +391,28 @@ link. The first admin comes from the server-only `STAFF_ADMIN_EMAILS` setting
 listed email is an admin even with no `staff` row. Empty or missing, nobody is
 an admin by email and the admin stays shut rather than opening up. Approving a
 game writes the approver's user id to `games.approved_by`.
+
+**Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
+member with email, role, and state (**Invited** until their first sign-in, then
+**Active**). An admin can **invite** an email as admin or editor (Supabase's
+invite email, plus a `staff` row with the chosen role), **change a role**, or
+**remove access** (deletes the `staff` row; their account stays but every admin
+page refuses them). An admin cannot remove or demote themselves, and the last
+admin cannot be removed or demoted. Each action checks for an admin itself and
+reads its write back (`src/app/admin/users/actions.js`; the rules are in
+`src/lib/staffUsers.js`). The invite link opens `/admin/register`, the only
+admin address open without a session besides `/admin/login`: the person types a
+password twice, the link is confirmed with Supabase (`verifyOtp`) when they
+send it, and they land in `/admin`. A missing, used or expired link shows "This
+invite link is not valid any more. Ask an admin to invite you again." and no
+form. There is no open sign-up.
+
+Two Supabase settings are the owner's, in the dashboard (Authentication):
+1. **URL Configuration, Redirect URLs:** add `https://<the site>/admin/register`
+   (and the Vercel preview's, to test).
+2. **Email Templates, Invite user:** make the link
+   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite">Accept the invite</a>`
+   so the page receives the token the register form needs.
 
 The session is checked twice. First by the **Proxy** (`src/proxy.js`): a gate
 Next.js runs before a page, set to run **only on `/admin` addresses**, which

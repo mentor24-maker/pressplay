@@ -15,7 +15,7 @@ const LINKS = [
 
 export default function AdminMenu({ role = null }) {
   const path = usePathname() || "";
-  if (path === "/admin/login") return null; // the sign-in page has no menu
+  if (path === "/admin/login" || path === "/admin/register") return null; // the sign-in and invite pages have no menu
   const current = (href) => (href === "/admin" ? path === "/admin" : path === href || path.startsWith(href + "/"));
   return (
     <nav aria-label="Admin" style={{ width: 160, flexShrink: 0, borderRight: "1px solid #ddd", padding: "16px 12px 16px 0" }}>

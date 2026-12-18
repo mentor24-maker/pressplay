@@ -1,0 +1,122 @@
+"use server";
+/** The Users page's writes (PP-47): invite, change role, remove access. Each one checks, itself, that the caller is an admin (a server action is a separate request from the page), writes, and reads the result back. Returns { ok, message } or { error } for the page to show. */
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { adminRefusal, REGISTER_PATH } from "@/lib/adminAuth";
+import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
+import { staffRoleOf } from "@/lib/staffServer";
+import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
+import { checkInvite, checkChange, normalizeEmail } from "@/lib/staffUsers";
+
+/** { user, supabase } for a signed-in admin, else { error }. */
+async function requireAdmin() {
+  const settings = supabaseSettings();
+  if (!settings.url || !settings.anonKey) return { error: "Supabase is not connected." };
+  const user = await currentUser();
+  if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
+  const supabase = supabaseAdmin();
+  if (!supabase) return { error: "Supabase is not connected." };
+  const role = await staffRoleOf(user, supabase);
+  if (role !== "admin") return { error: role ? ADMINS_ONLY_MESSAGE : NO_ROLE_MESSAGE };
+  return { user, supabase };
+}
+
+async function allStaff(supabase) {
+  const { data, error } = await supabase.from("staff").select("user_id, role");
+  if (error) throw new Error(`could not read the staff table: ${error.message}`);
+  return data || [];
+}
+
+/** Finds an Auth account by email (Supabase has no lookup by email, so it pages through the list). */
+async function findAuthUser(supabase, email) {
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(`could not list accounts: ${error.message}`);
+    const hit = data.users.find((u) => normalizeEmail(u.email) === email);
+    if (hit) return hit;
+    if (data.users.length < 200) break;
+  }
+  return null;
+}
+
+async function origin() {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") || h.get("host");
+  const proto = h.get("x-forwarded-proto") || (host && host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+async function wrap(fn) {
+  try {
+    const result = await fn();
+    revalidatePath("/admin/users");
+    return result;
+  } catch (e) {
+    return { error: `Something went wrong: ${e.message}` };
+  }
+}
+
+export async function inviteStaff(_previous, formData) {
+  const gate = await requireAdmin();
+  if (gate.error) return gate;
+  const checked = checkInvite({ email: formData.get("email"), role: formData.get("role") });
+  if (!checked.ok) return { error: checked.error };
+  return wrap(async () => {
+    const { supabase } = gate;
+    const existing = await findAuthUser(supabase, checked.email);
+    const staff = await allStaff(supabase);
+    if (existing && staff.some((s) => s.user_id === existing.id)) {
+      return { error: `${checked.email} is already on staff. Use Change role instead.` };
+    }
+    let userId;
+    let message;
+    if (existing) {
+      // Has an account (for instance, someone whose access was removed earlier): give the role back; no email is sent.
+      userId = existing.id;
+      message = `${checked.email} already has an account, so no email was sent. They are now ${checked.role === "admin" ? "an admin" : "an editor"}.`;
+    } else {
+      const { data, error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo: `${await origin()}${REGISTER_PATH}` });
+      if (error || !data?.user?.id) return { error: `The invite was not sent: ${error?.message || "no account came back"}.` };
+      userId = data.user.id;
+      message = `Invite sent to ${checked.email} as ${checked.role === "admin" ? "an admin" : "an editor"}.`;
+    }
+    const { error: writeError } = await supabase.from("staff").insert({ user_id: userId, role: checked.role });
+    if (writeError) return { error: `The staff row was not saved: ${writeError.message}. The invite email may already have gone out; fix this and invite again.` };
+    const { data: back, error: readError } = await supabase.from("staff").select("role").eq("user_id", userId).maybeSingle();
+    if (readError || back?.role !== checked.role) return { error: "The staff row could not be read back, so it may not have saved. Check the list." };
+    return { ok: true, message };
+  });
+}
+
+export async function changeRole(_previous, formData) {
+  return change(formData, String(formData.get("role") || ""));
+}
+
+export async function removeAccess(_previous, formData) {
+  return change(formData, null);
+}
+
+async function change(formData, newRole) {
+  const gate = await requireAdmin();
+  if (gate.error) return gate;
+  const targetId = String(formData.get("user_id") || "");
+  return wrap(async () => {
+    const { supabase, user } = gate;
+    const staff = await allStaff(supabase);
+    const verdict = checkChange({ actorId: user.id, targetId, newRole, staff });
+    if (!verdict.ok) return { error: verdict.error };
+    if (newRole === null) {
+      const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
+      if (error) return { error: `Access was not removed: ${error.message}` };
+      const { data: back, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
+      if (readError || back) return { error: "Access could not be confirmed removed. Check the list." };
+      return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
+    }
+    const { error } = await supabase.from("staff").update({ role: newRole }).eq("user_id", targetId);
+    if (error) return { error: `The role was not changed: ${error.message}` };
+    const { data: back, error: readError } = await supabase.from("staff").select("role").eq("user_id", targetId).maybeSingle();
+    if (readError || back?.role !== newRole) return { error: "The new role could not be read back. Check the list." };
+    return { ok: true, message: `Role changed to ${newRole}.` };
+  });
+}

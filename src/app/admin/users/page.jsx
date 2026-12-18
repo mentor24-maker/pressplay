@@ -1,15 +1,62 @@
-/** Admin Users (PP-44): a placeholder so the menu link opens its own page. */
+/** Admin Users (PP-47): admins list staff, invite by email, change a role, remove access. Admins only (PP-46's role check). */
 import { adminGate } from "../gate";
+import { InviteForm, RoleForm, RemoveForm } from "./UserForms";
+import { currentUser } from "@/lib/supabaseServer";
+import { staffState } from "@/lib/staffUsers";
 
 export const dynamic = "force-dynamic";
 
+/** Every Auth account, by id (the list is small: staff only plus readers, at most a few pages). */
+async function accountsById(supabase) {
+  const map = new Map();
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(error.message);
+    for (const u of data.users) map.set(u.id, u);
+    if (data.users.length < 200) break;
+  }
+  return map;
+}
+
 export default async function AdminUsers() {
-  const { refused } = await adminGate({ page: "users", needDb: false });
+  const { refused, supabase } = await adminGate({ page: "users" });
   if (refused) return refused;
+  const me = await currentUser();
+  const { data: rows, error } = await supabase.from("staff").select("user_id, role, created_at").order("created_at", { ascending: true });
+  if (error) return <><h1>Users</h1><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
+  let accounts;
+  try {
+    accounts = await accountsById(supabase);
+  } catch (e) {
+    return <><h1>Users</h1><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
+  }
   return (
     <>
       <h1>Users</h1>
-      <p className="sub">Not built yet.</p>
+      <p className="sub">Staff who can use the admin. There is no open sign-up: a person joins only when an admin invites them here.</p>
+      <table style={{ borderCollapse: "collapse", width: "100%" }}>
+        <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
+        <tbody>
+          {(rows || []).map((r) => {
+            const account = accounts.get(r.user_id);
+            const mine = me?.id === r.user_id;
+            return (
+              <tr key={r.user_id} style={{ borderTop: "1px solid #ddd" }}>
+                <td>{account?.email || "(account not found)"}{mine ? " (you)" : ""}</td>
+                <td>{r.role}</td>
+                <td>{staffState(account)}</td>
+                <td>{new Date(r.created_at).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" })}</td>
+                <td>
+                  {mine ? <span className="sub">You cannot change your own access.</span> : <><RoleForm userId={r.user_id} role={r.role} /> <RemoveForm userId={r.user_id} /></>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!(rows || []).length && <p className="sub">No staff rows yet. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
+      <h2>Invite someone</h2>
+      <InviteForm />
     </>
   );
 }

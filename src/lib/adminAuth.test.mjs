@@ -29,3 +29,19 @@ test("adminAuth: safeNext keeps admin addresses and nothing else", () => {
     assert.equal(safeNext(bad), "/admin", String(bad));
   }
 });
+
+test("adminAuth: only the login and register pages open without a session", async () => {
+  const { isOpenAdminPath, REGISTER_PATH } = await import("./adminAuth.js");
+  assert.equal(REGISTER_PATH, "/admin/register");
+  for (const ok of ["/admin/login", "/admin/login/", "/admin/register", "/admin/register/"]) {
+    assert.equal(isOpenAdminPath(ok), true, ok);
+  }
+  for (const no of ["/admin", "/admin/users", "/admin/registers", "/admin/register/x", "/admin/users/register", "/admin/login/x", undefined, null, ""]) {
+    assert.equal(isOpenAdminPath(no), false, String(no));
+  }
+});
+
+test("adminAuth: safeNext never sends someone back to the register page", async () => {
+  assert.equal(safeNext("/admin/register"), "/admin");
+  assert.equal(safeNext("/admin/register/x"), "/admin");
+});
