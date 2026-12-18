@@ -1,9 +1,10 @@
 import Link from "next/link";
 import NavFold from "./NavFold";
 
-// Menu links go only to pages that exist today. The Games page (PP-40) adds its own.
+// Menu links go only to pages that exist today. 
 export const MENU = [
   { href: "/", label: "Home" },
+  { href: "/games", label: "Games" },
   { href: "/know-your-city", label: "Know Your City" },
 ];
 
