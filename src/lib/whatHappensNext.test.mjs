@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPrediction, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain, listPredictions, POINTS_CORRECT } from "./whatHappensNext.js";
+import { isPrediction, isResultDue, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain, listPredictions, POINTS_CORRECT } from "./whatHappensNext.js";
 import { recordOutcome } from "./adminGames.js";
 
 const game = (payload = {}, extra = {}) => ({
@@ -128,4 +128,15 @@ test("a saved pick must be a real option index (-1 is not a pick)", () => {
   assert.equal(validPick(0, 3), 0);
   assert.equal(validPick(3, 3), null);
   assert.equal(validPick("1", 3), null);
+});
+
+test("isResultDue: decision day today or earlier with no result", () => {
+  const today = "2026-12-18";
+  assert.equal(isResultDue(game({ answer_date: "2026-12-10" }), today), true);
+  assert.equal(isResultDue(game({ answer_date: "2026-12-18" }), today), true);
+  assert.equal(isResultDue(game({ answer_date: "2026-12-19" }), today), false);
+  assert.equal(isResultDue(game({ answer_date: "2026-12-10", outcome: 1 }), today), false);
+  assert.equal(isResultDue(game({ answer_date: "" }), today), false);
+  assert.equal(isResultDue(game({ answer_date: undefined }), today), false);
+  assert.equal(isResultDue(game({ answer_date: "2026-12-10" }, { type: "quiz" }), today), false);
 });

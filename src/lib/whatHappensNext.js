@@ -38,6 +38,13 @@ export function outcomeOf(game) {
   return Number.isInteger(o) && o >= 0 && o < n ? o : null;
 }
 
+/** Is a question's decision day here (today or earlier) with no result recorded yet? `today` is "YYYY-MM-DD" (Mountain). No date means never due. */
+export function isResultDue(game, today) {
+  if (!isPrediction(game) || outcomeOf(game) !== null) return false;
+  const d = game.payload.answer_date;
+  return typeof d === "string" && d !== "" && d <= today;
+}
+
 /** Only what the page needs from a question. Null if it is not a valid prediction. `today` is "YYYY-MM-DD" (Mountain). */
 export function publicPrediction(game, today) {
   if (!isPrediction(game)) return null;
