@@ -22,7 +22,13 @@ export default function PageEditor({ page }) {
     return res;
   }, null);
   const dirty = JSON.stringify([title, slug, blocks]) !== lastSaved;
-  const [changed, change, changing] = useActionState(page.status === "published" ? unpublishPageAction : publishPageAction, null);
+  // Publish and Unpublish also move updated_at; keep it, or the next Save is refused as "changed since you opened it".
+  const statusAction = page.status === "published" ? unpublishPageAction : publishPageAction;
+  const [changed, change, changing] = useActionState(async (prev, formData) => {
+    const res = await statusAction(prev, formData);
+    if (res?.updatedAt) setUpdatedAt(res.updatedAt);
+    return res;
+  }, null);
 
   const edit = (i, patch) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const apply = (res) => { if (res.ok) setBlocks(res.blocks); };

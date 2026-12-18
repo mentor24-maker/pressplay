@@ -242,3 +242,18 @@ test("listPages returns every page, and an error when the read fails", async () 
   assert.equal((await listPages(fakeDb([page(), page({ id: 2, slug: "b" })]))).rows.length, 2);
   assert.ok((await listPages(fakeDb([], { failRead: true }))).error);
 });
+
+test("save, publish, edit, save: the time publish returns is the one the next save needs", async () => {
+  const db = fakeDb([page()]);
+  const fields = { title: "About", slug: "about", blocks: [{ type: "heading", text: "Hi" }] };
+  const saved = await savePage(db, 1, { ...fields, now: Date.parse("2026-12-18T12:00:00Z"), expectedUpdatedAt: "2026-12-18T10:00:00Z" });
+  assert.equal(saved.ok, true);
+  const pub = await publishPage(db, 1, { now: Date.parse("2026-12-18T12:05:00Z") });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.page.updated_at, "2026-12-18T12:05:00.000Z");
+  // The time from the save alone is now stale; the one publish returned is accepted.
+  const stale = await savePage(db, 1, { ...fields, expectedUpdatedAt: saved.page.updated_at });
+  assert.match(stale.error, /changed since you opened/);
+  const again = await savePage(db, 1, { ...fields, title: "About us", expectedUpdatedAt: pub.page.updated_at, now: Date.parse("2026-12-18T12:10:00Z") });
+  assert.equal(again.ok, true);
+});

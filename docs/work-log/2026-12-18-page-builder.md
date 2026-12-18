@@ -23,3 +23,5 @@ headlines blocks and a Preview is the next ticket.
 ### Rework after review (#53)
 
 Review found four things, all fixed. Addresses nobody has built a page for (typos, old links) now show "Page not found" even when the database cannot be read, instead of an error page. The "Add block" choice no longer snaps back to "Heading" after Save, so Add inserts what the dropdown shows. A second Save no longer complains that the page changed. Publish and Unpublish are disabled while there are unsaved edits, with a line saying why. A failed "New page" attempt keeps the title and address you typed.
+
+**Second rework:** after Publish or Unpublish the editor kept an out-of-date "last changed" time, so the next Save was refused as "changed since you opened it" and the edit was lost. Publish and Unpublish now hand back the new time and the editor keeps it. A new test walks save, publish, edit, save.

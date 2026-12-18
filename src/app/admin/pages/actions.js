@@ -68,7 +68,7 @@ async function status(change, done, formData) {
   if (!res.ok) return { error: res.error };
   refresh(res.page.slug);
   revalidatePath(`/admin/pages/${res.page.id}`);
-  return { message: done };
+  return { message: done, updatedAt: res.page.updated_at };
 }
 
 export async function publishPageAction(_prev, formData) { return status(publishPage, "Published.", formData); }
