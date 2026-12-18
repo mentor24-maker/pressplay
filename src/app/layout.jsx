@@ -1,4 +1,10 @@
 import "./globals.css";
+import { Bricolage_Grotesque, Inter } from "next/font/google";
+import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
+
+const disp = Bricolage_Grotesque({ subsets: ["latin"], weight: ["500", "600", "700", "800"], variable: "--font-disp", display: "swap" });
+const body = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-body", display: "swap" });
 
 export const metadata = {
   title: "PressPlay Today — Where the News Becomes a Game",
@@ -7,10 +13,11 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${disp.variable} ${body.variable}`}>
       <body>
-        <div className="nav"><div className="wrap"><span className="brand">Press<span>Play</span> Today</span></div></div>
+        <SiteHeader />
         {children}
+        <SiteFooter />
       </body>
     </html>
   );
