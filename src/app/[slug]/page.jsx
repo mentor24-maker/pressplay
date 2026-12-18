@@ -9,7 +9,8 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import PageBlocks from "@/components/PageBlocks";
-import { getPublishedPage } from "@/lib/sitePages";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getPublishedPage, resolveBlocks } from "@/lib/sitePages";
 
 export const revalidate = 300; // re-render at most every 5 minutes; saving or publishing refreshes it at once
 
@@ -42,10 +43,13 @@ export default async function BuiltPage({ params }) {
   const { slug } = await params;
   const page = await load(slug).catch((e) => { console.error(e); return null; });
   if (!page) notFound();
+  // Live content (a game card's game, the newest stories) is read on the server; a failed read leaves that block out.
+  const admin = supabaseAdmin();
+  const blocks = admin ? await resolveBlocks(admin, page.blocks).catch((e) => { console.error(e); return []; }) : (page.blocks || []).filter((b) => b?.type !== "game" && b?.type !== "headlines");
   return (
     <main className="wrap">
       <h1>{page.title}</h1>
-      <PageBlocks blocks={page.blocks} />
+      <PageBlocks blocks={blocks} />
     </main>
   );
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import {
   checkSlug, checkTitle, checkHref, checkBlock, checkBlocks, moveBlock, removeBlock, blankBlock, RESERVED_SLUGS,
-  listPages, getPage, getPublishedPage, createPage, savePage, publishPage, unpublishPage,
+  checkGamesPublished, resolveBlocks, gameCardOf, gameTypeLabel, listPages, getPage, getPublishedPage, createPage, savePage, publishPage, unpublishPage,
 } from "./sitePages.js";
 
 /** A tiny in-memory `pages` table with the query shapes this module uses (unique slug included). */
@@ -256,4 +256,102 @@ test("save, publish, edit, save: the time publish returns is the one the next sa
   assert.match(stale.error, /changed since you opened/);
   const again = await savePage(db, 1, { ...fields, title: "About us", expectedUpdatedAt: pub.page.updated_at, now: Date.parse("2026-12-18T12:10:00Z") });
   assert.equal(again.ok, true);
+});
+
+/** A fake client with a `games` and a `stories` table next to a pages table (routes by table name). */
+function multiDb({ games = [], stories = [], pages = [], failStories = false } = {}) {
+  const pagesDb = fakeDb(pages);
+  const simple = (rows, fail) => ({
+    from() {
+      const q = { eq: [], limit: null };
+      const b = {
+        select() { return b; },
+        eq(c, v) { q.eq.push([c, v]); return b; },
+        order() { return b; },
+        limit(n) { q.limit = n; return b; },
+        maybeSingle() { q.single = true; return b; },
+        then(res, rej) {
+          if (fail) return Promise.resolve({ data: null, error: { message: "down" } }).then(res, rej);
+          let hit = rows.filter((r) => q.eq.every(([c, v]) => r[c] === v));
+          if (q.limit) hit = hit.slice(0, q.limit);
+          return Promise.resolve({ data: q.single ? hit[0] || null : hit, error: null }).then(res, rej);
+        },
+      };
+      return b;
+    },
+  });
+  const g = simple(games), st = simple(stories, failStories);
+  return { pages: pagesDb, from: (t) => (t === "games" ? g.from() : t === "stories" ? st.from() : pagesDb.from()) };
+}
+
+const kyc = (extra = {}) => ({ id: 7, type: "quiz", status: "published", payload: { local: true, title: "Denver Today", questions: [{ question: "q", options: ["a", "b"], answer: 0 }] }, ...extra });
+const poll = (extra = {}) => ({ id: 8, type: "poll", status: "published", payload: { question: "Which?" }, ...extra });
+
+test("a game block needs a game id and keeps only that", () => {
+  assert.deepEqual(checkBlock({ type: "game", gameId: 7, extra: "x" }), { ok: true, block: { type: "game", gameId: 7 } });
+  assert.deepEqual(checkBlock({ type: "game", gameId: "7" }), { ok: true, block: { type: "game", gameId: 7 } });
+  for (const bad of ["", undefined, 0, -1, 1.5, "abc", null]) assert.equal(checkBlock({ type: "game", gameId: bad }).ok, false, String(bad));
+  assert.match(checkBlock({ type: "game", gameId: "" }).error, /needs a game/);
+});
+
+test("a headlines block takes 1 to 10 (default 5) and a known category or all", () => {
+  assert.deepEqual(checkBlock({ type: "headlines" }), { ok: true, block: { type: "headlines", count: 5, category: "all" } });
+  assert.deepEqual(checkBlock({ type: "headlines", count: "3", category: "sci" }), { ok: true, block: { type: "headlines", count: 3, category: "sci" } });
+  assert.equal(checkBlock({ type: "headlines", count: 10 }).ok, true);
+  assert.equal(checkBlock({ type: "headlines", count: 1 }).ok, true);
+  for (const bad of [0, 11, -2, 2.5, "x"]) assert.match(checkBlock({ type: "headlines", count: bad }).error, /1 to 10/, String(bad));
+  assert.match(checkBlock({ type: "headlines", count: 5, category: "nope" }).error, /category/);
+  assert.equal(checkBlock({ type: "headlines", count: 5, category: "toString" }).ok, false);
+});
+
+test("blankBlock starts the new block types and the type list includes them", () => {
+  assert.deepEqual(blankBlock("headlines"), { type: "headlines", count: 5, category: "all" });
+  assert.equal(blankBlock("game").type, "game");
+});
+
+test("game types read the way readers see them, and only Know Your City has a Play page", () => {
+  assert.deepEqual(gameCardOf(kyc()), { type: "Know Your City", title: "Denver Today", href: "/know-your-city" });
+  assert.equal(gameCardOf(poll()).type, "Poll");
+  assert.equal(gameCardOf(poll()).href, "");
+  assert.equal(gameTypeLabel({ type: "predict" }), "Prediction");
+  assert.equal(gameTypeLabel({ type: "satire" }), "Fact, Fiction, or Satire");
+  assert.equal(gameTypeLabel({ type: "quiz", payload: { format: "headline" } }), "Quiz");
+});
+
+test("checkGamesPublished accepts a published game and refuses one that is not", async () => {
+  const db = multiDb({ games: [kyc(), kyc({ id: 9, status: "draft" })] });
+  assert.deepEqual(await checkGamesPublished(db, [{ type: "game", gameId: 7 }]), { ok: true });
+  const bad = await checkGamesPublished(db, [{ type: "heading", text: "x" }, { type: "game", gameId: 9 }]);
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /Block 2: that game is not published/);
+  assert.equal((await checkGamesPublished(db, [{ type: "game", gameId: 99 }])).ok, false);
+});
+
+test("savePage refuses a game card for a game that is not published, and saves a good one", async () => {
+  const db = multiDb({ games: [kyc(), kyc({ id: 9, status: "retired" })], pages: [page()] });
+  const bad = await savePage(db, 1, { title: "About", slug: "about", blocks: [{ type: "game", gameId: 9 }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /not published/);
+  const good = await savePage(db, 1, { title: "About", slug: "about", blocks: [{ type: "game", gameId: 7 }, { type: "headlines", count: 3, category: "all" }] });
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.page.blocks, [{ type: "game", gameId: 7 }, { type: "headlines", count: 3, category: "all" }]);
+});
+
+test("resolveBlocks fills a game card, leaves out an unpublished game and keeps the rest", async () => {
+  const db = multiDb({ games: [kyc(), kyc({ id: 9, status: "retired" })] });
+  const out = await resolveBlocks(db, [{ type: "heading", text: "Hi" }, { type: "game", gameId: 9 }, { type: "game", gameId: 7 }]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].type, "heading");
+  assert.deepEqual(out[1].card, { type: "Know Your City", title: "Denver Today", href: "/know-your-city" });
+});
+
+test("resolveBlocks reads the newest stories for headlines, by category and count, and survives a failed read", async () => {
+  const stories = [1, 2, 3, 4].map((n) => ({ id: n, title: `S${n}`, url: `https://x/${n}`, source: "Src", category: n % 2 ? "sci" : "pol", published_at: "2026-12-18T10:00:00Z" }));
+  const db = multiDb({ stories });
+  const all = await resolveBlocks(db, [{ type: "headlines", count: 3, category: "all" }]);
+  assert.equal(all[0].stories.length, 3);
+  const sci = await resolveBlocks(db, [{ type: "headlines", count: 5, category: "sci" }]);
+  assert.deepEqual(sci[0].stories.map((s) => s.id), [1, 3]);
+  const down = await resolveBlocks(multiDb({ failStories: true }), [{ type: "heading", text: "Hi" }, { type: "headlines", count: 5, category: "all" }]);
+  assert.deepEqual(down, [{ type: "heading", text: "Hi" }]);
 });
