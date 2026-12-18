@@ -10,6 +10,7 @@ import { publishGame, unpublishGame, retireGame, recordOutcome } from "@/lib/adm
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
 import { PAGE_PATH as PREDICT_PATH } from "@/lib/whatHappensNext";
+import { PAGE_PATH as NEWS_QUIZ_PATH } from "@/lib/dailyNewsQuiz";
 
 async function run(change, done, formData) {
   const settings = supabaseSettings();
@@ -33,6 +34,7 @@ async function run(change, done, formData) {
   revalidatePath(PAGE_PATH);
   revalidatePath(SATIRE_PATH);
   revalidatePath(PREDICT_PATH);
+  revalidatePath(NEWS_QUIZ_PATH);
   return { message: done };
 }
 
