@@ -1,7 +1,8 @@
 /**
  * Admin dashboard (PP-44): drafts waiting, results due (published What
  * Happens Next? questions past their decision date with no result), games
- * published today (since midnight Mountain time) and the five newest stories. Read-only. Each item
+ * published today (since midnight Mountain time), the five newest stories and,
+ * for admins only, this month's AI spend (PP-54). Read-only. Each item
  * reads on its own, so one failed read leaves the others working. Sign-in
  * checked in src/proxy.js and in ./gate.jsx.
  */
@@ -9,6 +10,8 @@ import Link from "next/link";
 import { formatStoryTime } from "@/lib/storyTime";
 import { mountainMidnight } from "@/lib/mountainMidnight";
 import { isResultDue, todayMountain } from "@/lib/whatHappensNext";
+import { MONTHLY_CAP_USD, PAGE_ROWS, monthOf, spentThisMonth } from "@/lib/factSheets";
+import { summarizeSpend } from "@/lib/aiSpendSummary";
 import { adminGate } from "./gate";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +33,29 @@ function Failed({ what, error }) {
   return <p><strong>Could not read {what}:</strong> {error}</p>;
 }
 
+/** This month's AI spend: dollars, and the calls counted by outcome. Admins only; never throws. */
+async function readAiSpend(supabase) {
+  try {
+    const now = Date.now();
+    const rows = [];
+    for (let from = 0; ; from += PAGE_ROWS) {
+      const { data, error } = await supabase.from("ai_spend").select("outcome").eq("month", monthOf(now))
+        .order("id", { ascending: true }).range(from, from + PAGE_ROWS - 1);
+      if (error) return { error: error.message };
+      rows.push(...(data || []));
+      if (!data || data.length < PAGE_ROWS) break;
+    }
+    return { month: monthOf(now), spent: await spentThisMonth(supabase, now), ...summarizeSpend(rows) };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
 export default async function AdminDashboard() {
-  const { refused, supabase } = await adminGate({ page: "dashboard", what: "see the dashboard" });
+  const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest] = await Promise.all([
+  const [drafts, due, today, newest, ai] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
     safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     // Published predictions whose decision day has come and that have no result yet.
@@ -48,6 +69,7 @@ export default async function AdminDashboard() {
       .eq("status", "published").gte("published_at", mountainMidnight())),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .order("published_at", { ascending: false }).limit(NEWEST)),
+    role === "admin" ? readAiSpend(supabase) : null,
   ]);
 
   return (
@@ -67,6 +89,19 @@ export default async function AdminDashboard() {
       <h2>Games published today</h2>
       {today.error ? <Failed what="today's games" error={today.error} /> : (
         <p><strong>{today.count ?? 0}</strong> since midnight Mountain time · <Link href="/admin/games">Open Games</Link></p>
+      )}
+
+      {ai && (
+        <>
+          <h2>AI spend this month</h2>
+          {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
+            <>
+              <p><strong>${ai.spent.toFixed(2)} of ${MONTHLY_CAP_USD.toFixed(2)}</strong> spent ({Math.round((ai.spent / MONTHLY_CAP_USD) * 100)}%)</p>
+              <p>{ai.calls} {ai.calls === 1 ? "call" : "calls"} · {ai.overCap} over the cap · {ai.errors} ended with an error</p>
+              <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
+            </>
+          )}
+        </>
       )}
 
       <h2>Newest stories</h2>
