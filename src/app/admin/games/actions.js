@@ -8,6 +8,7 @@ import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame } from "@/lib/adminGames";
 import { PAGE_PATH } from "@/lib/knowYourCity";
+import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
 
 async function run(change, done, formData) {
   const settings = supabaseSettings();
@@ -29,6 +30,7 @@ async function run(change, done, formData) {
   revalidatePath("/admin/games");
   revalidatePath("/admin");
   revalidatePath(PAGE_PATH);
+  revalidatePath(SATIRE_PATH);
   return { message: done };
 }
 

@@ -6,6 +6,7 @@ export const MENU = [
   { href: "/", label: "Home" },
   { href: "/games", label: "Games" },
   { href: "/know-your-city", label: "Know Your City" },
+  { href: "/fact-fiction-satire", label: "Fact, Fiction, or Satire" },
 ];
 
 export default function SiteHeader() {

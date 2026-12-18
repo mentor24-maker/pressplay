@@ -72,7 +72,17 @@ export default async function AdminGames({ searchParams }) {
                 From <a href={story.url} target="_blank" rel="noreferrer">{story.title}</a>{story.source ? ` · ${story.source}` : ""}
               </p>
             )}
-            <GameButtons id={g.id} status={g.status} can={can} />
+            {g.type === "satire" && Array.isArray(g.payload?.headlines) && (
+              <ul>
+                {g.payload.headlines.map((h, i) => (
+                  <li key={i}>
+                    {h.headline} — <strong>{h.answer}</strong>
+                    {h.needs_editor_check && <em> (invented: read it before approving)</em>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <GameButtons id={g.id} status={g.status} can={can} approve={g.type === "satire"} />
           </article>
         );
       })}

@@ -45,6 +45,6 @@ export const GAMES = Object.freeze([
     blurb: "Real headline, made-up story, or a joke? Make the call, then see why.",
     image: "/home/fact-fiction-satire.png",
     color: "#F3EBFB",
-    href: null,
+    href: "/fact-fiction-satire",
   },
 ]);
