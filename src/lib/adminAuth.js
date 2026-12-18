@@ -13,6 +13,14 @@
  * Plain function, no `@/` imports, so `node --test` can load it.
  */
 export const LOGIN_PATH = "/admin/login";
+/** Where an invite link lands (PP-47). The only other admin address open without a session. */
+export const REGISTER_PATH = "/admin/register";
+
+/** Is this an admin address anyone may open without signing in: the login page or the invite landing page? */
+export function isOpenAdminPath(pathname) {
+  if (typeof pathname !== "string") return false;
+  return [LOGIN_PATH, REGISTER_PATH].some((p) => pathname === p || pathname === p + "/");
+}
 
 export function adminRefusal({ url, anonKey, user }) {
   if (!url || !anonKey) return { kind: "not-connected" };
@@ -23,6 +31,6 @@ export function adminRefusal({ url, anonKey, user }) {
 /** Where to send someone after signing in: only an /admin address of this site, never the login page or another site. */
 export function safeNext(next) {
   if (typeof next !== "string" || !/^\/admin(\/[A-Za-z0-9\-_/]*)?$/.test(next)) return "/admin";
-  if (next === LOGIN_PATH || next.startsWith(LOGIN_PATH + "/")) return "/admin";
+  if (isOpenAdminPath(next) || next.startsWith(LOGIN_PATH + "/") || next.startsWith(REGISTER_PATH + "/")) return "/admin";
   return next;
 }
