@@ -1,25 +1,26 @@
 "use client";
-/** The admin side menu (PP-44). Marks the link for the page you are on. */
+/** The admin side menu (PP-44); `role` (PP-46) decides which links show. Marks the link for the page you are on. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "./login/actions";
+import { menuFor } from "@/lib/staffRole";
 
 const LINKS = [
-  ["Dashboard", "/admin"],
-  ["Stories", "/admin/stories"],
-  ["Games", "/admin/games"],
-  ["Pages", "/admin/pages"],
-  ["Users", "/admin/users"],
+  ["Dashboard", "/admin", "dashboard"],
+  ["Stories", "/admin/stories", "stories"],
+  ["Games", "/admin/games", "games"],
+  ["Pages", "/admin/pages", "pages"],
+  ["Users", "/admin/users", "users"],
 ];
 
-export default function AdminMenu() {
+export default function AdminMenu({ role = null }) {
   const path = usePathname() || "";
   if (path === "/admin/login") return null; // the sign-in page has no menu
   const current = (href) => (href === "/admin" ? path === "/admin" : path === href || path.startsWith(href + "/"));
   return (
     <nav aria-label="Admin" style={{ width: 160, flexShrink: 0, borderRight: "1px solid #ddd", padding: "16px 12px 16px 0" }}>
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4 }}>
-        {LINKS.map(([label, href]) => (
+        {menuFor(role, LINKS).map(([label, href]) => (
           <li key={href}>
             <Link
               href={href}

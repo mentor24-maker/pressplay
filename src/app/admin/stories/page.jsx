@@ -59,7 +59,7 @@ async function readTopStories(supabase, since) {
 }
 
 export default async function AdminStories() {
-  const { refused, supabase } = await adminGate({ what: "see the stories" });
+  const { refused, supabase } = await adminGate({ page: "stories", what: "see the stories" });
   if (refused) return refused;
   const host = supabaseHost();
 

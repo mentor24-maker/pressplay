@@ -11,7 +11,7 @@ import { approveQuiz } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function AdminGames() {
-  const { refused, supabase } = await adminGate({ what: "see the drafts" });
+  const { refused, supabase } = await adminGate({ page: "games", what: "see the drafts" });
   if (refused) return refused;
 
   let drafts = [];

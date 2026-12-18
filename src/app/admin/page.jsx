@@ -30,7 +30,7 @@ function Failed({ what, error }) {
 }
 
 export default async function AdminDashboard() {
-  const { refused, supabase } = await adminGate({ what: "see the dashboard" });
+  const { refused, supabase } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
   const [drafts, today, newest] = await Promise.all([
