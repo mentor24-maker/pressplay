@@ -61,10 +61,12 @@ export async function draftKnowYourCity(supabase) {
 
 /**
  * Publish one draft. Returns { ok: true } or { ok: false, error }.
+ * `approvedBy` is the approver's user id, stored in games.approved_by; no approver, no approval.
  * Refuses anything that is not a Know Your City draft; the write is guarded
  * on status 'draft' and read back.
  */
-export async function approveKnowYourCity(supabase, id, now = Date.now()) {
+export async function approveKnowYourCity(supabase, id, approvedBy, now = Date.now()) {
+  if (typeof approvedBy !== "string" || !approvedBy) return { ok: false, error: "no approver" };
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
   const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
@@ -73,7 +75,7 @@ export async function approveKnowYourCity(supabase, id, now = Date.now()) {
   if (!isKnowYourCity(found.data)) return { ok: false, error: `game ${gameId} is not a Know Your City quiz` };
   if (found.data.status !== "draft") return { ok: false, error: `game ${gameId} is ${found.data.status}, not a draft` };
   const when = new Date(now).toISOString();
-  const up = await supabase.from("games").update({ status: "published", published_at: when })
+  const up = await supabase.from("games").update({ status: "published", published_at: when, approved_by: approvedBy })
     .eq("id", gameId).eq("status", "draft").select("id,status");
   if (up.error) return { ok: false, error: `could not publish game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].status !== "published") {

@@ -262,6 +262,7 @@ columns).
 | `failed_links` | **Private.** Article links whose page could not be fetched, that robots.txt refused, or that came back as a teaser: the link, the outlet, a short reason and when. Never any page text. Skipped for 24 hours, then deleted. | Written by ingestion only for feeds with full copy on by the `page` method (none yet). |
 | `events` | **Private.** One row per news event: stories from different outlets about the same thing share one event, so one fact sheet can be written per event. Its key is the first story's guid. | **Yes.** Ingestion writes it every run (`src/lib/events.js`). |
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
+| `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Until the Users page exists (PP-47), a row is added by hand in the Supabase dashboard. | No. Read by the admin on every page and action. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
@@ -272,7 +273,7 @@ made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links`
 **Row Level Security** (database rules about who may read or change which
 rows) is switched on for every table: anyone may read stories, published
 games, predictions and Today's Five (which only the server may write); a player may see and update their own profile, and
-see and add their own plays and picks. `story_bodies`, `failed_links`, `events` and
+see and add their own plays and picks. `story_bodies`, `failed_links`, `staff`, `events` and
 `story_events` have **no** rule letting
 anyone read it, and the public and signed-in keys are refused access to it
 outright, so only the server can read full copy or the event groups. The server's own master key
@@ -376,16 +377,28 @@ out** button sits in the admin menu. The decision itself is in
 - The Supabase settings missing: the admin stays shut and says "Supabase is
   not connected", so a forgotten setting never leaves it open.
 - Not signed in: a redirect to `/admin/login`.
-- Signed in: the page runs. Until roles exist, **any** account in Supabase
-  Auth counts as staff, so "Allow new users to sign up" must stay off in the
-  Supabase dashboard; accounts are made by hand there (Authentication, Users).
+- Signed in: the person's **staff role** decides (PP-46, below). Accounts are
+  made by hand in the Supabase dashboard (Authentication, Users), and
+  "Allow new users to sign up" must stay off.
+
+**Roles** (`src/lib/staffRole.js`, the private `staff` table). An **admin** can
+do everything. An **editor** can open the dashboard, Stories, Games (and
+approve a game) and Pages, but not Users. A signed-in account with **no role**
+gets "Your account has no staff role." on every admin page and cannot approve.
+An editor opening `/admin/users` gets "Admins only.", and the menu hides the
+link. The first admin comes from the server-only `STAFF_ADMIN_EMAILS` setting
+(emails, comma-separated, capitals and spaces ignored): anyone signed in with a
+listed email is an admin even with no `staff` row. Empty or missing, nobody is
+an admin by email and the admin stays shut rather than opening up. Approving a
+game writes the approver's user id to `games.approved_by`.
 
 The session is checked twice. First by the **Proxy** (`src/proxy.js`): a gate
 Next.js runs before a page, set to run **only on `/admin` addresses**, which
 redirects before the page does any work and refreshes the session cookie. The
 homepage and the cron addresses never pass through it. Then every admin page
 (`src/app/admin/gate.jsx`) and the Approve action check again themselves
-(Approve refuses with "Sign-in required."), so the admin stays shut even if
+(Approve refuses with "Sign-in required." or, for a role that may not
+approve, a plain message), so the admin stays shut even if
 the proxy ever stopped covering an address.
 
 There is no player sign-in yet and no game.
@@ -433,6 +446,7 @@ public). The six names:
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase's public "visitor" key, meant for code running in a visitor's browser. |
 | `SUPABASE_SERVICE_ROLE_KEY` | The database's **master key**: server only, never shown to a browser. `src/lib/supabaseAdmin.js` uses it to connect. |
 | `CRON_SECRET` | The password the 20-minute cron job sends. |
+| `STAFF_ADMIN_EMAILS` | Server only. Emails (comma-separated) that count as admin before any `staff` row exists (PP-46). Empty or missing: nobody is admin by email. |
 | `ANTHROPIC_API_KEY` | The key that lets the server call Claude for fact sheets. Server only, secret. |
 
 `.env.example` also warns against putting a comment on the same line as a
