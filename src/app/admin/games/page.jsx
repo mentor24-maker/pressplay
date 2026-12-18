@@ -1,7 +1,7 @@
 /**
  * Admin Games (PP-37, moved here by PP-44): the drafted Know Your City quizzes,
  * each with an Approve button (src/app/admin/actions.js). A drafted quiz is
- * never shown until approved. Password checked in src/proxy.js and in ../gate.jsx.
+ * never shown until approved. Sign-in checked in src/proxy.js and in ../gate.jsx.
  */
 import { formatStoryTime } from "@/lib/storyTime";
 import { draftKnowYourCity, PAGE_PATH } from "@/lib/knowYourCity";

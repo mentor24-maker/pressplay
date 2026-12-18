@@ -18,8 +18,8 @@ scripts/ingest.mjs               CLI: npm run ingest | ingest:dry | ingest:local
 scripts/sample/sample-feed.xml   Offline test fixture
 src/app/page.jsx                 Homepage: top 20 stories by attention
 src/app/admin/page.jsx           Private /admin page: top 50 stories of the last 48h + outlets per event (read-only)
-src/proxy.js                     Gate that runs only on /admin: checks the password before the page runs
-src/lib/adminAuth.js             The /admin password check (ADMIN_SECRET; 503 if unset, 401 if wrong)
+src/proxy.js                     Gate that runs only on /admin: sends anyone not signed in to /admin/login
+src/lib/adminAuth.js             The /admin sign-in decision (Supabase session; PP-45)
 src/lib/adminStories.js          Counts distinct outlets per event for the /admin list
 src/app/api/cron/ingest/route.js Vercel Cron endpoint (every 20 min)
 src/lib/factSheets.js            Claude writes a private neutral fact sheet per event ($10/month cap)
@@ -81,7 +81,7 @@ social share velocity, search trends, and your own click-through data.
 ## Next build steps (in order)
 
 1. **Editorial queue** — the `/admin` page listing today's top stories exists
-   (password `ADMIN_SECRET`); what remains is the editor picking Today's Five.
+   (staff sign-in through Supabase); what remains is the editor picking Today's Five.
 2. **AI game drafting** — send the chosen story's headline+snippet+source link
    to an LLM to draft quiz questions into `games` (status `draft`).
 3. **Approval → publish** — editor reviews, edits, and flips status to

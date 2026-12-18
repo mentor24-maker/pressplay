@@ -2,6 +2,7 @@
 /** The admin side menu (PP-44). Marks the link for the page you are on. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut } from "./login/actions";
 
 const LINKS = [
   ["Dashboard", "/admin"],
@@ -13,6 +14,7 @@ const LINKS = [
 
 export default function AdminMenu() {
   const path = usePathname() || "";
+  if (path === "/admin/login") return null; // the sign-in page has no menu
   const current = (href) => (href === "/admin" ? path === "/admin" : path === href || path.startsWith(href + "/"));
   return (
     <nav aria-label="Admin" style={{ width: 160, flexShrink: 0, borderRight: "1px solid #ddd", padding: "16px 12px 16px 0" }}>
@@ -32,6 +34,9 @@ export default function AdminMenu() {
           </li>
         ))}
       </ul>
+      <form action={signOut} style={{ marginTop: 16 }}>
+        <button type="submit">Sign out</button>
+      </form>
     </nav>
   );
 }
