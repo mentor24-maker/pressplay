@@ -115,3 +115,32 @@ export const publishGame = (supabase, id, opts) => change(supabase, "publish", i
 export const unpublishGame = (supabase, id, opts) => change(supabase, "unpublish", id, opts);
 /** any status but retired -> retired. */
 export const retireGame = (supabase, id, opts) => change(supabase, "retire", id, opts);
+
+/**
+ * Record the real outcome of a published What Happens Next? question (PP-42).
+ * `outcome` is the index of the winning option; `note` is an optional one-line
+ * explanation shown to readers. Only a published predict game takes one, the
+ * write is guarded on the status it was read in, and read back. Recording
+ * again replaces the earlier outcome (a correction).
+ */
+export async function recordOutcome(supabase, id, { outcome, note, now = Date.now() } = {}) {
+  const gameId = Number(id);
+  if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
+  const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
+  if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
+  if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
+  const g = found.data;
+  if (g.type !== "predict") return { ok: false, error: `game ${gameId} is not a What Happens Next? question` };
+  if (g.status !== "published") return { ok: false, error: `game ${gameId} is ${g.status}: publish it before recording its result` };
+  const options = Array.isArray(g.payload?.options) ? g.payload.options : [];
+  const pick = typeof outcome === "string" && /^\d+$/.test(outcome) ? Number(outcome) : outcome;
+  if (!Number.isInteger(pick) || pick < 0 || pick >= options.length) return { ok: false, error: "choose which option happened" };
+  const cleanNote = typeof note === "string" ? note.trim().slice(0, 300) : "";
+  const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: new Date(now).toISOString() };
+  const up = await supabase.from("games").update({ payload }).eq("id", gameId).eq("status", "published").select("id,payload");
+  if (up.error) return { ok: false, error: `could not record the result for game ${gameId}: ${up.error.message}` };
+  if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
+    return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
+  }
+  return { ok: true, outcome: pick };
+}

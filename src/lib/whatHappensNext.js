@@ -1,0 +1,84 @@
+/**
+ * PressPlay Today — the What Happens Next? page's data (PP-42).
+ *
+ * The drafter (src/lib/localPredict.js) saves a question as a DRAFT in `games`
+ * (type 'predict'). Publishing is the admin Games manager's path
+ * (src/lib/adminGames.js), which also records the real outcome later; the
+ * outcome lives in the game's payload (`outcome` = index into `options`,
+ * `outcome_note`, `resolved_at`), so no accounts or new tables are needed.
+ * A reader's pick is remembered in their own browser (see WhatHappensNextGame).
+ *
+ * POINTS ONLY, NO PRIZES (docs/TOP_3_GAMES.md, the contest-law warning):
+ * a correct pick earns POINTS_CORRECT points and nothing else is given out.
+ *
+ * Plain module, no `@/` imports, so `node --test` can load it.
+ */
+import { STORY_TIME_ZONE } from "./storyTime.js";
+
+export const PAGE_PATH = "/what-happens-next";
+export const POINTS_CORRECT = 10;
+const RECENT = 40;
+
+/** Today's date "YYYY-MM-DD" in Mountain time. */
+export function todayMountain(now = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: STORY_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+}
+
+/** True for a games row that is a drafted What Happens Next? question. */
+export function isPrediction(game) {
+  const p = game?.payload;
+  return !!game && game.type === "predict" && !!p && typeof p.question === "string" && p.question.trim() !== ""
+    && Array.isArray(p.options) && p.options.length >= 2 && p.options.every((o) => typeof o === "string" && o.trim());
+}
+
+/** The recorded outcome index, or null while the result is not known. */
+export function outcomeOf(game) {
+  const o = game?.payload?.outcome;
+  const n = game?.payload?.options?.length || 0;
+  return Number.isInteger(o) && o >= 0 && o < n ? o : null;
+}
+
+/** Only what the page needs from a question. Null if it is not a valid prediction. `today` is "YYYY-MM-DD" (Mountain). */
+export function publicPrediction(game, today) {
+  if (!isPrediction(game)) return null;
+  const p = game.payload;
+  const outcome = outcomeOf(game);
+  const answerDate = typeof p.answer_date === "string" ? p.answer_date : "";
+  return {
+    id: game.id,
+    question: p.question.trim(),
+    options: p.options.map((o) => o.trim()),
+    answerDate,
+    // picks close on the day the decision is due, so nobody picks after it is known
+    open: outcome === null && !(answerDate && answerDate <= today),
+    outcome,
+    note: outcome !== null && typeof p.outcome_note === "string" ? p.outcome_note.trim() : "",
+    source: typeof p.source === "string" ? p.source : "",
+    url: typeof p.url === "string" && /^https?:\/\//i.test(p.url) ? p.url : "",
+    publishedAt: game.published_at || null,
+  };
+}
+
+/** The published questions as the page shows them, newest first. */
+export async function listPredictions(supabase, today = todayMountain()) {
+  const { data, error } = await supabase.from("games")
+    .select("id,type,status,payload,created_at,published_at")
+    .eq("type", "predict")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .limit(RECENT);
+  if (error) throw new Error(error.message);
+  return (data || []).map((g) => publicPrediction(g, today)).filter(Boolean);
+}
+
+/** Points for one pick: POINTS_CORRECT when it matches a recorded outcome, else 0. */
+export function pointsFor(pick, outcome) {
+  return Number.isInteger(pick) && outcome !== null && pick === outcome ? POINTS_CORRECT : 0;
+}
+
+/** A reader's total over `predictions`, given `picks` = { [gameId]: optionIndex }. */
+export function totalPoints(predictions, picks) {
+  let total = 0;
+  for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome);
+  return total;
+}

@@ -25,7 +25,7 @@ export const GAMES = Object.freeze([
     blurb: "Lock your pick. Come back for the result. Learn from the evidence.",
     image: "/home/what-happens-next.jpg",
     color: "#FFF4E4",
-    href: null,
+    href: "/what-happens-next",
   },
   {
     slug: "know-your-city",

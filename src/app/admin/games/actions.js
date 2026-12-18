@@ -6,9 +6,10 @@ import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
-import { publishGame, unpublishGame, retireGame } from "@/lib/adminGames";
+import { publishGame, unpublishGame, retireGame, recordOutcome } from "@/lib/adminGames";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
+import { PAGE_PATH as PREDICT_PATH } from "@/lib/whatHappensNext";
 
 async function run(change, done, formData) {
   const settings = supabaseSettings();
@@ -31,9 +32,20 @@ async function run(change, done, formData) {
   revalidatePath("/admin");
   revalidatePath(PAGE_PATH);
   revalidatePath(SATIRE_PATH);
+  revalidatePath(PREDICT_PATH);
   return { message: done };
 }
 
 export async function publishAction(_prev, formData) { return run(publishGame, "Published.", formData); }
 export async function unpublishAction(_prev, formData) { return run(unpublishGame, "Unpublished.", formData); }
 export async function retireAction(_prev, formData) { return run(retireGame, "Retired.", formData); }
+
+export async function recordOutcomeAction(_prev, formData) {
+  const outcome = formData.get("outcome");
+  const note = formData.get("note");
+  return run(
+    (supabase, id) => recordOutcome(supabase, id, { outcome: typeof outcome === "string" ? outcome : undefined, note: typeof note === "string" ? note : "" }),
+    "Result recorded.",
+    formData,
+  );
+}
