@@ -1,62 +1,28 @@
 /**
- * PressPlay Today — the password check for the /admin page (PP-21).
+ * PressPlay Today — the sign-in decision for /admin (PP-45).
  *
- * Until real sign-in exists, /admin is shut behind one server-side setting,
- * ADMIN_SECRET. The browser sends it with its standard "Basic" password box:
- * any user name, password = ADMIN_SECRET. adminRefusal decides, before the
- * page runs, whether a request is refused:
- * - ADMIN_SECRET missing or empty: 503, naming the setting, so the page is
- *   never left open just because the setting was forgotten.
- * - Header missing, malformed or wrong password: 401 with a
- *   WWW-Authenticate header, so the browser shows its password box.
- * - Right password: null (let it run).
- *
- * The password is compared in constant time. The secret itself never
- * appears in a refusal.
+ * Replaces the shared ADMIN_SECRET password (PP-21). Staff sign in with their
+ * own account through Supabase Auth. Until roles exist (PP-46), any signed-in
+ * account counts as staff. `adminRefusal` decides, from plain values, whether
+ * a request must be turned away:
+ * - the Supabase settings missing: { kind: "not-connected" }, so the admin is
+ *   never left open just because a setting was forgotten.
+ * - no signed-in user: { kind: "sign-in" } (go to the login page).
+ * - a signed-in user: null (let it run).
  *
  * Plain function, no `@/` imports, so `node --test` can load it.
  */
-export const ADMIN_REALM = 'Basic realm="PressPlay admin"';
+export const LOGIN_PATH = "/admin/login";
 
-const UNAUTHORIZED = {
-  status: 401,
-  body: "Password required.",
-  headers: { "WWW-Authenticate": ADMIN_REALM },
-};
-
-export function adminRefusal(secret, authHeader) {
-  if (!secret) {
-    return { status: 503, body: "ADMIN_SECRET is not set: the admin page stays shut until it is.", headers: {} };
-  }
-  const password = basicPassword(authHeader);
-  if (password === null || !sameText(password, secret)) return UNAUTHORIZED;
+export function adminRefusal({ url, anonKey, user }) {
+  if (!url || !anonKey) return { kind: "not-connected" };
+  if (!user || !user.id) return { kind: "sign-in" };
   return null;
 }
 
-/** The password half of an `Authorization: Basic <base64 user:pass>` header, or null. */
-function basicPassword(header) {
-  if (typeof header !== "string") return null;
-  const m = /^Basic\s+([A-Za-z0-9+/]+={0,2})\s*$/i.exec(header);
-  if (!m) return null;
-  let decoded;
-  try {
-    decoded = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)));
-  } catch {
-    return null;
-  }
-  const colon = decoded.indexOf(":");
-  return colon === -1 ? null : decoded.slice(colon + 1);
-}
-
-/**
- * Equal strings, in time that depends only on the guess's length, not on
- * how many characters match. The secret's length is folded in, never
- * returned early on.
- */
-function sameText(guess, secret) {
-  const a = new TextEncoder().encode(guess);
-  const b = new TextEncoder().encode(secret);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ (b[i % (b.length || 1)] ?? 0);
-  return diff === 0;
+/** Where to send someone after signing in: only an /admin address of this site, never the login page or another site. */
+export function safeNext(next) {
+  if (typeof next !== "string" || !/^\/admin(\/[A-Za-z0-9\-_/]*)?$/.test(next)) return "/admin";
+  if (next === LOGIN_PATH || next.startsWith(LOGIN_PATH + "/")) return "/admin";
+  return next;
 }

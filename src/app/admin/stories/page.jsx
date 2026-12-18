@@ -3,7 +3,7 @@
  *
  * Lists the highest-scoring stories published in the last 48 hours, each
  * with how many distinct outlets cover its event. Read-only: nothing here
- * writes to the database. The password check runs before this page, in
+ * writes to the database. The sign-in check runs before this page, in
  * src/proxy.js, and again here (./gate.jsx), so the list stays shut even if
  * the proxy ever stops covering a path. Reads `stories` and `story_events`.
  */

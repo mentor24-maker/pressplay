@@ -366,20 +366,27 @@ category, the attention score, and **how many different outlets cover that
 story's event** (`src/lib/adminStories.js`; a story in no event counts as 1).
 Search engines are asked not to list it.
 
-**It is locked with one password**, the setting `ADMIN_SECRET` (section 5).
-The browser shows its own password box: any user name works, and the
-password is `ADMIN_SECRET`. The check itself is in `src/lib/adminAuth.js`:
+**It is locked behind staff sign-in** (PP-45). Each person signs in at
+`/admin/login` with their own email and password, through Supabase Auth; the
+session is kept in a cookie (the `@supabase/ssr` package, using the public
+visitor key `NEXT_PUBLIC_SUPABASE_ANON_KEY`, never the master key). A **Sign
+out** button sits in the admin menu. The decision itself is in
+`src/lib/adminAuth.js`:
 
-- `ADMIN_SECRET` missing or empty: the page stays shut and answers **503**,
-  naming the setting, so a forgotten setting never leaves it open.
-- No password or the wrong one: **401**, and the browser asks again.
-- The right password: the page runs.
+- The Supabase settings missing: the admin stays shut and says "Supabase is
+  not connected", so a forgotten setting never leaves it open.
+- Not signed in: a redirect to `/admin/login`.
+- Signed in: the page runs. Until roles exist, **any** account in Supabase
+  Auth counts as staff, so "Allow new users to sign up" must stay off in the
+  Supabase dashboard; accounts are made by hand there (Authentication, Users).
 
-The password is checked twice. First by the **Proxy** (`src/proxy.js`): a
-gate Next.js runs before a page, set to run **only on `/admin` addresses**,
-which refuses a request before the page does any work. The homepage and the
-cron addresses never pass through it. Then the page checks again itself, so
-the list stays shut even if the proxy ever stopped covering an address.
+The session is checked twice. First by the **Proxy** (`src/proxy.js`): a gate
+Next.js runs before a page, set to run **only on `/admin` addresses**, which
+redirects before the page does any work and refreshes the session cookie. The
+homepage and the cron addresses never pass through it. Then every admin page
+(`src/app/admin/gate.jsx`) and the Approve action check again themselves
+(Approve refuses with "Sign-in required."), so the admin stays shut even if
+the proxy ever stopped covering an address.
 
 There is no player sign-in yet and no game.
 
@@ -427,7 +434,6 @@ public). The six names:
 | `SUPABASE_SERVICE_ROLE_KEY` | The database's **master key**: server only, never shown to a browser. `src/lib/supabaseAdmin.js` uses it to connect. |
 | `CRON_SECRET` | The password the 20-minute cron job sends. |
 | `ANTHROPIC_API_KEY` | The key that lets the server call Claude for fact sheets. Server only, secret. |
-| `ADMIN_SECRET` | The password for the `/admin` page. Server only, secret. The browser asks for it, with any user name; without it the page stays shut (503). |
 
 `.env.example` also warns against putting a comment on the same line as a
 value: Vercel's settings screen keeps the comment as part of the value, which

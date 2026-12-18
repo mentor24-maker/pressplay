@@ -1,7 +1,7 @@
 /**
  * Admin dashboard (PP-44): drafts waiting, games published today (since
  * midnight Mountain time) and the five newest stories. Read-only. Each item
- * reads on its own, so one failed read leaves the others working. Password
+ * reads on its own, so one failed read leaves the others working. Sign-in
  * checked in src/proxy.js and in ./gate.jsx.
  */
 import Link from "next/link";
