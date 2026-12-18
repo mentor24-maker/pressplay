@@ -1,0 +1,259 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import {
+  checkSlug, checkTitle, checkHref, checkBlock, checkBlocks, moveBlock, removeBlock, blankBlock, RESERVED_SLUGS,
+  listPages, getPage, getPublishedPage, createPage, savePage, publishPage, unpublishPage,
+} from "./sitePages.js";
+
+/** A tiny in-memory `pages` table with the query shapes this module uses (unique slug included). */
+function fakeDb(rows = [], { failWrite = false, loseUpdate = false, failRead = false, alter = false } = {}) {
+  const t = rows.map((r) => structuredClone(r));
+  let nextId = Math.max(0, ...t.map((r) => r.id)) + 1;
+  return {
+    rows: t,
+    from() {
+      const q = { op: "select", eq: [], patch: null, row: null };
+      const b = {
+        select() { return b; },
+        insert(r) { q.op = "insert"; q.row = r; return b; },
+        update(p) { q.op = "update"; q.patch = p; return b; },
+        eq(c, v) { q.eq.push([c, v]); return b; },
+        order() { return b; },
+        maybeSingle() { q.single = true; return b; },
+        then(res, rej) { return Promise.resolve(run()).then(res, rej); },
+      };
+      const run = () => {
+        if (failRead && q.op === "select") return { data: null, error: { message: "down" } };
+        const hit = t.filter((r) => q.eq.every(([c, v]) => r[c] === v));
+        if (q.op === "insert") {
+          if (failWrite) return { data: null, error: { message: "boom" } };
+          if (t.some((r) => r.slug === q.row.slug)) return { data: null, error: { code: "23505", message: "duplicate key" } };
+          const row = { id: nextId++, published_at: null, created_at: "2026-12-18T10:00:00Z", updated_at: "2026-12-18T10:00:00Z", ...q.row };
+          t.push(row);
+          return { data: [structuredClone(row)], error: null };
+        }
+        if (q.op === "update") {
+          if (failWrite) return { data: null, error: { message: "boom" } };
+          if (loseUpdate) return { data: [], error: null };
+          if (q.patch.slug && t.some((r) => r.slug === q.patch.slug && !hit.includes(r))) return { data: null, error: { code: "23505", message: "duplicate key" } };
+          hit.forEach((r) => Object.assign(r, q.patch));
+          return { data: hit.map((r) => structuredClone(alter ? { ...r, title: "changed" } : r)), error: null };
+        }
+        return q.single ? { data: hit[0] ? structuredClone(hit[0]) : null, error: null } : { data: structuredClone(hit), error: null };
+      };
+      return b;
+    },
+  };
+}
+
+const page = (extra = {}) => ({ id: 1, slug: "about", title: "About", status: "draft", blocks: [{ type: "heading", text: "Hi" }], published_at: null, created_at: "2026-12-18T10:00:00Z", updated_at: "2026-12-18T10:00:00Z", ...extra });
+
+test("checkSlug accepts plain addresses and trims and lower-cases them", () => {
+  assert.deepEqual(checkSlug("about"), { ok: true, slug: "about" });
+  assert.deepEqual(checkSlug("  About-Us-2 "), { ok: true, slug: "about-us-2" });
+});
+
+test("checkSlug refuses empty, bad characters, dashes in the wrong place and long ones", () => {
+  for (const bad of ["", "   ", undefined, null, 5, "a b", "a/b", "a_b", "-a", "a-", "a--b", "é", "a.b", "../x", "x".repeat(61)]) {
+    assert.equal(checkSlug(bad).ok, false, String(bad));
+    assert.match(checkSlug(bad).error, /\S/);
+  }
+});
+
+test("checkSlug refuses every address the site already uses", () => {
+  for (const r of ["admin", "api", "know-your-city", "login", "games", "ADMIN"]) assert.equal(checkSlug(r).ok, false, r);
+  assert.match(checkSlug("admin").error, /already an address/);
+});
+
+test("every top-level folder and file in src/app is a reserved address", () => {
+  const taken = readdirSync(new URL("../app/", import.meta.url), { withFileTypes: true })
+    .filter((e) => !e.name.startsWith("[") && !e.name.startsWith("_"))
+    .map((e) => (e.isDirectory() ? e.name : e.name.replace(/\.[^.]+$/, "")))
+    .filter((n) => n !== "page" && n !== "layout" && n !== "globals");
+  for (const name of taken) assert.ok(RESERVED_SLUGS.includes(name), `${name} is missing from RESERVED_SLUGS`);
+});
+
+test("checkTitle needs a title of sensible length", () => {
+  assert.deepEqual(checkTitle(" About "), { ok: true, title: "About" });
+  assert.equal(checkTitle("").ok, false);
+  assert.equal(checkTitle("x".repeat(121)).ok, false);
+});
+
+test("checkHref takes a path on this site or an https address and nothing else", () => {
+  for (const good of ["/", "/know-your-city", "/a/b?x=1", "https://example.com", "https://example.com/a?b=c"]) assert.equal(checkHref(good).ok, true, good);
+  for (const bad of ["", "http://example.com", "javascript:alert(1)", "data:text/html,x", "//evil.com", "/\\evil.com", "mailto:a@b.c", "ftp://x.y", "example.com", "https://", "https://user:pw@example.com", "/a b", "https://exa mple.com"]) {
+    assert.equal(checkHref(bad).ok, false, bad);
+  }
+});
+
+test("a heading block needs text", () => {
+  assert.deepEqual(checkBlock({ type: "heading", text: " Hello ", extra: 1 }), { ok: true, block: { type: "heading", text: "Hello" } });
+  assert.equal(checkBlock({ type: "heading", text: "  " }).ok, false);
+  assert.equal(checkBlock({ type: "heading" }).ok, false);
+  assert.equal(checkBlock({ type: "heading", text: "x".repeat(201) }).ok, false);
+});
+
+test("a text block needs text, keeps its paragraphs and stores HTML only as plain characters", () => {
+  const res = checkBlock({ type: "text", text: "One\r\n\r\nTwo <b>bold</b>" });
+  assert.deepEqual(res, { ok: true, block: { type: "text", text: "One\n\nTwo <b>bold</b>" } });
+  assert.equal(checkBlock({ type: "text", text: "" }).ok, false);
+  assert.equal(checkBlock({ type: "text", text: "x".repeat(5001) }).ok, false);
+});
+
+test("a button block needs a label and a good address", () => {
+  assert.deepEqual(checkBlock({ type: "button", label: " Go ", href: "/know-your-city" }), { ok: true, block: { type: "button", label: "Go", href: "/know-your-city" } });
+  assert.equal(checkBlock({ type: "button", label: "", href: "/x" }).ok, false);
+  assert.equal(checkBlock({ type: "button", label: "Go", href: "javascript:alert(1)" }).ok, false);
+  assert.equal(checkBlock({ type: "button", label: "Go", href: "http://x.com" }).ok, false);
+  assert.equal(checkBlock({ type: "button", label: "x".repeat(81), href: "/x" }).ok, false);
+});
+
+test("an unknown or malformed block is refused", () => {
+  for (const bad of [null, "x", [], 5, {}, { type: "image", src: "x" }, { type: "html", text: "<b>" }]) assert.equal(checkBlock(bad).ok, false);
+});
+
+test("checkBlocks cleans a list and names the block that is wrong", () => {
+  assert.deepEqual(checkBlocks([]), { ok: true, blocks: [] });
+  const bad = checkBlocks([{ type: "heading", text: "A" }, { type: "button", label: "Go", href: "nope" }]);
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /^Block 2: /);
+  assert.equal(checkBlocks("x").ok, false);
+  assert.equal(checkBlocks(new Array(101).fill({ type: "heading", text: "A" })).ok, false);
+});
+
+test("moveBlock swaps neighbours, refuses the ends and leaves its input alone", () => {
+  const list = [{ type: "heading", text: "A" }, { type: "heading", text: "B" }, { type: "heading", text: "C" }];
+  const down = moveBlock(list, 0, 1);
+  assert.deepEqual(down.blocks.map((b) => b.text), ["B", "A", "C"]);
+  assert.deepEqual(moveBlock(list, 2, -1).blocks.map((b) => b.text), ["A", "C", "B"]);
+  assert.deepEqual(list.map((b) => b.text), ["A", "B", "C"]);
+  assert.equal(moveBlock(list, 0, -1).ok, false);
+  assert.equal(moveBlock(list, 2, 1).ok, false);
+  assert.equal(moveBlock(list, 5, 1).ok, false);
+  assert.equal(moveBlock(list, 1.5, 1).ok, false);
+});
+
+test("removeBlock drops one block and refuses a place that is not there", () => {
+  const list = [{ type: "heading", text: "A" }, { type: "heading", text: "B" }];
+  assert.deepEqual(removeBlock(list, 0).blocks, [{ type: "heading", text: "B" }]);
+  assert.equal(list.length, 2);
+  assert.equal(removeBlock(list, 2).ok, false);
+  assert.equal(removeBlock(list, -1).ok, false);
+});
+
+test("blankBlock starts each type empty and refuses others", () => {
+  assert.deepEqual(blankBlock("button"), { type: "button", label: "", href: "" });
+  assert.equal(checkBlock(blankBlock("heading")).ok, false);
+  assert.equal(blankBlock("video"), null);
+});
+
+test("createPage makes a draft and reads it back; a bad or taken address is refused and nothing is written", async () => {
+  const db = fakeDb([page()]);
+  const ok = await createPage(db, { title: "Contact", slug: "Contact" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.page.status, "draft");
+  assert.equal(ok.page.slug, "contact");
+  assert.deepEqual(ok.page.blocks, []);
+  assert.equal(db.rows.length, 2);
+  for (const slug of ["about", "admin", "bad slug", ""]) {
+    const res = await createPage(db, { title: "X", slug });
+    assert.equal(res.ok, false, slug);
+  }
+  assert.equal((await createPage(db, { title: "", slug: "fine" })).ok, false);
+  assert.equal(db.rows.length, 2);
+  assert.match((await createPage(db, { title: "X", slug: "about" })).error, /already used/);
+});
+
+test("createPage says so when the database refuses or the write cannot be read back", async () => {
+  assert.match((await createPage(fakeDb([], { failWrite: true }), { title: "X", slug: "x" })).error, /could not create/);
+});
+
+test("savePage saves title, address and blocks in order and reads them back", async () => {
+  const db = fakeDb([page()]);
+  const blocks = [{ type: "heading", text: "H" }, { type: "text", text: "T" }, { type: "button", label: "Go", href: "https://example.com" }];
+  const res = await savePage(db, 1, { title: "About us", slug: "about-us", blocks, now: Date.parse("2026-12-18T12:00:00Z") });
+  assert.equal(res.ok, true);
+  assert.equal(res.previousSlug, "about");
+  assert.deepEqual(db.rows[0].blocks, blocks);
+  assert.equal(db.rows[0].slug, "about-us");
+  assert.equal(db.rows[0].updated_at, "2026-12-18T12:00:00.000Z");
+  assert.deepEqual((await getPage(db, 1)).page.blocks, blocks);
+});
+
+test("savePage refuses bad blocks, bad or taken addresses and unknown pages, writing nothing", async () => {
+  const db = fakeDb([page(), page({ id: 2, slug: "other" })]);
+  const before = structuredClone(db.rows);
+  const cases = [
+    [1, { title: "A", slug: "about", blocks: [{ type: "button", label: "Go", href: "javascript:x" }] }],
+    [1, { title: "A", slug: "other", blocks: [] }],
+    [1, { title: "A", slug: "login", blocks: [] }],
+    [1, { title: "", slug: "about", blocks: [] }],
+    [99, { title: "A", slug: "about", blocks: [] }],
+    ["x", { title: "A", slug: "about", blocks: [] }],
+  ];
+  for (const [id, fields] of cases) assert.equal((await savePage(db, id, fields)).ok, false);
+  assert.deepEqual(db.rows, before);
+});
+
+test("savePage refuses when the page changed since it was opened, or the write is lost or altered", async () => {
+  const fields = { title: "A", slug: "about", blocks: [] };
+  assert.match((await savePage(fakeDb([page()]), 1, { ...fields, expectedUpdatedAt: "2020-01-01T00:00:00Z" })).error, /changed since you opened/);
+  assert.equal((await savePage(fakeDb([page()], { loseUpdate: true }), 1, fields)).ok, false);
+  assert.match((await savePage(fakeDb([page()], { alter: true }), 1, fields)).error, /not saved as written/);
+  assert.match((await savePage(fakeDb([page()], { failWrite: true }), 1, fields)).error, /could not save/);
+  assert.match((await savePage(fakeDb([page()], { failRead: true }), 1, fields)).error, /could not read/);
+});
+
+test("publish makes a draft public and unpublish takes it back", async () => {
+  const db = fakeDb([page()]);
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const pub = await publishPage(db, 1, { now });
+  assert.equal(pub.ok, true);
+  assert.equal(db.rows[0].status, "published");
+  assert.equal(db.rows[0].published_at, "2026-12-18T12:00:00.000Z");
+  assert.equal((await getPublishedPage(db, "about")).page.id, 1);
+  assert.match((await publishPage(db, 1)).error, /is published, not draft/);
+  const un = await unpublishPage(db, 1, { now });
+  assert.equal(un.ok, true);
+  assert.equal(db.rows[0].status, "draft");
+  assert.equal(db.rows[0].published_at, null);
+  assert.equal((await getPublishedPage(db, "about")).missing, true);
+  assert.match((await unpublishPage(db, 1)).error, /is draft, not published/);
+});
+
+test("publish refuses an empty page, a missing page and a lost write", async () => {
+  assert.match((await publishPage(fakeDb([page({ blocks: [] })]), 1)).error, /at least one block/);
+  assert.equal((await publishPage(fakeDb([]), 1)).ok, false);
+  assert.equal((await publishPage(fakeDb([]), "x")).ok, false);
+  assert.equal((await publishPage(fakeDb([page()], { loseUpdate: true }), 1)).ok, false);
+  assert.equal((await publishPage(fakeDb([page()], { failWrite: true }), 1)).ok, false);
+});
+
+test("getPublishedPage never returns a draft, and refuses a slug that could not be one", async () => {
+  const db = fakeDb([page()]);
+  assert.equal((await getPublishedPage(db, "about")).missing, true);
+  assert.equal((await getPublishedPage(db, "../x")).missing, true);
+  assert.equal((await getPublishedPage(db, undefined)).missing, true);
+  assert.ok((await getPublishedPage(fakeDb([page()], { failRead: true }), "about")).error);
+});
+
+test("listPages returns every page, and an error when the read fails", async () => {
+  assert.equal((await listPages(fakeDb([page(), page({ id: 2, slug: "b" })]))).rows.length, 2);
+  assert.ok((await listPages(fakeDb([], { failRead: true }))).error);
+});
+
+test("save, publish, edit, save: the time publish returns is the one the next save needs", async () => {
+  const db = fakeDb([page()]);
+  const fields = { title: "About", slug: "about", blocks: [{ type: "heading", text: "Hi" }] };
+  const saved = await savePage(db, 1, { ...fields, now: Date.parse("2026-12-18T12:00:00Z"), expectedUpdatedAt: "2026-12-18T10:00:00Z" });
+  assert.equal(saved.ok, true);
+  const pub = await publishPage(db, 1, { now: Date.parse("2026-12-18T12:05:00Z") });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.page.updated_at, "2026-12-18T12:05:00.000Z");
+  // The time from the save alone is now stale; the one publish returned is accepted.
+  const stale = await savePage(db, 1, { ...fields, expectedUpdatedAt: saved.page.updated_at });
+  assert.match(stale.error, /changed since you opened/);
+  const again = await savePage(db, 1, { ...fields, title: "About us", expectedUpdatedAt: pub.page.updated_at, now: Date.parse("2026-12-18T12:10:00Z") });
+  assert.equal(again.ok, true);
+});
