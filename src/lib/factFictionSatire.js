@@ -24,8 +24,13 @@ export function shuffled(list, seed) {
   const out = [...list];
   let s = (Number(seed) || 1) >>> 0 || 1;
   for (let i = out.length - 1; i > 0; i--) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    const j = s % (i + 1);
+    // mulberry32 step: mixes all the bits, so neighbouring game ids give unrelated orders
+    s = (s + 0x6d2b79f5) >>> 0;
+    let z = s;
+    z = Math.imul(z ^ (z >>> 15), z | 1);
+    z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+    const r = ((z ^ (z >>> 14)) >>> 0) / 2 ** 32;
+    const j = Math.floor(r * (i + 1));
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
@@ -60,6 +65,9 @@ export async function latestFactFictionSatire(supabase) {
     .order("published_at", { ascending: false })
     .limit(RECENT);
   if (error) throw new Error(error.message);
-  const rows = (data || []).filter(isRound);
-  return rows.length ? publicRound(rows[0]) : null;
+  for (const row of data || []) {
+    const round = publicRound(row);
+    if (round) return round;
+  }
+  return null;
 }

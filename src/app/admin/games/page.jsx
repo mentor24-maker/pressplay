@@ -74,7 +74,7 @@ export default async function AdminGames({ searchParams }) {
             )}
             {g.type === "satire" && Array.isArray(g.payload?.headlines) && (
               <ul>
-                {g.payload.headlines.map((h, i) => (
+                {g.payload.headlines.filter((h) => h && typeof h === "object").map((h, i) => (
                   <li key={i}>
                     {h.headline} — <strong>{h.answer}</strong>
                     {h.needs_editor_check && <em> (invented: read it before approving)</em>}

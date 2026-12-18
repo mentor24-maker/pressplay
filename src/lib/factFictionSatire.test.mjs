@@ -41,3 +41,24 @@ test("latest reads the newest published round and surfaces errors", async () => 
   assert.equal(await latestFactFictionSatire(db({ data: [], error: null })), null);
   await assert.rejects(() => latestFactFictionSatire(db({ data: null, error: { message: "boom" } })), /boom/);
 });
+
+test("shuffle puts the fiction headline in every position across rounds, not always last", () => {
+  for (const n of [4, 5]) {
+    const list = [...Array(n - 2).fill("fact"), "fiction", "satire"];
+    const seen = new Set();
+    const satireSeen = new Set();
+    for (let id = 1; id <= 1000; id++) {
+      const out = shuffled(list, id);
+      seen.add(out.indexOf("fiction"));
+      satireSeen.add(out.indexOf("satire"));
+    }
+    assert.equal(seen.size, n, `fiction reaches every one of ${n} positions`);
+    assert.equal(satireSeen.size, n, `satire reaches every one of ${n} positions`);
+  }
+});
+
+test("latest skips a newest round that is unusable and shows an older good one", async () => {
+  const bad = { ...round(), id: 9, payload: { ...round().payload, headlines: [round().payload.headlines[0]] } };
+  const db = (res) => ({ from: () => { const b = { select: () => b, eq: () => b, order: () => b, limit: () => Promise.resolve(res) }; return b; } });
+  assert.equal((await latestFactFictionSatire(db({ data: [bad, round()], error: null }))).id, 7);
+});
