@@ -263,6 +263,7 @@ columns).
 | `events` | **Private.** One row per news event: stories from different outlets about the same thing share one event, so one fact sheet can be written per event. Its key is the first story's guid. | **Yes.** Ingestion writes it every run (`src/lib/events.js`). |
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
+| `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
@@ -453,6 +454,25 @@ homepage and the cron addresses never pass through it. Then every admin page
 (Approve refuses with "Sign-in required." or, for a role that may not
 approve, a plain message), so the admin stays shut even if
 the proxy ever stopped covering an address.
+
+**Pages** (PP-49). `/admin/pages` lists every page (title, address, status,
+last changed) and makes a new draft from a title and an address. The address may
+use only lower-case letters, digits and single dashes, may not be one the site
+already uses (`admin`, `api`, `know-your-city`, `login`, every other folder in
+`src/app`; the list is `RESERVED_SLUGS` in `src/lib/sitePages.js`, and a test
+fails if a new folder is missing from it), and may not belong to another page.
+A page's editor (`/admin/pages/<id>`) edits the title, the address and the
+blocks: **heading**, **text** (plain text; a blank line starts a paragraph; no
+HTML is stored or shown) and **button link** (a label and an address that is a
+path on this site starting with `/`, or `https://`; anything else is refused).
+Each block can move up, move down or be removed; **Save** checks everything
+again on the server and reads the row back, and refuses if someone else saved
+first. **Publish** puts the page at `/<slug>` inside the site's header and
+footer (`src/app/[slug]/page.jsx`, drawn by `src/components/PageBlocks.jsx`);
+**Unpublish** makes it show "Page not found" again. The public address reads
+with the public key, so the database itself hands out published pages only. It
+refreshes at most every 5 minutes and right away after a save or publish. The
+real pages of the site always win over a built page.
 
 There is no player sign-in yet and no game.
 
