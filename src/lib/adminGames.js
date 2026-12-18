@@ -144,3 +144,182 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   }
   return { ok: true, outcome: pick };
 }
+
+// ---------------------------------------------------------------------------
+// Editing a drafted game before it goes live (PP-50).
+//
+// Only what is already there is edited (no adding or removing a question or a
+// headline), and only while the game is a draft or approved: readers may have
+// played a published one. Each payload shape has its own checks; fields the
+// drafter keeps for itself (model, story_guid, url, source, local, format, a
+// headline's kind) are copied through untouched.
+// ---------------------------------------------------------------------------
+
+/** Statuses a game may be edited in. */
+export const EDITABLE_STATUSES = ["draft", "approved"];
+export const canEdit = (status) => EDITABLE_STATUSES.includes(status);
+export const NOT_EDITABLE_MESSAGE = "Unpublish it first to edit it.";
+
+const BLANK = "_____"; // the same marker src/lib/localHeadline.js writes
+const clean = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const hasDuplicate = (list) => new Set(list.map((s) => s.toLowerCase())).size !== list.length;
+
+/** Which edit form a game gets: "questions", "items", "predict", "poll", "satire", or null for a shape this form does not know. */
+export function editShape(game) {
+  const p = game && game.payload && typeof game.payload === "object" ? game.payload : null;
+  if (!p) return null;
+  if (game.type === "quiz" && Array.isArray(p.questions) && p.questions.length) return "questions";
+  if (game.type === "quiz" && Array.isArray(p.items) && p.items.length) return "items";
+  if (game.type === "predict" && typeof p.question === "string" && Array.isArray(p.options)) return "predict";
+  if (game.type === "poll" && typeof p.question === "string" && Array.isArray(p.choices)) return "poll";
+  if (game.type === "satire" && Array.isArray(p.headlines) && p.headlines.length) return "satire";
+  return null;
+}
+
+/** The option fields `${prefix}opt0`, `${prefix}opt1`, ... as a list, one per existing option (the count never changes). */
+const readList = (f, prefix, n) => Array.from({ length: n }, (_, j) => clean(f[`${prefix}${j}`]));
+
+function checkOptions(who, options) {
+  if (options.length < 2) return `${who} needs at least two options.`;
+  if (options.some((o) => !o)) return `${who} has an empty option.`;
+  if (hasDuplicate(options)) return `${who} has two options that are the same.`;
+  return null;
+}
+
+function editQuestions(payload, f) {
+  const out = [];
+  for (let i = 0; i < payload.questions.length; i++) {
+    const old = payload.questions[i] && typeof payload.questions[i] === "object" ? payload.questions[i] : {};
+    const who = `Question ${i + 1}`;
+    // A neighborhood quiz question (localNeighborhood.js) has a `clue` and a `place`, not a `question`.
+    const hood = typeof old.clue === "string" && typeof old.question !== "string";
+    const question = clean(f[`q${i}.question`]);
+    if (!question) return { error: `${who} is empty.` };
+    const options = readList(f, `q${i}.opt`, Array.isArray(old.options) ? old.options.length : 0);
+    const bad = checkOptions(who, options);
+    if (bad) return { error: bad };
+    const raw = f[`q${i}.answer`];
+    const answer = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : null;
+    if (answer === null || answer >= options.length) return { error: `${who} has no right answer.` };
+    const explanation = clean(f[`q${i}.explanation`]);
+    if (clean(old.explanation) && !explanation) return { error: `${who} has lost its explanation.` };
+    if (hood) {
+      const place = options[answer];
+      if (question.toLowerCase().includes(place.toLowerCase())) return { error: `${who}'s clue still shows the right place.` };
+      out.push({ ...old, clue: question, options, answer, place });
+      continue;
+    }
+    out.push({ ...old, question, options, answer, ...(clean(old.explanation) || explanation ? { explanation } : {}) });
+  }
+  return { payload: { ...payload, questions: out } };
+}
+
+function editItems(payload, f) {
+  const out = [];
+  for (let i = 0; i < payload.items.length; i++) {
+    const old = payload.items[i] && typeof payload.items[i] === "object" ? payload.items[i] : {};
+    const who = `Headline ${i + 1}`;
+    const blanked = clean(f[`i${i}.blanked`]);
+    if (!blanked) return { error: `${who} is empty.` };
+    if (!blanked.includes(BLANK)) return { error: `${who} has no blank (${BLANK}) to fill in.` };
+    if (blanked.split(BLANK).length !== 2) return { error: `${who} must have exactly one blank (${BLANK}).` };
+    const answer = clean(f[`i${i}.answer`]);
+    if (!answer) return { error: `${who} has no right answer.` };
+    if (!same(clean(blanked.replace(BLANK, () => answer)), clean(old.headline))) return { error: `${who}: the right answer in the blank must give back the real headline.` };
+    const wrong = readList(f, `i${i}.wrong`, Array.isArray(old.wrong) ? old.wrong.length : 0);
+    if (wrong.length < 1) return { error: `${who} needs at least one wrong option.` };
+    if (wrong.some((w) => !w)) return { error: `${who} has an empty wrong option.` };
+    if (hasDuplicate([answer, ...wrong])) return { error: `${who} has two options that are the same.` };
+    const shown = wrong.find((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(blanked));
+    if (shown) return { error: `${who}: the wrong option "${shown}" already shows in the headline.` };
+    out.push({ ...old, blanked, answer, wrong });
+  }
+  return { payload: { ...payload, items: out } };
+}
+
+function editPredict(payload, f) {
+  const question = clean(f.question);
+  if (!question) return { error: "The question is empty." };
+  const options = readList(f, "opt", payload.options.length);
+  const bad = checkOptions("The question", options);
+  if (bad) return { error: bad };
+  const date = clean(f.answer_date);
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
+  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== date) return { error: "The answer date must be a real date like 2026-12-31." };
+  return { payload: { ...payload, question, options, answer_date: date } };
+}
+
+function editPoll(payload, f) {
+  const question = clean(f.question);
+  if (!question) return { error: "The question is empty." };
+  const choices = readList(f, "opt", payload.choices.length);
+  const bad = checkOptions("The poll", choices);
+  if (bad) return { error: bad };
+  return { payload: { ...payload, question, choices } };
+}
+
+function editSatire(payload, f) {
+  const out = [];
+  for (let i = 0; i < payload.headlines.length; i++) {
+    const old = payload.headlines[i] && typeof payload.headlines[i] === "object" ? payload.headlines[i] : {};
+    if (old.answer === "fact") { out.push(old); continue; } // a real headline stays as its outlet wrote it
+    const headline = clean(f[`h${i}.headline`]);
+    if (!headline) return { error: `Headline ${i + 1} is empty.` };
+    out.push({ ...old, headline });
+  }
+  const invented = out.filter((h) => h.answer !== "fact").map((h) => h.headline);
+  const real = out.filter((h) => h.answer === "fact").map((h) => clean(h.headline));
+  if (invented.some((h) => real.some((r) => same(h, r)))) return { error: "An invented headline copies a real one." };
+  if (hasDuplicate(invented)) return { error: "Two invented headlines are the same." };
+  return { payload: { ...payload, headlines: out } };
+}
+
+const EDITORS = { questions: editQuestions, items: editItems, predict: editPredict, poll: editPoll, satire: editSatire };
+
+/** Check the submitted `fields` (the form's name -> text) against the game and return { payload } (the whole new payload) or { error } in plain words. Writes nothing. */
+export function applyEdit(game, fields) {
+  const shape = editShape(game);
+  if (!shape) return { error: "This game's contents are not in a shape the editor knows." };
+  return EDITORS[shape](game.payload, fields && typeof fields === "object" ? fields : {});
+}
+
+/** JSON with keys sorted, so two payloads compare equal even when Postgres jsonb stored the keys in another order. */
+function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+/**
+ * Save an edit: only a draft or approved game, checked first, written guarded
+ * on the status it was shown in, then read back. Returns { ok: true } or
+ * { ok: false, error }. `expected` is the status the page showed.
+ */
+export async function editGame(supabase, id, { fields, expected } = {}) {
+  const gameId = Number(id);
+  if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
+  const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
+  if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
+  if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
+  const g = found.data;
+  if (expected && expected !== g.status) return { ok: false, error: `game ${gameId} is ${g.status}, not ${expected} (it changed since you opened the page)` };
+  if (!canEdit(g.status)) return { ok: false, error: `game ${gameId} is ${g.status}. ${NOT_EDITABLE_MESSAGE}` };
+  const res = applyEdit(g, fields);
+  if (res.error) return { ok: false, error: res.error };
+  const up = await supabase.from("games").update({ payload: res.payload }).eq("id", gameId).eq("status", g.status).select("id,payload");
+  if (up.error) return { ok: false, error: `could not save game ${gameId}: ${up.error.message}` };
+  if (!up.data || up.data.length !== 1 || canonical(up.data[0].payload) !== canonical(res.payload)) {
+    return { ok: false, error: `game ${gameId} was not saved (it changed underneath this click)` };
+  }
+  return { ok: true };
+}
+
+/** One game for the edit page, or { error } / { missing }. */
+export async function getGame(supabase, id) {
+  const gameId = Number(id);
+  if (!Number.isInteger(gameId) || gameId <= 0) return { missing: true };
+  const { data, error } = await supabase.from("games").select(COLUMNS).eq("id", gameId).maybeSingle();
+  if (error) return { error: error.message };
+  return data ? { game: data } : { missing: true };
+}
