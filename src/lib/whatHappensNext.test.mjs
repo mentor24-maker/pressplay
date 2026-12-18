@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPrediction, publicPrediction, outcomeOf, pointsFor, totalPoints, todayMountain, listPredictions, POINTS_CORRECT } from "./whatHappensNext.js";
+import { isPrediction, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain, listPredictions, POINTS_CORRECT } from "./whatHappensNext.js";
 import { recordOutcome } from "./adminGames.js";
 
 const game = (payload = {}, extra = {}) => ({
@@ -101,4 +101,31 @@ test("recordOutcome refuses a bad option, a draft, another game type, and says w
   assert.match((await recordOutcome(fake(game(), { lose: true }), 5, { outcome: "0" })).error, /not changed/);
   assert.match((await recordOutcome(fake(game(), { failUpdate: true }), 5, { outcome: "0" })).error, /boom/);
   assert.match((await recordOutcome(fake(game()), 0, { outcome: "0" })).error, /no such game/);
+});
+
+test("points already earned do not shrink when a question leaves the list", () => {
+  const q5 = publicPrediction(game({ outcome: 1 }), "2026-12-21");
+  const picks = { 5: 1 };
+  const earned = mergeEarned({}, [q5], picks);
+  assert.equal(earnedTotal(earned), POINTS_CORRECT);
+  // question 5 is pushed off the list (or unpublished): the saved total stays
+  assert.equal(earnedTotal(mergeEarned(earned, [], picks)), POINTS_CORRECT);
+  // a wrong pick earns nothing, and bad saved data is ignored
+  assert.equal(earnedTotal(mergeEarned(null, [q5], { 5: 0 })), 0);
+  assert.equal(earnedTotal({ a: -3, b: "x", c: 10 }), 10);
+});
+
+test("the browser's own date closes a question the server still thought was open", () => {
+  const q = publicPrediction(game(), "2026-12-19");
+  assert.equal(q.open, true);
+  assert.equal(isOpenNow(q, "2026-12-19"), true);
+  assert.equal(isOpenNow(q, "2026-12-20"), false);
+  assert.equal(isOpenNow({ ...q, outcome: 0 }, "2026-12-01"), false);
+});
+
+test("a saved pick must be a real option index (-1 is not a pick)", () => {
+  assert.equal(validPick(-1, 3), null);
+  assert.equal(validPick(0, 3), 0);
+  assert.equal(validPick(3, 3), null);
+  assert.equal(validPick("1", 3), null);
 });

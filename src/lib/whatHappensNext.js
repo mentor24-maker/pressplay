@@ -65,7 +65,7 @@ export async function listPredictions(supabase, today = todayMountain()) {
     .select("id,type,status,payload,created_at,published_at")
     .eq("type", "predict")
     .eq("status", "published")
-    .order("published_at", { ascending: false })
+    .order("published_at", { ascending: false, nullsFirst: false })
     .limit(RECENT);
   if (error) throw new Error(error.message);
   return (data || []).map((g) => publicPrediction(g, today)).filter(Boolean);
@@ -81,4 +81,37 @@ export function totalPoints(predictions, picks) {
   let total = 0;
   for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome);
   return total;
+}
+
+/**
+ * Fold results the reader has now seen into their saved `earned` map
+ * ({ [gameId]: points }). An entry is never lowered or removed, so a question
+ * that later drops off the list (newer ones push it out, or staff unpublish it)
+ * cannot take points away. Returns a new map.
+ */
+export function mergeEarned(earned, predictions, picks) {
+  const next = { ...(earned && typeof earned === "object" && !Array.isArray(earned) ? earned : {}) };
+  for (const p of predictions) {
+    if (p.outcome === null || !Number.isInteger(picks?.[p.id])) continue;
+    const pts = pointsFor(picks[p.id], p.outcome);
+    if (!(next[p.id] >= pts)) next[p.id] = pts;
+  }
+  return next;
+}
+
+/** Sum of a saved `earned` map. */
+export function earnedTotal(earned) {
+  let total = 0;
+  for (const v of Object.values(earned || {})) if (Number.isFinite(v) && v > 0) total += v;
+  return total;
+}
+
+/** Is a question still open to picks right now? `today` is "YYYY-MM-DD" (Mountain), checked in the browser so a stale page cannot lock late. */
+export function isOpenNow(prediction, today) {
+  return prediction.outcome === null && !(prediction.answerDate && prediction.answerDate <= today);
+}
+
+/** A saved pick that is a real option index, else null. */
+export function validPick(value, optionCount) {
+  return Number.isInteger(value) && value >= 0 && value < optionCount ? value : null;
 }

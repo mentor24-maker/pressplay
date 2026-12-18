@@ -6,13 +6,21 @@
  * and the recorded outcomes, never stored.
  */
 import { useEffect, useState } from "react";
-import { POINTS_CORRECT, pointsFor, totalPoints } from "@/lib/whatHappensNext";
+import { POINTS_CORRECT, pointsFor, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain } from "@/lib/whatHappensNext";
 
 const KEY = "pressplay.whn.picks";
+const EARNED_KEY = "pressplay.whn.earned"; // { [gameId]: points }, kept so points never shrink
 
 function readPicks() {
   try {
     const v = JSON.parse(window.localStorage.getItem(KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+
+function readEarned() {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(EARNED_KEY) || "{}");
     return v && typeof v === "object" && !Array.isArray(v) ? v : {};
   } catch { return {}; }
 }
@@ -22,34 +30,44 @@ export default function WhatHappensNextGame({ predictions }) {
   const [ready, setReady] = useState(false);
   const [chosen, setChosen] = useState({}); // option highlighted but not yet locked
   const [saveError, setSaveError] = useState(false);
+  const [earned, setEarned] = useState({});
+  const [today, setToday] = useState(null); // browser's Mountain date; the server's page may be hours stale
 
-  useEffect(() => { setPicks(readPicks()); setReady(true); }, []);
+  useEffect(() => {
+    const p = readPicks();
+    const e = mergeEarned(readEarned(), predictions, p);
+    try { window.localStorage.setItem(EARNED_KEY, JSON.stringify(e)); } catch { /* points still show this visit */ }
+    setPicks(p); setEarned(e); setToday(todayMountain()); setReady(true);
+  }, [predictions]);
 
   const lock = (id, i) => {
+    const p = predictions.find((x) => x.id === id);
+    if (!p || !isOpenNow(p, todayMountain())) { setToday(todayMountain()); return; }
     const next = { ...readPicks(), [id]: i };
     try { window.localStorage.setItem(KEY, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); return; }
     setPicks(next);
   };
 
-  const total = totalPoints(predictions, picks);
+  const total = earnedTotal(mergeEarned(earned, predictions, picks));
 
   return (
     <div>
       {ready && <p className="sub" role="status">Your points: <strong>{total}</strong> ({POINTS_CORRECT} for each correct pick)</p>}
       {saveError && <p role="alert"><strong>This browser would not save your pick, so it was not locked.</strong></p>}
       {predictions.map((p) => {
-        const pick = ready && Number.isInteger(picks[p.id]) && picks[p.id] < p.options.length ? picks[p.id] : null;
+        const pick = ready ? validPick(picks[p.id], p.options.length) : null;
+        const open = p.open && (today === null || isOpenNow(p, today));
         const done = p.outcome !== null;
         return (
           <article className="story game" key={p.id}>
             <div className="meta">
-              <span className="chip">{done ? "Result in" : p.open ? "Open" : "Picks closed"}</span>
+              <span className="chip">{done ? "Result in" : open ? "Open" : "Picks closed"}</span>
               {p.answerDate && <span>Decision due {p.answerDate}</span>}
             </div>
             <h3>{p.question}</h3>
             <div className="options">
               {p.options.map((o, i) => {
-                const locked = pick !== null || !p.open;
+                const locked = pick !== null || !open;
                 const state = done ? (i === p.outcome ? " right" : i === pick ? " wrong" : "") : (i === (pick ?? chosen[p.id]) ? " right" : "");
                 return (
                   <button key={i} type="button" className={`option${state}`} disabled={locked}
@@ -60,13 +78,13 @@ export default function WhatHappensNextGame({ predictions }) {
                 );
               })}
             </div>
-            {p.open && pick === null && (
+            {open && pick === null && (
               <p style={{ marginTop: 12 }}>
                 <button type="button" className="btn" disabled={!Number.isInteger(chosen[p.id])} onClick={() => lock(p.id, chosen[p.id])}>Lock in my pick</button>
               </p>
             )}
-            {p.open && pick !== null && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
-            {!p.open && !done && <div className="reveal"><p>The decision was due. The result will be posted here once it is confirmed.</p></div>}
+            {open && pick !== null && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
+            {!open && !done && <div className="reveal"><p>The decision was due. The result will be posted here once it is confirmed.</p></div>}
             {done && (
               <div className="reveal">
                 <p><strong>Result: {p.options[p.outcome]}.</strong>{p.note ? ` ${p.note}` : ""}</p>
