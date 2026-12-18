@@ -28,10 +28,10 @@ function GameForm({ action, id, status, label, confirm }) {
   );
 }
 
-export default function GameButtons({ id, status, can }) {
+export default function GameButtons({ id, status, can, approve = false }) {
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {can.publish && <GameForm action={publishAction} id={id} status={status} label="Publish" />}
+      {can.publish && <GameForm action={publishAction} id={id} status={status} label={approve ? "Approve and publish" : "Publish"} confirm={approve ? "You have read every invented headline, and they are fit to show the public." : undefined} />}
       {can.unpublish && <GameForm action={unpublishAction} id={id} status={status} label="Unpublish" confirm="Unpublish this game? It leaves the public site." />}
       {can.retire && <GameForm action={retireAction} id={id} status={status} label="Retire" confirm="Retire this game? It leaves the public site for good." />}
     </div>
