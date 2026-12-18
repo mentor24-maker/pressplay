@@ -1,4 +1,4 @@
-## 2026-12-18 — Add staff registration by invitation from an admin Users page (#PR)
+## 2026-12-18 — Add staff registration by invitation from an admin Users page (#44)
 
 Admins can now bring people in without touching the Supabase dashboard. The
 Users page lists everyone on staff (with "Invited" until they first sign in),
