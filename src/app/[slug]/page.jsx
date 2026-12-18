@@ -24,7 +24,11 @@ async function load(slug) {
   const supabase = publicClient();
   if (!supabase) return null;
   const res = await getPublishedPage(supabase, slug);
-  if (res.error) throw new Error(`The page could not be read: ${res.error}`);
+  if (res.error) {
+    // Any unknown address lands here, so a read failure (say, the table not made yet) must show "Page not found", never a server error.
+    console.error(`The page "${slug}" could not be read: ${res.error}`);
+    return null;
+  }
   return res.page || null;
 }
 
@@ -36,7 +40,7 @@ export async function generateMetadata({ params }) {
 
 export default async function BuiltPage({ params }) {
   const { slug } = await params;
-  const page = await load(slug);
+  const page = await load(slug).catch((e) => { console.error(e); return null; });
   if (!page) notFound();
   return (
     <main className="wrap">

@@ -28,13 +28,16 @@ function refresh(...slugs) {
 
 const field = (formData, name) => { const v = formData.get(name); return typeof v === "string" ? v : ""; };
 
+// Every failure hands back what was typed, so the form never empties.
+const keep = (error, formData) => ({ error, values: { title: field(formData, "title"), slug: field(formData, "slug") }, nonce: Date.now() });
+
 export async function createPageAction(_prev, formData) {
   const g = await guard();
-  if (g.error) return { error: g.error };
+  if (g.error) return keep(g.error, formData);
   let res;
   try { res = await createPage(g.supabase, { title: field(formData, "title"), slug: field(formData, "slug") }); }
-  catch (e) { return { error: `Could not create the page: ${e?.message || "unknown error"}` }; }
-  if (!res.ok) return { error: res.error, values: { title: field(formData, "title"), slug: field(formData, "slug") }, nonce: Date.now() };
+  catch (e) { return keep(`Could not create the page: ${e?.message || "unknown error"}`, formData); }
+  if (!res.ok) return keep(res.error, formData);
   refresh();
   redirect(`/admin/pages/${res.page.id}`);
 }

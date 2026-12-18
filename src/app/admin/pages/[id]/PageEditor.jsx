@@ -11,7 +11,17 @@ export default function PageEditor({ page }) {
   const [slug, setSlug] = useState(page.slug);
   const [blocks, setBlocks] = useState(page.blocks || []);
   const [adding, setAdding] = useState("heading");
-  const [saved, save, saving] = useActionState(savePageAction, null);
+  const [updatedAt, setUpdatedAt] = useState(page.updated_at);
+  const [lastSaved, setLastSaved] = useState(() => JSON.stringify([page.title, page.slug, page.blocks || []]));
+  const [saved, save, saving] = useActionState(async (prev, formData) => {
+    const res = await savePageAction(prev, formData);
+    if (res?.updatedAt) {
+      setUpdatedAt(res.updatedAt);
+      setLastSaved(JSON.stringify([formData.get("title"), formData.get("slug"), JSON.parse(formData.get("blocks") || "[]")]));
+    }
+    return res;
+  }, null);
+  const dirty = JSON.stringify([title, slug, blocks]) !== lastSaved;
   const [changed, change, changing] = useActionState(page.status === "published" ? unpublishPageAction : publishPageAction, null);
 
   const edit = (i, patch) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
@@ -26,7 +36,7 @@ export default function PageEditor({ page }) {
       </p>
       <form action={save}>
         <input type="hidden" name="id" value={page.id} />
-        <input type="hidden" name="updated_at" value={page.updated_at} />
+        <input type="hidden" name="updated_at" value={updatedAt} />
         <input type="hidden" name="blocks" value={JSON.stringify(blocks)} />
         <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Title<input type="text" name="title" value={title} onChange={(e) => setTitle(e.target.value)} style={wide} /></label>
         <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Address (slug)<input type="text" name="slug" value={slug} onChange={(e) => setSlug(e.target.value)} style={wide} /></label>
@@ -55,15 +65,15 @@ export default function PageEditor({ page }) {
             </div>
           </fieldset>
         ))}
+        {/* Outside the save form's ownership (form= names no form), so React's form reset after Save cannot change the choice. */}
         <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "12px 0" }}>
-          <label>Add block{" "}
-            <select value={adding} onChange={(e) => setAdding(e.target.value)}>
-              {BLOCK_TYPES.map((t) => <option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}
-            </select>
-          </label>
-          <button type="button" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
+            <label>Add block{" "}
+              <select form="add-block-not-a-form" value={adding} onChange={(e) => setAdding(e.target.value)}>
+                {BLOCK_TYPES.map((t) => <option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}
+              </select>
+            </label>
+            <button type="button" form="add-block-not-a-form" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
         </div>
-
         <button className="btn" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
         {saved?.error && <p role="alert"><strong>{saved.error}</strong></p>}
         {saved?.message && <p role="status">{saved.message}</p>}
@@ -72,7 +82,8 @@ export default function PageEditor({ page }) {
       <h3>{page.status === "published" ? "Unpublish" : "Publish"}</h3>
       <form action={change}>
         <input type="hidden" name="id" value={page.id} />
-        <button className="btn" type="submit" disabled={changing}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
+        <button className="btn" type="submit" disabled={changing || dirty}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
+        {dirty && <p className="sub">You have unsaved changes. Save them first: {page.status === "published" ? "unpublishing" : "publishing"} works on the saved copy.</p>}
         {changed?.error && <p role="alert"><strong>{changed.error}</strong></p>}
         {changed?.message && <p role="status">{changed.message}</p>}
       </form>
