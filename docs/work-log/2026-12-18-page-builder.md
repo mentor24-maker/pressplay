@@ -1,0 +1,21 @@
+## 2026-12-18 — Add a basic page builder for simple site pages (#53)
+
+Until now, every page on the site had to be written by a programmer. Now staff
+can build a simple page themselves. In the admin area, under Pages, they make a
+new page with a title and an address, then add blocks to it: a heading, some
+text, or a button that links somewhere. Each block can be moved up or down or
+removed. When the page is ready they click Publish, and it appears at its own
+address on the site (for example `/about`), inside the usual header and footer.
+Unpublish makes the address say "Page not found" again.
+
+A few safety rules came with it. A page's address can't be one the site
+already uses (like `admin` or `know-your-city`), so a built page can never hide
+a real one; a test fails if someone adds a new section to the site and forgets
+to reserve its name. A button may only go to somewhere on this site or to a
+secure `https://` address. Text is always shown as plain text, never as HTML.
+Drafts are invisible to the public: the database itself only hands out
+published pages.
+
+One step is left for the owner after this merges: run `supabase/schema.sql` in
+Supabase so the new `pages` table exists. Adding the game card and latest
+headlines blocks and a Preview is the next ticket.
