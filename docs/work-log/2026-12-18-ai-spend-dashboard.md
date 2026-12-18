@@ -1,0 +1,3 @@
+## 2026-12-18 — Show this month's AI spend against the $10 cap on the dashboard (#PR)
+
+The admin dashboard now has an "AI spend this month" section, shown to admins only (editors never see it, and the figures are not even fetched for them). It shows dollars spent against the $10 cap and the share used, how many Claude calls were made, and how many were stopped by the cap or ended in an error. It says plainly that the month is the UTC calendar month, and that a call still running counts at its worst-case booking. If the spend table cannot be read, only that section shows an error; the rest of the dashboard keeps working. Nothing about how calls are booked or capped changed.
