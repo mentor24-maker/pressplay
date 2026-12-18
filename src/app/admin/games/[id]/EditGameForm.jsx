@@ -18,7 +18,7 @@ function Text({ name, label, defaultValue, rows, values }) {
 }
 
 function Options({ prefix, options, answer, answerName, values }) {
-  if (values && answerName && answerName in values) answer = /^\d+$/.test(values[answerName]) ? Number(values[answerName]) : null;
+  if (values && answerName) answer = answerName in values && /^\d+$/.test(values[answerName]) ? Number(values[answerName]) : null;
   return options.map((o, j) => (
     <div key={j} style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }}>
       {answerName && <input type="radio" name={answerName} value={j} defaultChecked={answer === j} aria-label={`Option ${j + 1} is the right answer`} />}
@@ -35,7 +35,7 @@ function Fields({ shape, payload, values }) {
         <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (the place is hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
         <p className="sub" style={{ margin: "4px 0" }}>Options (mark the right one):</p>
         <Options prefix={`q${i}.opt`} options={q.options || []} answer={q.answer} answerName={`q${i}.answer`} values={values} />
-        <Text name={`q${i}.explanation`} label="Explanation" defaultValue={q.explanation} rows={2} values={values} />
+        {!(typeof q.question !== "string" && typeof q.clue === "string") && <Text name={`q${i}.explanation`} label="Explanation" defaultValue={q.explanation} rows={2} values={values} />}
       </fieldset>
     ));
   }

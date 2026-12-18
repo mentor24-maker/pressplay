@@ -223,12 +223,16 @@ function editItems(payload, f) {
     const blanked = clean(f[`i${i}.blanked`]);
     if (!blanked) return { error: `${who} is empty.` };
     if (!blanked.includes(BLANK)) return { error: `${who} has no blank (${BLANK}) to fill in.` };
+    if (blanked.split(BLANK).length !== 2) return { error: `${who} must have exactly one blank (${BLANK}).` };
     const answer = clean(f[`i${i}.answer`]);
     if (!answer) return { error: `${who} has no right answer.` };
+    if (!same(clean(blanked.replace(BLANK, () => answer)), clean(old.headline))) return { error: `${who}: the right answer in the blank must give back the real headline.` };
     const wrong = readList(f, `i${i}.wrong`, Array.isArray(old.wrong) ? old.wrong.length : 0);
     if (wrong.length < 1) return { error: `${who} needs at least one wrong option.` };
     if (wrong.some((w) => !w)) return { error: `${who} has an empty wrong option.` };
     if (hasDuplicate([answer, ...wrong])) return { error: `${who} has two options that are the same.` };
+    const shown = wrong.find((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(blanked));
+    if (shown) return { error: `${who}: the wrong option "${shown}" already shows in the headline.` };
     out.push({ ...old, blanked, answer, wrong });
   }
   return { payload: { ...payload, items: out } };

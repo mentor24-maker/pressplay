@@ -179,17 +179,21 @@ test("quiz refusals say what is wrong and leave the row unchanged", async () => 
 test("a headline quiz edits the blanked headline, answer and wrong options; the real headline stays", async () => {
   const items = [{ headline: "Denver fire closes road", blanked: "Denver _____ closes road", answer: "fire", wrong: ["flood", "snow", "crash"], story_guid: "g", source: "S", url: "u" }];
   const db = fakeDb([game({ payload: { local: true, format: "headline", items } })]);
-  const f = { "i0.blanked": "Denver _____ shuts road", "i0.answer": "fire", "i0.wrong0": "flood", "i0.wrong1": "ice", "i0.wrong2": "crash" };
+  const f = { "i0.blanked": "Denver fire _____ road", "i0.answer": "closes", "i0.wrong0": "flood", "i0.wrong1": "ice", "i0.wrong2": "crash" };
   assert.equal(editShape(db.rows[0]), "items");
   assert.equal((await editGame(db, 1, { fields: f })).ok, true);
   const it = db.rows[0].payload.items[0];
-  assert.equal(it.blanked, "Denver _____ shuts road");
+  assert.equal(it.blanked, "Denver fire _____ road");
   assert.deepEqual(it.wrong, ["flood", "ice", "crash"]);
   assert.equal(it.headline, "Denver fire closes road");
   assert.equal(db.rows[0].payload.format, "headline");
   const before = structuredClone(db.rows[0].payload);
   assert.match((await editGame(db, 1, { fields: { ...f, "i0.blanked": "Denver shuts road" } })).error, /no blank/);
-  assert.match((await editGame(db, 1, { fields: { ...f, "i0.wrong0": "Fire" } })).error, /two options that are the same/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.answer": "blaze" } })).error, /give back the real headline/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.blanked": "Denver _____ _____ road" } })).error, /exactly one blank/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.wrong1": "Fire" } })).error, /already shows|two options/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.wrong1": "road" } })).error, /already shows in the headline/);
+  assert.match((await editGame(db, 1, { fields: { ...f, "i0.wrong0": "Closes" } })).error, /two options that are the same/);
   assert.match((await editGame(db, 1, { fields: { ...f, "i0.answer": "" } })).error, /no right answer/);
   unchanged(db, before);
 });
@@ -279,6 +283,9 @@ test("a neighborhood quiz (clue and place, no question) can be edited, and place
   assert.equal(q.clue, "Fire closes road in _____");
   assert.equal(q.place, "Golden");
   assert.equal("question" in q, false);
+  const db3 = fakeDb([hood()]);
+  assert.equal((await editGame(db3, 1, { fields: { ...same, "q0.explanation": "Aurora is east of Denver" } })).ok, true);
+  assert.equal("explanation" in db3.rows[0].payload.questions[0], false);
   assert.match((await editGame(fakeDb([hood()]), 1, { fields: { ...same, "q0.question": "Crash in Aurora" } })).error, /still shows the right place/);
 });
 
