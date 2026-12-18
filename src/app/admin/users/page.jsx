@@ -18,10 +18,11 @@ async function accountsById(supabase) {
   return map;
 }
 
-export default async function AdminUsers() {
+export default async function AdminUsers({ searchParams }) {
   const { refused, supabase } = await adminGate({ page: "users" });
   if (refused) return refused;
   const me = await currentUser();
+  const done = (await searchParams)?.done;
   const { data: rows, error } = await supabase.from("staff").select("user_id, role, created_at").order("created_at", { ascending: true });
   if (error) return <><h1>Users</h1><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
   let accounts;
@@ -34,6 +35,7 @@ export default async function AdminUsers() {
     <>
       <h1>Users</h1>
       <p className="sub">Staff who can use the admin. There is no open sign-up: a person joins only when an admin invites them here.</p>
+      {done === "removed" && <p role="status">Access removed. Their account stays, but every admin page now refuses them.</p>}
       <table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
         <tbody>

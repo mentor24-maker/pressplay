@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail } from "./staffUsers.js";
+import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain } from "./staffUsers.js";
 
 const staff = [
   { user_id: "a1", role: "admin" },
@@ -71,4 +71,11 @@ test("hasInviteLink: needs a token and type=invite", () => {
   for (const q of [{}, { token_hash: "abc" }, { type: "invite" }, { token_hash: "", type: "invite" }, { token_hash: "abc", type: "recovery" }, { token_hash: ["a"], type: "invite" }]) {
     assert.equal(hasInviteLink(q), false, JSON.stringify(q));
   }
+});
+
+test("needsInviteAgain: an account that never signed in is invited again; one that has a password is not", () => {
+  assert.equal(needsInviteAgain({ id: "a", last_sign_in_at: null }), true);
+  assert.equal(needsInviteAgain({ id: "a" }), true);
+  assert.equal(needsInviteAgain({ id: "a", last_sign_in_at: "2026-12-01T00:00:00Z" }), false);
+  assert.equal(needsInviteAgain(null), false);
 });

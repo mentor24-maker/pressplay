@@ -15,3 +15,5 @@ wrote.
 Two settings are still the owner's in the Supabase dashboard (the allowed
 return address and the invite email's link); `docs/OVERVIEW.md` has the exact
 text.
+
+**Review round 1:** Inviting someone whose invite never finished (the link expired) now sends a fresh invite email instead of doing nothing, and keeps their role. If setting the password fails after the link was used, pressing the button again works, because the person is already signed in. A failure reading the staff list now shows a plain message instead of an error screen. "Access removed" now stays visible above the table after the person's row disappears.

@@ -66,3 +66,8 @@ export function checkPassword(password, again) {
 export function hasInviteLink({ token_hash, type }) {
   return typeof token_hash === "string" && token_hash.length > 0 && type === "invite";
 }
+
+/** An account that was invited but never signed in has no password yet, so inviting it again must send a fresh invite email. */
+export function needsInviteAgain(authUser) {
+  return !!authUser && !authUser.last_sign_in_at;
+}

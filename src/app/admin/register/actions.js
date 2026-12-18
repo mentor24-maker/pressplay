@@ -15,8 +15,12 @@ export async function register(_previous, formData) {
   if (!checked.ok) return { error: checked.error };
   // Checked before the link is used up, so a typo does not cost the person their invite.
   const { error: linkError } = await supabase.auth.verifyOtp({ token_hash, type: "invite" });
-  if (linkError) return { invalid: true, error: INVALID_INVITE_MESSAGE };
+  if (linkError) {
+    // The link is used up by a first try whose password step failed; that try signed the person in, so a retry with a live session just sets the password.
+    const { data } = await supabase.auth.getUser();
+    if (!data?.user) return { invalid: true, error: INVALID_INVITE_MESSAGE };
+  }
   const { error } = await supabase.auth.updateUser({ password: String(formData.get("password")) });
-  if (error) return { error: `The password was not saved: ${error.message}. Open the invite link again to retry.` };
+  if (error) return { error: `The password was not saved: ${error.message}. Press the button to try again; if it keeps failing, ask an admin to invite you again.` };
   redirect("/admin");
 }

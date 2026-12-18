@@ -1,13 +1,14 @@
 "use server";
 /** The Users page's writes (PP-47): invite, change role, remove access. Each one checks, itself, that the caller is an admin (a server action is a separate request from the page), writes, and reads the result back. Returns { ok, message } or { error } for the page to show. */
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal, REGISTER_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
-import { checkInvite, checkChange, normalizeEmail } from "@/lib/staffUsers";
+import { checkInvite, checkChange, normalizeEmail, needsInviteAgain } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
 async function requireAdmin() {
@@ -58,28 +59,43 @@ async function wrap(fn) {
 }
 
 export async function inviteStaff(_previous, formData) {
-  const gate = await requireAdmin();
-  if (gate.error) return gate;
   const checked = checkInvite({ email: formData.get("email"), role: formData.get("role") });
-  if (!checked.ok) return { error: checked.error };
   return wrap(async () => {
+    const gate = await requireAdmin();
+    if (gate.error) return gate;
+    if (!checked.ok) return { error: checked.error };
     const { supabase } = gate;
     const existing = await findAuthUser(supabase, checked.email);
     const staff = await allStaff(supabase);
-    if (existing && staff.some((s) => s.user_id === existing.id)) {
+    const onStaff = !!existing && staff.some((s) => s.user_id === existing.id);
+    const roleWords = checked.role === "admin" ? "an admin" : "an editor";
+    const redirectTo = `${await origin()}${REGISTER_PATH}`;
+    if (onStaff && !needsInviteAgain(existing)) {
       return { error: `${checked.email} is already on staff. Use Change role instead.` };
+    }
+    if (onStaff) {
+      // Invited earlier but never finished (link expired or lost): send the invite again; their staff row and role stay as they are.
+      const { error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
+      if (error) return { error: `The invite was not sent again: ${error.message}.` };
+      return { ok: true, message: `Invite sent again to ${checked.email}. Their role stays as it was; use Change role to alter it.` };
     }
     let userId;
     let message;
-    if (existing) {
-      // Has an account (for instance, someone whose access was removed earlier): give the role back; no email is sent.
+    if (existing && needsInviteAgain(existing)) {
+      // An account that never finished its invite and has no staff row: invite again and give the role.
+      const { error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
+      if (error) return { error: `The invite was not sent: ${error.message}.` };
       userId = existing.id;
-      message = `${checked.email} already has an account, so no email was sent. They are now ${checked.role === "admin" ? "an admin" : "an editor"}.`;
+      message = `Invite sent to ${checked.email} as ${roleWords}.`;
+    } else if (existing) {
+      // Has a password already (for instance, someone whose access was removed earlier): give the role back; no email is sent.
+      userId = existing.id;
+      message = `${checked.email} already has an account, so no email was sent. They are now ${roleWords}.`;
     } else {
-      const { data, error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo: `${await origin()}${REGISTER_PATH}` });
+      const { data, error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
       if (error || !data?.user?.id) return { error: `The invite was not sent: ${error?.message || "no account came back"}.` };
       userId = data.user.id;
-      message = `Invite sent to ${checked.email} as ${checked.role === "admin" ? "an admin" : "an editor"}.`;
+      message = `Invite sent to ${checked.email} as ${roleWords}.`;
     }
     const { error: writeError } = await supabase.from("staff").insert({ user_id: userId, role: checked.role });
     if (writeError) return { error: `The staff row was not saved: ${writeError.message}. The invite email may already have gone out; fix this and invite again.` };
@@ -94,14 +110,17 @@ export async function changeRole(_previous, formData) {
 }
 
 export async function removeAccess(_previous, formData) {
-  return change(formData, null);
+  const result = await change(formData, null);
+  // The row is gone after the reload, and its form with it, so show the result on the page instead.
+  if (result.ok) redirect("/admin/users?done=removed");
+  return result;
 }
 
 async function change(formData, newRole) {
-  const gate = await requireAdmin();
-  if (gate.error) return gate;
   const targetId = String(formData.get("user_id") || "");
   return wrap(async () => {
+    const gate = await requireAdmin();
+    if (gate.error) return gate;
     const { supabase, user } = gate;
     const staff = await allStaff(supabase);
     const verdict = checkChange({ actorId: user.id, targetId, newRole, staff });
