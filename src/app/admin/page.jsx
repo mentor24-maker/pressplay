@@ -7,7 +7,6 @@
 import Link from "next/link";
 import { formatStoryTime } from "@/lib/storyTime";
 import { mountainMidnight } from "@/lib/mountainMidnight";
-import { draftKnowYourCity } from "@/lib/knowYourCity";
 import { adminGate } from "./gate";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +33,8 @@ export default async function AdminDashboard() {
   if (refused) return refused;
 
   const [drafts, today, newest] = await Promise.all([
-    // Same list the Games page shows, so the count matches what it links to.
-    safely(async () => ({ count: (await draftKnowYourCity(supabase)).length })),
+    // Every draft game, as the Games page lists under Status: Draft.
+    safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     safely(() => supabase.from("games").select("id", { count: "exact", head: true })
       .eq("status", "published").gte("published_at", mountainMidnight())),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
@@ -46,9 +45,9 @@ export default async function AdminDashboard() {
     <>
       <h1>Dashboard</h1>
 
-      <h2>Know Your City drafts waiting</h2>
+      <h2>Drafts waiting</h2>
       {drafts.error ? <Failed what="the drafts" error={drafts.error} /> : (
-        <p><strong>{drafts.count ?? 0}</strong> · <Link href="/admin/games">Open Games</Link></p>
+        <p><strong>{drafts.count ?? 0}</strong> · <Link href="/admin/games?status=draft">Open drafts</Link></p>
       )}
 
       <h2>Games published today</h2>

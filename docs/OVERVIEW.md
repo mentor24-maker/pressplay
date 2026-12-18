@@ -392,6 +392,20 @@ listed email is an admin even with no `staff` row. Empty or missing, nobody is
 an admin by email and the admin stays shut rather than opening up. Approving a
 game writes the approver's user id to `games.approved_by`.
 
+**Games manager** (PP-48). `/admin/games` lists every row of `games`, of every
+type (quiz, predict, poll, satire) and status (draft, approved, published,
+retired), newest first, each with a title, a one-line preview, its story and
+when it was drafted and published. The **Type** and **Status** filters are
+links that set `?type=` and `?status=` on the address, so a filtered view can
+be bookmarked. Each game has the buttons its status allows: **Publish** (draft
+or approved to published; sets `published_at` and `approved_by`), **Unpublish**
+(published back to draft, so it leaves the public site) and **Retire** (any
+status but retired); Unpublish and Retire ask "Are you sure?". A button only
+applies if the game is still in the status it was shown in; otherwise a plain
+error shows and nothing changes. This is the one publish path
+(`src/lib/adminGames.js`); the dashboard's "Drafts waiting" counts every draft
+game. Editing a game's questions is the next slice (PP-50).
+
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then
 **Active**). An admin can **invite** an email as admin or editor (Supabase's
