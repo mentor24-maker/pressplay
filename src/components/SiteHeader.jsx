@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NavFold from "./NavFold";
 
 // Menu links go only to pages that exist today. The Games page (PP-40) adds its own.
 export const MENU = [
@@ -14,17 +15,12 @@ export default function SiteHeader() {
         <div className="wrap navin">
           <Link className="brand" href="/" aria-label="PressPlay Today home">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.svg" alt="PressPlay Today" width="180" height="50" />
+            <img src="/logo.svg" alt="PressPlay Today" width="190" height="60" />
           </Link>
           <nav className="navlinks" aria-label="Main">
             {MENU.map((m) => <Link key={m.href} href={m.href}>{m.label}</Link>)}
           </nav>
-          <details className="navfold">
-            <summary aria-label="Menu"><span /><span /><span /></summary>
-            <nav aria-label="Main (menu)">
-              {MENU.map((m) => <Link key={m.href} href={m.href}>{m.label}</Link>)}
-            </nav>
-          </details>
+          <NavFold menu={MENU} />
         </div>
       </header>
     </>

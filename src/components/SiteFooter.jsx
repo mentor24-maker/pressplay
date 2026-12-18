@@ -7,7 +7,7 @@ export default function SiteFooter() {
       <div className="wrap foot">
         <div className="footl">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="PressPlay Today" width="180" height="50" />
+          <img src="/logo.svg" alt="PressPlay Today" width="190" height="60" />
           <p>Stay curious. Play with purpose. Follow the source.</p>
           <p>© 2026 Press Play Today.</p>
         </div>

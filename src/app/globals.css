@@ -16,7 +16,7 @@ img{max-width:100%}
 header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-bottom:1px solid var(--line)}
 .navin{display:flex;align-items:center;gap:14px;min-height:120px;position:relative}
 .brand{display:flex;align-items:center}
-.brand img{height:50px;width:auto}
+.brand img{height:60px;width:auto}
 .navlinks{margin-left:auto;display:flex;gap:6px 28px;align-items:center}
 .navlinks a{color:var(--navy);font-weight:700;font-size:13px}
 .navlinks a:hover{color:var(--blue)}
@@ -26,10 +26,10 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navfold summary span{display:block;width:20px;height:2px;background:var(--navy)}
 .navfold nav{position:absolute;right:24px;top:100%;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 0;min-width:200px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
 .navfold nav a{color:var(--navy);font-weight:700;font-size:14px;padding:10px 18px}
-@media(max-width:640px){.navin{min-height:84px}.brand img{height:40px}.navlinks{display:none}.navfold{display:block}}
+@media(max-width:640px){.navin{min-height:84px}.brand img{height:48px}.navlinks{display:none}.navfold{display:block}}
 footer{margin-top:72px;padding:40px 0 48px;background:#F0F3F2;border-top:1px solid var(--line)}
 .foot{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.footl img{height:50px;width:auto;margin-bottom:8px}
+.footl img{height:60px;width:auto;margin-bottom:8px}
 .footl p{font-size:13px;color:var(--muted);line-height:1.6}
 .footlinks{display:flex;gap:6px 20px;flex-wrap:wrap}
 .footlinks a{color:#164CBD;font-size:13px}
