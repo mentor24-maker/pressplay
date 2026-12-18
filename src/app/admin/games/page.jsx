@@ -82,7 +82,14 @@ export default async function AdminGames({ searchParams }) {
                 ))}
               </ul>
             )}
-            <GameButtons id={g.id} status={g.status} can={can} approve={g.type === "satire"} />
+            {g.type === "predict" && Array.isArray(g.payload?.options) && (
+              <p className="sub" style={{ margin: "0 0 8px" }}>
+                Options: {g.payload.options.join(" / ")}. Decision due {g.payload.answer_date || "(no date)"}.{" "}
+                {Number.isInteger(g.payload.outcome) ? <strong>Result recorded: {g.payload.options[g.payload.outcome]}.</strong> : "No result recorded yet."}
+              </p>
+            )}
+            <GameButtons id={g.id} status={g.status} can={can} approve={g.type === "satire"}
+              predict={g.type === "predict" && Array.isArray(g.payload?.options) ? { options: g.payload.options, outcome: g.payload.outcome, note: g.payload.outcome_note } : null} />
           </article>
         );
       })}
