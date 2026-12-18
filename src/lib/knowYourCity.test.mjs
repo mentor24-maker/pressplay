@@ -58,16 +58,17 @@ test("publicQuiz keeps only what the page needs and drops bad questions and link
 
 test("approving a draft publishes it and reads it back", async () => {
   const db = fakeDb([quiz()]);
-  const r = await approveKnowYourCity(db, "1", Date.parse("2026-12-16T18:00:00Z"));
+  const r = await approveKnowYourCity(db, "1", "user-7", Date.parse("2026-12-16T18:00:00Z"));
   assert.deepEqual(r, { ok: true });
   assert.equal(db.rows[0].status, "published");
   assert.equal(db.rows[0].published_at, "2026-12-16T18:00:00.000Z");
+  assert.equal(db.rows[0].approved_by, "user-7");
 });
 
 test("approving refuses anything that is not a Know Your City draft", async () => {
   const db = fakeDb([quiz({ id: 2, status: "published" }), quiz({ id: 3, payload: { local: true, format: "headline", questions: [q()] } })]);
   for (const id of ["2", "3", "99", "abc", "-1", ""]) {
-    const r = await approveKnowYourCity(db, id);
+    const r = await approveKnowYourCity(db, id, "user-7");
     assert.equal(r.ok, false, `id ${id}`);
   }
   assert.equal(db.rows[0].status, "published");
@@ -75,8 +76,8 @@ test("approving refuses anything that is not a Know Your City draft", async () =
 });
 
 test("a failed or lost write says so", async () => {
-  assert.equal((await approveKnowYourCity(fakeDb([quiz()], { failUpdate: true }), 1)).ok, false);
-  const lost = await approveKnowYourCity(fakeDb([quiz()], { loseUpdate: true }), 1);
+  assert.equal((await approveKnowYourCity(fakeDb([quiz()], { failUpdate: true }), 1, "user-7")).ok, false);
+  const lost = await approveKnowYourCity(fakeDb([quiz()], { loseUpdate: true }), 1, "user-7");
   assert.equal(lost.ok, false);
   assert.match(lost.error, /was not published/);
 });
@@ -90,4 +91,11 @@ test("the page shows the newest published quiz; drafts are never shown", async (
   assert.equal((await latestKnowYourCity(db)).id, 2);
   assert.deepEqual((await draftKnowYourCity(db)).map((g) => g.id), [3]);
   assert.equal(await latestKnowYourCity(fakeDb([quiz()])), null);
+});
+
+test("approving without an approver is refused and changes nothing", async () => {
+  const db = fakeDb([quiz()]);
+  for (const who of [undefined, null, ""]) assert.equal((await approveKnowYourCity(db, 1, who)).ok, false);
+  assert.equal(db.rows[0].status, "draft");
+  assert.equal(db.rows[0].approved_by, undefined);
 });

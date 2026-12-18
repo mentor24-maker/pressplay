@@ -4,7 +4,7 @@ import { adminGate } from "../gate";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPages() {
-  const { refused } = await adminGate({ needDb: false });
+  const { refused } = await adminGate({ page: "pages", needDb: false });
   if (refused) return refused;
   return (
     <>

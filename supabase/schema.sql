@@ -203,6 +203,17 @@ create policy "stories are public" on stories for select using (true);
 alter table story_bodies enable row level security;
 revoke all on story_bodies from anon, authenticated;
 
+-- staff (PP-46): who may use /admin and as what. Private the same way: only the
+-- server's master key reads or writes it. Until the Users page (PP-47) exists,
+-- a row is added by hand in the Supabase dashboard.
+create table if not exists staff (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  role       text not null check (role in ('admin','editor')),
+  created_at timestamptz not null default now()
+);
+alter table staff enable row level security;
+revoke all on staff from anon, authenticated;
+
 -- failed_links: private the same way (RLS on, no policy, no grants).
 alter table failed_links enable row level security;
 revoke all on failed_links from anon, authenticated;
