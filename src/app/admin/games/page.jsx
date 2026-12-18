@@ -11,8 +11,7 @@ import {
   GAME_TYPES, GAME_STATUSES, TYPE_LABELS, STATUS_LABELS,
 } from "@/lib/adminGames";
 import { adminGate } from "../gate";
-import { publishAction, unpublishAction, retireAction } from "./actions";
-import ConfirmButton from "./ConfirmButton";
+import GameButtons from "./GameButtons";
 
 export const dynamic = "force-dynamic";
 
@@ -73,29 +72,7 @@ export default async function AdminGames({ searchParams }) {
                 From <a href={story.url} target="_blank" rel="noreferrer">{story.title}</a>{story.source ? ` · ${story.source}` : ""}
               </p>
             )}
-            <div style={{ display: "flex", gap: 8 }}>
-              {can.publish && (
-                <form action={publishAction}>
-                  <input type="hidden" name="id" value={g.id} />
-                  <input type="hidden" name="status" value={g.status} />
-                  <button type="submit" className="btn">Publish</button>
-                </form>
-              )}
-              {can.unpublish && (
-                <form action={unpublishAction}>
-                  <input type="hidden" name="id" value={g.id} />
-                  <input type="hidden" name="status" value={g.status} />
-                  <ConfirmButton message="Unpublish this game? It leaves the public site.">Unpublish</ConfirmButton>
-                </form>
-              )}
-              {can.retire && (
-                <form action={retireAction}>
-                  <input type="hidden" name="id" value={g.id} />
-                  <input type="hidden" name="status" value={g.status} />
-                  <ConfirmButton message="Retire this game? It leaves the public site for good.">Retire</ConfirmButton>
-                </form>
-              )}
-            </div>
+            <GameButtons id={g.id} status={g.status} can={can} />
           </article>
         );
       })}

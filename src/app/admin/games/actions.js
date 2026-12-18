@@ -1,5 +1,5 @@
 "use server";
-/** The Games manager's writes (PP-48): publish, unpublish, retire. Each checks the sign-in and the staff role itself (PP-46), since a server action is a separate request, and throws the plain error on failure. */
+/** The Games manager's writes (PP-48): publish, unpublish, retire. Each checks the sign-in and the staff role itself (PP-46), since a server action is a separate request, and returns { error } or { message } (never throws: a production build hides a thrown message, so staff would see a crash page). */
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal } from "@/lib/adminAuth";
@@ -9,23 +9,29 @@ import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame } from "@/lib/adminGames";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 
-async function run(change, formData) {
+async function run(change, done, formData) {
   const settings = supabaseSettings();
-  if (!settings.url || !settings.anonKey) throw new Error("Supabase is not connected.");
+  if (!settings.url || !settings.anonKey) return { error: "Supabase is not connected." };
   const user = await currentUser();
-  if (adminRefusal({ ...settings, user })) throw new Error("Sign-in required.");
+  if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
   const supabase = supabaseAdmin();
-  if (!supabase) throw new Error("Supabase is not connected.");
+  if (!supabase) return { error: "Supabase is not connected." };
   const role = await staffRoleOf(user, supabase);
-  if (!canApprove(role)) throw new Error(role ? "Your role may not change games." : "Your account has no staff role.");
+  if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
   const expected = formData.get("status");
-  const res = await change(supabase, formData.get("id"), { userId: user.id, expected: typeof expected === "string" && expected ? expected : undefined });
-  if (!res.ok) throw new Error(res.error);
+  let res;
+  try {
+    res = await change(supabase, formData.get("id"), { userId: user.id, expected: typeof expected === "string" && expected ? expected : undefined });
+  } catch (e) {
+    return { error: `Could not change the game: ${e?.message || "unknown error"}` };
+  }
+  if (!res.ok) return { error: res.error };
   revalidatePath("/admin/games");
   revalidatePath("/admin");
   revalidatePath(PAGE_PATH);
+  return { message: done };
 }
 
-export async function publishAction(formData) { return run(publishGame, formData); }
-export async function unpublishAction(formData) { return run(unpublishGame, formData); }
-export async function retireAction(formData) { return run(retireGame, formData); }
+export async function publishAction(_prev, formData) { return run(publishGame, "Published.", formData); }
+export async function unpublishAction(_prev, formData) { return run(unpublishGame, "Unpublished.", formData); }
+export async function retireAction(_prev, formData) { return run(retireGame, "Retired.", formData); }
