@@ -8,7 +8,7 @@ import { adminRefusal, REGISTER_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
-import { checkInvite, checkChange, normalizeEmail, needsInviteAgain } from "@/lib/staffUsers";
+import { checkInvite, checkChange, normalizeEmail, needsInviteAgain, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
 async function requireAdmin() {
@@ -64,7 +64,9 @@ export async function inviteStaff(_previous, formData) {
     const gate = await requireAdmin();
     if (gate.error) return gate;
     if (!checked.ok) return { error: checked.error };
-    const { supabase } = gate;
+    const { supabase, user } = gate;
+    const self = checkSelfInvite(user.email, checked.email);
+    if (!self.ok) return { error: self.error };
     const existing = await findAuthUser(supabase, checked.email);
     const staff = await allStaff(supabase);
     const onStaff = !!existing && staff.some((s) => s.user_id === existing.id);
@@ -125,6 +127,11 @@ async function change(formData, newRole) {
     const staff = await allStaff(supabase);
     const verdict = checkChange({ actorId: user.id, targetId, newRole, staff });
     if (!verdict.ok) return { error: verdict.error };
+    if (newRole !== "admin") {
+      // Demoting or removing someone the STAFF_ADMIN_EMAILS setting makes an admin would report success and change nothing.
+      const { data: account } = await supabase.auth.admin.getUserById(targetId);
+      if (isListedAdmin(account?.user?.email, process.env.STAFF_ADMIN_EMAILS)) return { error: LISTED_ADMIN_MESSAGE };
+    }
     if (newRole === null) {
       const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
       if (error) return { error: `Access was not removed: ${error.message}` };

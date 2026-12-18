@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain } from "./staffUsers.js";
+import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed } from "./staffUsers.js";
 
 const staff = [
   { user_id: "a1", role: "admin" },
@@ -73,9 +73,34 @@ test("hasInviteLink: needs a token and type=invite", () => {
   }
 });
 
-test("needsInviteAgain: an account that never signed in is invited again; one that has a password is not", () => {
-  assert.equal(needsInviteAgain({ id: "a", last_sign_in_at: null }), true);
+test("needsInviteAgain: only an unconfirmed account is invited again", () => {
+  assert.equal(needsInviteAgain({ id: "a", email_confirmed_at: null, last_sign_in_at: null }), true);
   assert.equal(needsInviteAgain({ id: "a" }), true);
-  assert.equal(needsInviteAgain({ id: "a", last_sign_in_at: "2026-12-01T00:00:00Z" }), false);
+  // made by hand in the dashboard: confirmed, never signed in -> cannot be invited again
+  assert.equal(needsInviteAgain({ id: "a", email_confirmed_at: "2026-12-01T00:00:00Z", last_sign_in_at: null }), false);
+  // link worked, password step failed: confirmed and signed in
+  assert.equal(needsInviteAgain({ id: "a", email_confirmed_at: "2026-12-01T00:00:00Z", last_sign_in_at: "2026-12-01T00:00:00Z" }), false);
   assert.equal(needsInviteAgain(null), false);
 });
+
+test("isListedAdmin: matches STAFF_ADMIN_EMAILS case-insensitively", () => {
+  assert.equal(isListedAdmin("Boss@X.com", "a@y.com, boss@x.com"), true);
+  assert.equal(isListedAdmin("other@x.com", "boss@x.com"), false);
+  assert.equal(isListedAdmin("boss@x.com", undefined), false);
+  assert.equal(isListedAdmin("", "boss@x.com"), false);
+});
+
+test("checkSelfInvite: refuses the caller's own email", () => {
+  assert.equal(checkSelfInvite("Me@x.com", " me@x.com ").ok, false);
+  assert.equal(checkSelfInvite("me@x.com", "you@x.com").ok, true);
+  assert.equal(checkSelfInvite(undefined, "you@x.com").ok, true);
+});
+
+test("retryAllowed: only the session the first try created", () => {
+  assert.equal(retryAllowed("u1", "u1"), true);
+  assert.equal(retryAllowed("u1", "u2"), false);
+  assert.equal(retryAllowed(undefined, "u1"), false);
+  assert.equal(retryAllowed("u1", undefined), false);
+  assert.equal(retryAllowed("", ""), false);
+});
+

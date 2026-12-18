@@ -4,7 +4,7 @@
  * Plain functions, no `@/` imports, so `node --test` can load it. The Users
  * page and its server actions call these before they write anything.
  */
-import { ROLES } from "./staffRole.js";
+import { ROLES, parseAdminEmails } from "./staffRole.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const INVALID_INVITE_MESSAGE = "This invite link is not valid any more. Ask an admin to invite you again.";
@@ -67,7 +67,28 @@ export function hasInviteLink({ token_hash, type }) {
   return typeof token_hash === "string" && token_hash.length > 0 && type === "invite";
 }
 
-/** An account that was invited but never signed in has no password yet, so inviting it again must send a fresh invite email. */
+/** An account whose email is not confirmed has not accepted its invite, so it has no password yet: inviting it again sends a fresh invite email. A confirmed account (even one made by hand, or never signed in) cannot be invited again; it takes the "has an account" path. */
 export function needsInviteAgain(authUser) {
-  return !!authUser && !authUser.last_sign_in_at;
+  return !!authUser && !authUser.email_confirmed_at;
+}
+
+/** Is this email an admin through the STAFF_ADMIN_EMAILS setting (which a staff row cannot override down)? */
+export function isListedAdmin(email, setting) {
+  const clean = normalizeEmail(email);
+  return !!clean && parseAdminEmails(setting).includes(clean);
+}
+
+/** Refuses an admin inviting their own email (a staff row would override their STAFF_ADMIN_EMAILS admin role). */
+export function checkSelfInvite(actorEmail, inviteEmail) {
+  if (normalizeEmail(actorEmail) && normalizeEmail(actorEmail) === normalizeEmail(inviteEmail)) {
+    return { ok: false, error: "That is your own email address. You cannot invite yourself." };
+  }
+  return { ok: true };
+}
+
+export const LISTED_ADMIN_MESSAGE = "That person is an admin through the STAFF_ADMIN_EMAILS setting, so changing their role or removing them here would do nothing. Change that setting instead.";
+
+/** May the register retry go ahead? Only for the very session the first try created: the cookie it set holds that user's id. */
+export function retryAllowed(cookieUserId, sessionUserId) {
+  return typeof cookieUserId === "string" && cookieUserId.length > 0 && cookieUserId === sessionUserId;
 }
