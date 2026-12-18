@@ -8,6 +8,7 @@
   "githubRepo": "mentor24-maker/pressplay",
   "dopplerProject": "pressplay",
   "dopplerConfig": "dev",
+  "dopplerLaneTokenFile": "~/.config/spirality/pressplay-lanes.doppler-token",
   "launchdPrefix": "com.pressplay",
   "logDir": "~/loop-logs",
   "mergePhrases": [
