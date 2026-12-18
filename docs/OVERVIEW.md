@@ -404,7 +404,24 @@ status but retired); Unpublish and Retire ask "Are you sure?". A button only
 applies if the game is still in the status it was shown in; otherwise a plain
 error shows and nothing changes. This is the one publish path
 (`src/lib/adminGames.js`); the dashboard's "Drafts waiting" counts every draft
-game. Editing a game's questions is the next slice (PP-50).
+game.
+
+**Editing a drafted game** (PP-50). A game's title in the list opens
+`/admin/games/<id>`, a form for fixing the AI's draft before publishing: a
+quiz question's wording, options, right answer and explanation (or a headline
+quiz's blanked headline, answer and wrong options), a predict question's
+options and answer date, a poll's question and choices, and the text of a
+satire round's invented headlines. Only what is there is edited (no adding or
+removing), and what the drafter keeps for itself (source, link, model, a
+headline's kind, the real headlines) is left as it was. **Only a draft or
+approved game can be saved**: readers may have played a published one, and a
+changed answer would change their score, so a published or retired game shows
+"Unpublish it first to edit it." Save checks the sign-in and role itself, then
+`editGame` in `src/lib/adminGames.js` checks the contents (no empty question,
+two or more different options, a right answer that points at one of them, an
+explanation not emptied) and reads the row back after writing; a refusal says
+what is wrong in plain words, e.g. "Question 2 has no right answer.", and
+writes nothing. The same page has the Publish button.
 
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then

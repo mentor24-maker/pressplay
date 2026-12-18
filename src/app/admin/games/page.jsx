@@ -65,7 +65,7 @@ export default async function AdminGames({ searchParams }) {
               <span>Drafted {formatStoryTime(g.created_at)}</span>
               {g.published_at && <span>Published {formatStoryTime(g.published_at)}</span>}
             </div>
-            <h3 style={{ margin: "0 0 4px" }}>{title}</h3>
+            <h3 style={{ margin: "0 0 4px" }}><Link href={`/admin/games/${g.id}`}>{title}</Link></h3>
             <p className="sub" style={{ margin: "0 0 8px" }}>{preview}</p>
             {story?.title && (
               <p className="sub" style={{ margin: "0 0 8px" }}>
