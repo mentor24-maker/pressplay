@@ -1,3 +1,5 @@
+import Link from "next/link";
+import GameCards from "@/components/GameCards";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
@@ -30,7 +32,7 @@ export default async function Home() {
     .from("stories")
     .select("id,title,url,source,category,snippet,published_at,attention")
     .order("attention", { ascending: false })
-    .limit(20);
+    .limit(6);
 
   // A failed query returns data:null, which is indistinguishable from an empty
   // table unless we look at `error`. Say which it is — a silent empty page sent
@@ -54,34 +56,72 @@ export default async function Home() {
     );
   }
 
+  const list = stories ?? [];
   return (
-    <main className="wrap">
-      <h1>Today&apos;s most viral stories, curated.</h1>
-      <p className="sub">
-        Pulled from your feed list, ranked by attention. Next step: attach one game per story.
-      </p>
-      {(stories ?? []).map((s) => (
-        <article className="story" key={s.id}>
-          <div className="meta">
-            <span className="chip">{categoryLabel(s.category)}</span>
-            <span className="att">Attention {s.attention}</span>
-            <span>{s.source}</span>
-            {formatStoryTime(s.published_at) && <span>· {formatStoryTime(s.published_at)}</span>}
+    <main>
+      <section className="hero wrap">
+        <div className="herotext">
+          <p className="kicker">Your daily dose of discovery</p>
+          <h1 className="herotitle">Don’t just<br />read the news.<br /><span>Press play.</span></h1>
+          <p className="herosub">Discover what matters. Test what you know. Make your call. Get closer to your community.</p>
+          <div className="herobtns">
+            <Link className="pbtn primary" href="#games">Play today’s challenges →</Link>
+            <Link className="pbtn" href="#news">Explore the news</Link>
           </div>
-          <h3>{s.title}</h3>
-          {s.snippet && <p className="snippet">{s.snippet}</p>}
-          <p style={{ marginTop: 8 }}>
-            <a href={s.url} target="_blank" rel="noreferrer">Read the original →</a>
+          <p className="fineprint">Free quiz practice · Source links · Points for learning</p>
+        </div>
+        <div className="heropic">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/home/hero.jpg" alt="A coffee, newspaper and colorful quiz cards for a thoughtful morning routine" />
+          <span className="herotag">A little curiosity. A daily habit. ▶</span>
+        </div>
+      </section>
+
+      <div className="wrap">
+        <div className="catstrip">
+          {["World & local", "Business & technology", "Science & discovery", "Sports & culture", "Know your news"].map((c) => <span key={c}>{c}</span>)}
+        </div>
+      </div>
+
+      <section className="wrap homesec" id="games">
+        <div className="sechead">
+          <div>
+            <p className="kicker">Ways to play</p>
+            <h2>Make curiosity a habit.</h2>
+          </div>
+          <p className="secnote">Daily knowledge. Future outcomes. Local pride. Start with a reviewed starter edition.</p>
+        </div>
+        <GameCards />
+      </section>
+
+      <section className="wrap homesec" id="news">
+        <div className="sechead">
+          <div>
+            <p className="kicker">A curated window on the world</p>
+            <h2>Fresh from the sources.</h2>
+          </div>
+          <p className="secnote">Brief feed excerpts, clear publication labels, and a direct path to the original reporting.</p>
+        </div>
+        <div className="newsgrid">
+          {list.map((s) => (
+            <article className="newscard" key={s.id}>
+              <span className="chip">{categoryLabel(s.category)}</span>
+              <p className="newsmeta">{s.source}{formatStoryTime(s.published_at) ? ` · ${formatStoryTime(s.published_at)}` : ""}</p>
+              <h3>{s.title}</h3>
+              {s.snippet && <p className="snippet">{s.snippet}</p>}
+              <a href={s.url} target="_blank" rel="noreferrer">Read the source ↗</a>
+            </article>
+          ))}
+        </div>
+        {!list.length && (
+          <p>
+            The <code>stories</code> table on <code>{host}</code> is empty — run{" "}
+            <code>npm run ingest</code>. (The query itself succeeded, so the
+            connection and schema are fine.)
           </p>
-        </article>
-      ))}
-      {!stories?.length && (
-        <p>
-          The <code>stories</code> table on <code>{host}</code> is empty — run{" "}
-          <code>npm run ingest</code>. (The query itself succeeded, so the
-          connection and schema are fine.)
-        </p>
-      )}
+        )}
+        <p className="fineprint">Short excerpts are supplied by the source, not independent verification. Read the original reporting.</p>
+      </section>
     </main>
   );
 }
