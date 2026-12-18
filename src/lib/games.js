@@ -15,7 +15,7 @@ export const GAMES = Object.freeze([
     blurb: "Five questions. Thoughtful explanations. One smarter daily ritual.",
     image: "/home/daily-quiz.jpg",
     color: "#EDF2FF",
-    href: null,
+    href: "/daily-news-quiz",
   },
   {
     slug: "what-happens-next",
