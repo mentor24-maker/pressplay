@@ -57,5 +57,7 @@ export async function recordOutcomeAction(_prev, formData) {
 export async function editGameAction(_prev, formData) {
   const fields = {};
   for (const [k, v] of formData.entries()) if (typeof v === "string") fields[k] = v;
-  return run((supabase, id, opts) => editGame(supabase, id, { fields, expected: opts.expected }), "Saved.", formData);
+  const res = await run((supabase, id, opts) => editGame(supabase, id, { fields, expected: opts.expected }), "Saved.", formData);
+  // A refused save hands back what was typed, so the form keeps it (React resets a form after its action).
+  return res.error ? { ...res, values: fields, nonce: Date.now() } : res;
 }

@@ -5,7 +5,7 @@ import { listGames, summarizeGame, actionsFor, publishGame, unpublishGame, retir
 const game = (extra = {}) => ({ id: 1, type: "quiz", status: "draft", payload: { title: "T", questions: [{ question: "Q?" }] }, created_at: "2026-12-16T10:00:00Z", published_at: null, ...extra });
 
 /** A tiny in-memory `games` table with the query shapes this module uses. */
-function fakeDb(rows, { failUpdate = false, loseUpdate = false, failRead = false } = {}) {
+function fakeDb(rows, { failUpdate = false, loseUpdate = false, failRead = false, reorderKeys = false } = {}) {
   const t = rows.map((r) => structuredClone(r));
   const log = [];
   return {
@@ -29,7 +29,8 @@ function fakeDb(rows, { failUpdate = false, loseUpdate = false, failRead = false
           if (failUpdate) return { data: null, error: { message: "boom" } };
           if (loseUpdate) return { data: [], error: null };
           hit.forEach((r) => Object.assign(r, q.patch));
-          return { data: hit.map((r) => ({ ...r })), error: null };
+          const rev = (v) => Array.isArray(v) ? v.map(rev) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).reverse().map((k) => [k, rev(v[k])])) : v;
+          return { data: hit.map((r) => (reorderKeys ? rev({ ...r }) : { ...r })), error: null };
         }
         hit = [...hit].sort((x, y) => y.id - x.id);
         if (q.range) hit = hit.slice(q.range[0], q.range[1] + 1);
@@ -262,4 +263,27 @@ test("an unknown payload shape is refused, and getGame reads one game", async ()
   assert.equal((await getGame(db, "1")).game.id, 1);
   assert.equal((await getGame(db, "9")).missing, true);
   assert.equal((await getGame(db, "x")).missing, true);
+});
+
+test("a neighborhood quiz (clue and place, no question) can be edited, and place follows the right option", async () => {
+  const hood = () => game({ payload: { local: true, questions: [
+    { clue: "Crash closes road in _____", place: "Aurora", options: ["Aurora", "Golden", "Lakewood"], answer: 0, story_guid: "g", source: "S", url: "u" },
+  ] } });
+  const same = { "q0.question": "Crash closes road in _____", "q0.opt0": "Aurora", "q0.opt1": "Golden", "q0.opt2": "Lakewood", "q0.answer": "0" };
+  const db = fakeDb([hood()]);
+  assert.equal((await editGame(db, 1, { fields: same })).ok, true);
+  assert.deepEqual(db.rows[0].payload.questions[0], hood().payload.questions[0]);
+  const db2 = fakeDb([hood()]);
+  assert.equal((await editGame(db2, 1, { fields: { ...same, "q0.question": "Fire closes road in _____", "q0.answer": "1" } })).ok, true);
+  const q = db2.rows[0].payload.questions[0];
+  assert.equal(q.clue, "Fire closes road in _____");
+  assert.equal(q.place, "Golden");
+  assert.equal("question" in q, false);
+  assert.match((await editGame(fakeDb([hood()]), 1, { fields: { ...same, "q0.question": "Crash in Aurora" } })).error, /still shows the right place/);
+});
+
+test("a good save is not reported as lost when the database reorders keys", async () => {
+  const db = fakeDb([game({ payload: { questions: [{ question: "Q?", options: ["a", "b"], answer: 0 }] } })], { reorderKeys: true });
+  const r = await editGame(db, 1, { fields: { "q0.question": "Q?", "q0.opt0": "a", "q0.opt1": "b", "q0.answer": "0", "q0.explanation": "New." } });
+  assert.deepEqual(r, { ok: true });
 });

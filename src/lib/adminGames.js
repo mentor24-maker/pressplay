@@ -192,6 +192,8 @@ function editQuestions(payload, f) {
   for (let i = 0; i < payload.questions.length; i++) {
     const old = payload.questions[i] && typeof payload.questions[i] === "object" ? payload.questions[i] : {};
     const who = `Question ${i + 1}`;
+    // A neighborhood quiz question (localNeighborhood.js) has a `clue` and a `place`, not a `question`.
+    const hood = typeof old.clue === "string" && typeof old.question !== "string";
     const question = clean(f[`q${i}.question`]);
     if (!question) return { error: `${who} is empty.` };
     const options = readList(f, `q${i}.opt`, Array.isArray(old.options) ? old.options.length : 0);
@@ -202,6 +204,12 @@ function editQuestions(payload, f) {
     if (answer === null || answer >= options.length) return { error: `${who} has no right answer.` };
     const explanation = clean(f[`q${i}.explanation`]);
     if (clean(old.explanation) && !explanation) return { error: `${who} has lost its explanation.` };
+    if (hood) {
+      const place = options[answer];
+      if (question.toLowerCase().includes(place.toLowerCase())) return { error: `${who}'s clue still shows the right place.` };
+      out.push({ ...old, clue: question, options, answer, place });
+      continue;
+    }
     out.push({ ...old, question, options, answer, ...(clean(old.explanation) || explanation ? { explanation } : {}) });
   }
   return { payload: { ...payload, questions: out } };
@@ -272,6 +280,13 @@ export function applyEdit(game, fields) {
   return EDITORS[shape](game.payload, fields && typeof fields === "object" ? fields : {});
 }
 
+/** JSON with keys sorted, so two payloads compare equal even when Postgres jsonb stored the keys in another order. */
+function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
 /**
  * Save an edit: only a draft or approved game, checked first, written guarded
  * on the status it was shown in, then read back. Returns { ok: true } or
@@ -290,7 +305,7 @@ export async function editGame(supabase, id, { fields, expected } = {}) {
   if (res.error) return { ok: false, error: res.error };
   const up = await supabase.from("games").update({ payload: res.payload }).eq("id", gameId).eq("status", g.status).select("id,payload");
   if (up.error) return { ok: false, error: `could not save game ${gameId}: ${up.error.message}` };
-  if (!up.data || up.data.length !== 1 || JSON.stringify(up.data[0].payload) !== JSON.stringify(res.payload)) {
+  if (!up.data || up.data.length !== 1 || canonical(up.data[0].payload) !== canonical(res.payload)) {
     return { ok: false, error: `game ${gameId} was not saved (it changed underneath this click)` };
   }
   return { ok: true };
