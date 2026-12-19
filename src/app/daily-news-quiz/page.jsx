@@ -8,6 +8,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { latestDailyNewsQuiz } from "@/lib/dailyNewsQuiz";
 import KnowYourCityGame from "../know-your-city/KnowYourCityGame";
+import RegisterToPlay from "@/components/RegisterToPlay";
 
 export const revalidate = 300; // re-render at most every 5 minutes
 export const metadata = { title: "Daily News Quiz — PressPlay Today" };
@@ -27,7 +28,7 @@ export default async function DailyNewsQuiz() {
       {!supabase && <p>Supabase is not connected, so there is no quiz to show.</p>}
       {failure && <div className="setup"><p><strong>The quiz could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !quiz && <p>No quiz is ready yet. Check back soon.</p>}
-      {quiz && <KnowYourCityGame questions={quiz.questions} name="Daily News Quiz" />}
+      {quiz && <RegisterToPlay path="/daily-news-quiz"><KnowYourCityGame questions={quiz.questions} name="Daily News Quiz" /></RegisterToPlay>}
     </main>
   );
 }

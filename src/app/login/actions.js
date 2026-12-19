@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { checkLogin, isWrongLogin, WRONG_LOGIN_MESSAGE, SIGNIN_TROUBLE_MESSAGE } from "@/lib/playerAuth";
+import { checkLogin, isWrongLogin, safeReturnPath, WRONG_LOGIN_MESSAGE, SIGNIN_TROUBLE_MESSAGE } from "@/lib/playerAuth";
 
 export async function signInPlayer(_previous, formData) {
   const checked = checkLogin({ email: formData.get("email"), password: String(formData.get("password") || "") });
@@ -22,7 +22,7 @@ export async function signInPlayer(_previous, formData) {
       await admin.from("profiles").upsert({ id: user.id, display_name: name || checked.email.split("@")[0] });
     }
   }
-  redirect("/games");
+  redirect(safeReturnPath(formData.get("next")));
 }
 
 /** Signs out; the header (a client component) then refreshes itself. */
