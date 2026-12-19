@@ -1,0 +1,81 @@
+/** Admin Players (PP-62): the people who registered to play. Admins only; block, unblock or remove a player. Staff never show here. */
+import { adminGate } from "../gate";
+import { PlayerButtons } from "./PlayerForms";
+import { buildPlayers } from "@/lib/adminPlayers";
+import { parseAdminEmails } from "@/lib/staffRole";
+
+export const dynamic = "force-dynamic";
+
+const when = (v) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" }) : "never");
+
+async function allProfiles(supabase) {
+  const list = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("profiles").select("id, display_name, created_at").order("id").range(from, from + 999);
+    if (error) return { error };
+    list.push(...data);
+    if (data.length < 1000) return { data: list };
+  }
+}
+
+async function allAccounts(supabase) {
+  const list = [];
+  for (let page = 1; page <= 200; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(error.message);
+    list.push(...data.users);
+    if (data.users.length < 200) return list;
+  }
+  throw new Error("there are more than 40,000 accounts, so the list would be incomplete");
+}
+
+export default async function AdminPlayers({ searchParams }) {
+  const { refused, supabase } = await adminGate({ page: "players" });
+  if (refused) return refused;
+  const q = String((await searchParams)?.q || "").slice(0, 100);
+  const [profiles, staff] = await Promise.all([
+    allProfiles(supabase),
+    supabase.from("staff").select("user_id"),
+  ]);
+  if (profiles.error) return <><h1>Players</h1><p role="alert"><strong>Could not read the players: {profiles.error.message}</strong></p></>;
+  if (staff.error) return <><h1>Players</h1><p role="alert"><strong>Could not read the staff list: {staff.error.message}</strong></p></>;
+  let accounts;
+  try {
+    accounts = await allAccounts(supabase);
+  } catch (e) {
+    return <><h1>Players</h1><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
+  }
+  const rows = buildPlayers({
+    accounts,
+    profiles: profiles.data || [],
+    staffIds: new Set((staff.data || []).map((s) => s.user_id)),
+    adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS),
+    query: q,
+  });
+  return (
+    <>
+      <h1>Players</h1>
+      <p className="sub">People who registered to play. Blocking stops a player signing in; removing deletes their account for good. Staff are managed on the Users page.</p>
+      <form method="get" style={{ display: "flex", gap: 8, margin: "12px 0" }}>
+        <input type="search" name="q" defaultValue={q} placeholder="Search by name or email" aria-label="Search players" style={{ width: 280 }} />
+        <button type="submit">Search</button>
+        {q && <a href="/admin/players">Clear</a>}
+      </form>
+      <table style={{ borderCollapse: "collapse", width: "100%" }}>
+        <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last sign-in</th><th align="left">Actions</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} style={{ borderTop: "1px solid #ddd" }}>
+              <td>{r.name}{r.blocked ? " (blocked)" : ""}</td>
+              <td>{r.email}</td>
+              <td>{when(r.joined)}</td>
+              <td>{when(r.lastSignIn)}</td>
+              <td><PlayerButtons userId={r.id} blocked={r.blocked} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && <p className="sub">{q ? "No players match that search." : "No one has registered to play yet."}</p>}
+    </>
+  );
+}
