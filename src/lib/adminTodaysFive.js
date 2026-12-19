@@ -56,7 +56,7 @@ export async function savePicks(db, { day, guids, userId, now = Date.now() }) {
   // The stories' real times come from the database, never from the form.
   let known = new Map();
   if (chosen.length) {
-    const found = await db.from("stories").select("guid,published_at,category").in("guid", [...new Set(chosen.map((p) => p.story_guid))]);
+    const found = await db.from("stories").select("guid,published_at,category,hidden_at").in("guid", [...new Set(chosen.map((p) => p.story_guid))]);
     if (found.error) return { ok: false, error: `Could not look up the stories: ${found.error.message || "unknown error"}` };
     known = new Map((found.data || []).map((s) => [s.guid, s]));
   }
@@ -64,6 +64,7 @@ export async function savePicks(db, { day, guids, userId, now = Date.now() }) {
   const picks = chosen.map((p) => {
     const s = known.get(p.story_guid);
     if (!s) extra.push(`Story "${p.story_guid}" was not found.`);
+    else if (s.hidden_at) extra.push(`Story "${p.story_guid}" is hidden.`);
     else if (s.category !== "top") extra.push(`Story "${p.story_guid}" is not a top story.`);
     return { ...p, published_at: s ? s.published_at : null };
   });
