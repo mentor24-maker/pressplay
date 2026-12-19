@@ -31,6 +31,7 @@ export default async function Home() {
   const { data: stories, error } = await supabase
     .from("stories")
     .select("id,title,url,source,category,snippet,published_at,attention")
+    .is("hidden_at", null)
     .order("attention", { ascending: false })
     .limit(6);
 

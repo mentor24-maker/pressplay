@@ -143,6 +143,7 @@ export async function localStories(supabase, now = Date.now(), limit = MAX_STORI
     .eq("category", LOCAL_CATEGORY)
     .gte("published_at", since)
     .lte("published_at", until)
+    .is("hidden_at", null)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
     .limit(limit);

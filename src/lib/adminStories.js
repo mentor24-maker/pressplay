@@ -54,3 +54,29 @@ export async function readInPages(values, query, { batch = 50, pageRows = PAGE_R
   }
   return { rows };
 }
+
+/**
+ * Hide or unhide one story (PP-56). Sets `hidden_at` to now (hide) or null
+ * (unhide) on the one row, then READS IT BACK and says so if the value did
+ * not stick, never a success on an unchecked write.
+ *
+ * Returns { ok: true } or { ok: false, error }. Never throws on a database
+ * error. No `@/` imports, so `node --test` can load it with a fake client.
+ *
+ * @param {object} supabase
+ * @param {string} guid  the story's guid
+ * @param {boolean} hide true to hide, false to show again
+ * @param {() => Date} [now]
+ */
+export async function setStoryHidden(supabase, guid, hide, now = () => new Date()) {
+  if (typeof guid !== "string" || !guid) return { ok: false, error: "No story was named." };
+  const value = hide ? now().toISOString() : null;
+  const wrote = await supabase.from("stories").update({ hidden_at: value }).eq("guid", guid).select("guid");
+  if (wrote.error) return { ok: false, error: `Could not ${hide ? "hide" : "unhide"} the story: ${wrote.error.message}` };
+  if (!wrote.data || !wrote.data.length) return { ok: false, error: "That story no longer exists." };
+  const back = await supabase.from("stories").select("hidden_at").eq("guid", guid).maybeSingle();
+  if (back.error) return { ok: false, error: `The change was sent but could not be read back: ${back.error.message}` };
+  const stuck = back.data && (hide ? !!back.data.hidden_at : back.data.hidden_at == null);
+  if (!stuck) return { ok: false, error: `The story did not ${hide ? "hide" : "unhide"}: the database still shows the old value.` };
+  return { ok: true };
+}

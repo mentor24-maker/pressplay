@@ -107,6 +107,7 @@ export async function nationalStories(supabase, now = Date.now(), limit = MAX_ST
     .select("id,guid,category,title,snippet,source,url,published_at,attention")
     .gte("published_at", since)
     .lte("published_at", until)
+    .is("hidden_at", null)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
     .limit(limit * 4);

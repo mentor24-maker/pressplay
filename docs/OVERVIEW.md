@@ -251,7 +251,7 @@ columns).
 
 | Table | What it is for | Used by anything today? |
 |---|---|---|
-| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five. | **Yes.** Ingestion writes it; the homepage reads it. |
+| `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five, or are hidden. Staff can hide a story from the public site (`hidden_at`); ingestion never un-hides it. | **Yes.** Ingestion writes it; the homepage reads it. |
 | `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. | No. |
 | `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played. | No. |
 | `plays` | One row each time a player plays a game: their answer, whether it was right, the points earned. A player can play each game only once. | No. |

@@ -18,7 +18,7 @@ function fakeDb(seed = {}, { fail = {}, now = NOW } = {}) {
   const calls = [];
   const from = (table) => {
     const q = { op: "select", filters: [], orders: [], range: null, limit: null, single: false };
-    const match = (r) => q.filters.every(([kind, c, v]) => (kind === "eq" ? r[c] === v : kind === "gte" ? r[c] >= v : r[c] <= v));
+    const match = (r) => q.filters.every(([kind, c, v]) => (kind === "is" ? (r[c] ?? null) === v : kind === "eq" ? r[c] === v : kind === "gte" ? r[c] >= v : r[c] <= v));
     const run = () => {
       calls.push({ table, op: q.op });
       if (fail[`${table}:${q.op}`]) return { data: null, error: { message: "boom" } };
@@ -48,6 +48,7 @@ function fakeDb(seed = {}, { fail = {}, now = NOW } = {}) {
       eq: (c, v) => { q.filters.push(["eq", c, v]); return b; },
       gte: (c, v) => { q.filters.push(["gte", c, v]); return b; },
       lte: (c, v) => { q.filters.push(["lte", c, v]); return b; },
+      is: (c, v) => { q.filters.push(["is", c, v]); return b; },
       order: (c, o = {}) => { q.orders.push([c, o.ascending !== false]); return b; },
       range: (lo, hi) => { q.range = [lo, hi]; return b; },
       limit: (n) => { q.limit = n; return b; },
@@ -286,4 +287,9 @@ test("nothing returned or reported carries story text or Claude's poll", async (
   assert.ok(!out.includes("QUESTION-TEXT"));
   assert.ok(!out.includes("Only with a public vote"));
   assert.ok(buildPollPrompt(localSeed()[0]).includes(SECRET), "the prompt itself does carry the text");
+});
+
+test("topLocalStory skips a hidden story even when it scores highest (PP-56)", async () => {
+  const db = fakeDb({ stories: [story("shown", { attention: 10 }), story("gone", { attention: 99 })].map((s) => (s.guid === "gone" ? { ...s, hidden_at: "2026-12-08T09:00:00Z" } : s)) });
+  assert.equal((await topLocalStory(db, NOW)).guid, "shown");
 });

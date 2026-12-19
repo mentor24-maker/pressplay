@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { outletCounts, readInPages } from "./adminStories.js";
+import { outletCounts, readInPages, setStoryHidden } from "./adminStories.js";
 
 test("adminStories: a story with no event counts as 1 outlet", () => {
   const counts = outletCounts([{ guid: "a", source: "AP" }], []);
@@ -94,4 +94,50 @@ test("adminStories: a full page of 1,000 rows is followed by another read", asyn
   const res = await readInPages(["e1"], fakeIn(table, calls));
   assert.equal(res.rows.length, 1500);
   assert.equal(calls.length, 2);
+});
+
+/** A fake `stories` table: update(...).eq().select() and select().eq().maybeSingle(). `stick` false makes the write silently not stick. */
+function fakeStories({ rows = [{ guid: "g1", hidden_at: null }], stick = true, failUpdate = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    from: (table) => {
+      assert.equal(table, "stories");
+      const q = {};
+      const b = {
+        update: (vals) => { q.update = vals; calls.push(q); return b; },
+        select: () => b,
+        eq: (col, v) => { q.guid = v; return b; },
+        maybeSingle: async () => ({ data: rows.find((r) => r.guid === q.guid) || null, error: null }),
+        then: (resolve) => {
+          if (failUpdate) return resolve({ data: null, error: { message: "boom" } });
+          const hit = rows.filter((r) => r.guid === q.guid);
+          if (stick) for (const r of hit) r.hidden_at = q.update.hidden_at;
+          return resolve({ data: hit.map((r) => ({ guid: r.guid })), error: null });
+        },
+      };
+      return b;
+    },
+  };
+}
+
+test("setStoryHidden: hide sets hidden_at, unhide clears it, both read back", async () => {
+  const rows = [{ guid: "g1", hidden_at: null }];
+  const sb = fakeStories({ rows });
+  assert.deepEqual(await setStoryHidden(sb, "g1", true, () => new Date("2026-12-18T10:00:00Z")), { ok: true });
+  assert.equal(rows[0].hidden_at, "2026-12-18T10:00:00.000Z");
+  assert.deepEqual(await setStoryHidden(sb, "g1", false), { ok: true });
+  assert.equal(rows[0].hidden_at, null);
+});
+
+test("setStoryHidden: an error when the value did not stick, never a success", async () => {
+  const res = await setStoryHidden(fakeStories({ stick: false }), "g1", true);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /did not hide/);
+});
+
+test("setStoryHidden: a missing story, a database error and no guid are all errors", async () => {
+  assert.equal((await setStoryHidden(fakeStories(), "nope", true)).ok, false);
+  assert.match((await setStoryHidden(fakeStories({ failUpdate: true }), "g1", true)).error, /boom/);
+  assert.equal((await setStoryHidden(fakeStories(), "", true)).ok, false);
 });
