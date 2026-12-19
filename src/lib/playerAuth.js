@@ -37,6 +37,13 @@ export function checkRegistration({ displayName, email, password, again }) {
   return { ok: true, email: mail, displayName: name };
 }
 
+/** Where sign-in may send a player back to (PP-61): only a path on this site ("/daily-news-quiz"), never another site. Anything else gives the default. */
+export function safeReturnPath(value, fallback = "/games") {
+  if (typeof value !== "string") return fallback;
+  if (!/^\/[A-Za-z0-9\-_/]*$/.test(value) || value.startsWith("//")) return fallback;
+  return value;
+}
+
 /** The sign-in form's values: { ok: true, email } or { ok: false, error }. */
 export function checkLogin({ email, password }) {
   const mail = normalizeEmail(email);

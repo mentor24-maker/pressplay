@@ -7,6 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { latestFactFictionSatire } from "@/lib/factFictionSatire";
 import FactFictionSatireGame from "./FactFictionSatireGame";
+import RegisterToPlay from "@/components/RegisterToPlay";
 
 export const revalidate = 300; // re-render at most every 5 minutes
 export const metadata = { title: "Fact, Fiction, or Satire — PressPlay Today" };
@@ -26,7 +27,7 @@ export default async function FactFictionSatire() {
       {!supabase && <p>Supabase is not connected, so there is no round to show.</p>}
       {failure && <div className="setup"><p><strong>The round could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !round && <p>No round is ready yet. Check back soon.</p>}
-      {round && <FactFictionSatireGame headlines={round.headlines} />}
+      {round && <RegisterToPlay path="/fact-fiction-satire"><FactFictionSatireGame headlines={round.headlines} /></RegisterToPlay>}
     </main>
   );
 }

@@ -1,11 +1,11 @@
 "use client";
-/** The player registration form (PP-60). On success the same box shows the confirmation and a Press Play button. */
+/** The player registration form (PP-60), also used inside the Register to Play box on the games (PP-61: onPlay makes Press Play a button that closes the box). On success the same box shows the confirmation and a Press Play button. */
 import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { registerPlayer } from "./actions";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 
-export default function RegisterForm() {
+export default function RegisterForm({ onPlay, signInHref = "/login" }) {
   const [state, action, pending] = useActionState(registerPlayer, null);
   const done = !!state?.done;
   useEffect(() => { if (done) window.dispatchEvent(new Event(PLAYER_CHANGED)); }, [done]);
@@ -14,7 +14,7 @@ export default function RegisterForm() {
       <div className="playbox" role="status">
         <h2>You&apos;re registered, {state.name}!</h2>
         <p>Your account is ready and you are signed in.</p>
-        <Link className="btn" href="/games">Press Play</Link>
+        {onPlay ? <button className="btn" type="button" onClick={onPlay}>Press Play</button> : <Link className="btn" href="/games">Press Play</Link>}
       </div>
     );
   }
@@ -27,7 +27,7 @@ export default function RegisterForm() {
       <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: "absolute", left: "-9999px" }} />
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
       <button className="btn" type="submit" disabled={pending}>{pending ? "Registering…" : "Register to Play"}</button>
-      <p>Already registered? <Link href="/login">Sign in</Link></p>
+      <p>Already registered? <Link href={signInHref}>Sign in</Link></p>
     </form>
   );
 }

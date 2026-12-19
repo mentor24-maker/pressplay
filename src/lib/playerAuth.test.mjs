@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, TOO_MANY_MESSAGE, hasSessionCookie, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
+import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -89,4 +89,13 @@ test("only a real wrong password says so", () => {
   assert.equal(isWrongLogin({ status: 400, code: "email_not_confirmed", message: "Email not confirmed" }), false);
   assert.equal(isWrongLogin({ status: 429, code: "over_request_rate_limit", message: "rate" }), false);
   assert.equal(isWrongLogin({ status: 500, message: "down" }), false);
+});
+
+test("sign-in only returns to a path on this site", () => {
+  assert.equal(safeReturnPath("/daily-news-quiz"), "/daily-news-quiz");
+  assert.equal(safeReturnPath("/fact-fiction-satire"), "/fact-fiction-satire");
+  for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "evil", "", null, undefined, "/a?b=c", "/a:b"]) {
+    assert.equal(safeReturnPath(bad), "/games", String(bad));
+  }
+  assert.equal(safeReturnPath("nope", "/"), "/");
 });

@@ -7,6 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPredictions, todayMountain } from "@/lib/whatHappensNext";
 import WhatHappensNextGame from "./WhatHappensNextGame";
+import RegisterToPlay from "@/components/RegisterToPlay";
 
 export const revalidate = 300; // re-render at most every 5 minutes
 export const metadata = { title: "What Happens Next? — PressPlay Today" };
@@ -26,7 +27,7 @@ export default async function WhatHappensNext() {
       {!supabase && <p>Supabase is not connected, so there are no questions to show.</p>}
       {failure && <div className="setup"><p><strong>The questions could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !predictions.length && <p>No question is ready yet. Check back soon.</p>}
-      {predictions.length > 0 && <WhatHappensNextGame predictions={predictions} />}
+      {predictions.length > 0 && <RegisterToPlay path="/what-happens-next"><WhatHappensNextGame predictions={predictions} /></RegisterToPlay>}
     </main>
   );
 }
