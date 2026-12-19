@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
+import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -98,4 +98,15 @@ test("sign-in only returns to a path on this site", () => {
     assert.equal(safeReturnPath(bad), "/games", String(bad));
   }
   assert.equal(safeReturnPath("nope", "/"), "/");
+});
+
+test("the sign-in check tells signed out from Supabase being unavailable", () => {
+  assert.equal(authCheckOutcome(null), "ok");
+  assert.equal(authCheckOutcome({ name: "AuthSessionMissingError", status: 400, message: "Auth session missing!" }), "signed-out");
+  assert.equal(authCheckOutcome({ status: 401, code: "bad_jwt", message: "invalid JWT" }), "signed-out");
+  assert.equal(authCheckOutcome({ status: 403, message: "forbidden" }), "signed-out");
+  assert.equal(authCheckOutcome({ name: "AuthRetryableFetchError", status: 0, message: "fetch failed" }), "unavailable");
+  assert.equal(authCheckOutcome({ status: 429, message: "rate limit" }), "unavailable");
+  assert.equal(authCheckOutcome({ status: 503, message: "down" }), "unavailable");
+  assert.equal(authCheckOutcome({ message: "something odd" }), "unavailable");
 });
