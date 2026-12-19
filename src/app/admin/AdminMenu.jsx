@@ -13,6 +13,7 @@ const LINKS = [
   ["Games", "/admin/games", "games"],
   ["Pages", "/admin/pages", "pages"],
   ["Users", "/admin/users", "users"],
+  ["Players", "/admin/players", "players"],
 ];
 
 export default function AdminMenu({ role = null }) {

@@ -34,7 +34,7 @@ test("an empty or missing setting makes nobody admin by email", () => {
 test("editors may approve and see Pages but not Users; admins see everything", () => {
   for (const page of ["dashboard", "today", "stories", "sources", "games", "pages"]) assert.equal(canSee("editor", page), true, page);
   assert.equal(canSee("editor", "users"), false);
-  for (const page of ["dashboard", "today", "stories", "sources", "games", "pages", "users"]) assert.equal(canSee("admin", page), true, page);
+  for (const page of ["dashboard", "today", "stories", "sources", "games", "pages", "users", "players"]) assert.equal(canSee("admin", page), true, page);
   assert.equal(canApprove("editor"), true);
   assert.equal(canApprove("admin"), true);
 });

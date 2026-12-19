@@ -4,7 +4,7 @@
  * Signing in (PP-45) proves who someone is; this says what they may do.
  * - `admin`: everything.
  * - `editor`: the dashboard, Today's Five, Stories, Sources, Games (including Approve) and Pages;
- *   not Users.
+ *   not Users or Players.
  * - no role (a signed-in account with no `staff` row and not listed in
  *   STAFF_ADMIN_EMAILS): nothing.
  * The first admin comes from the STAFF_ADMIN_EMAILS setting, so the very
@@ -17,7 +17,7 @@ export const ROLES = ["admin", "editor"];
 
 /** The admin pages a role may open, by the key each page passes to its gate. */
 const PAGES = {
-  admin: ["dashboard", "today", "stories", "sources", "games", "pages", "users"],
+  admin: ["dashboard", "today", "stories", "sources", "games", "pages", "users", "players"],
   editor: ["dashboard", "today", "stories", "sources", "games", "pages"],
 };
 
