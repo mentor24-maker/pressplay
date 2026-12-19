@@ -1,7 +1,7 @@
 /**
  * PressPlay Today — the gate in front of /admin (PP-21, sign-in by PP-45).
  *
- * Next 16's proxy (formerly middleware). It runs on every page except static files (PP-60: it keeps a player's sign-in fresh on public pages, and never gates them). Only /admin is gated. Every /admin address except the login page and the invite page (/admin/register, PP-47) needs a
+ * Next 16's proxy (formerly middleware). It runs on every page except static files (PP-60: it keeps a player's sign-in fresh on public pages, and never gates them). Only /admin is gated. Every /admin address except the login page and the invite pages (/admin/register, PP-47, and /admin/accept, PP-60) needs a
  * Supabase session, else it redirects to /admin/login. It also refreshes the
  * session cookie, as @supabase/ssr requires. Each page and the Approve action
  * check again themselves (src/app/admin/gate.jsx).

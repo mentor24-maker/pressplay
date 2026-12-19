@@ -63,8 +63,12 @@ test("a self-registered player on the staff email list is still not admin", () =
 test("player flag and pending staff offer", () => {
   assert.equal(isPlayerAccount({ app_metadata: { player: true } }), true);
   assert.equal(isPlayerAccount({ user_metadata: { player: true } }), false);
-  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "editor" } }), "editor");
-  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "root" } }), null);
+  const now = Date.parse("2026-12-20T00:00:00Z");
+  const fresh = "2026-12-18T00:00:00Z";
+  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "editor", pending_staff_at: fresh } }, now), "editor");
+  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "editor", pending_staff_at: "2026-12-01T00:00:00Z" } }, now), null); // older than 7 days
+  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "editor" } }, now), null); // no time stamp
+  assert.equal(pendingStaffRole({ app_metadata: { pending_staff_role: "root", pending_staff_at: fresh } }, now), null);
   assert.equal(pendingStaffRole({}), null);
 });
 
@@ -82,6 +86,7 @@ test("the sign-up brake", () => {
 
 test("only a real wrong password says so", () => {
   assert.equal(isWrongLogin({ status: 400, code: "invalid_credentials", message: "Invalid login credentials" }), true);
+  assert.equal(isWrongLogin({ status: 400, code: "email_not_confirmed", message: "Email not confirmed" }), false);
   assert.equal(isWrongLogin({ status: 429, code: "over_request_rate_limit", message: "rate" }), false);
   assert.equal(isWrongLogin({ status: 500, message: "down" }), false);
 });

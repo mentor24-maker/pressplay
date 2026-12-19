@@ -165,7 +165,14 @@ create table if not exists profiles (
 );
 -- Player accounts (PP-60): the name shown in the header, and when they registered.
 alter table profiles add column if not exists display_name text;
-alter table profiles add column if not exists created_at timestamptz not null default now();
+alter table profiles add column if not exists created_at timestamptz;
+-- Back-fill old rows from when their account was made, so the site-wide sign-up count does not see them as new.
+update profiles p set created_at = u.created_at from auth.users u where u.id = p.id and p.created_at is null;
+update profiles set created_at = now() where created_at is null;
+alter table profiles alter column created_at set default now();
+alter table profiles alter column created_at set not null;
+alter table profiles drop constraint if exists profiles_display_name_len;
+alter table profiles add constraint profiles_display_name_len check (display_name is null or char_length(display_name) <= 40);
 
 create table if not exists plays (
   id          bigint generated always as identity primary key,

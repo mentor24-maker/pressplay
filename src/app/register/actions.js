@@ -10,9 +10,9 @@ const recentByIp = new Map();
 function countFromIp(ip) {
   const cutoff = Date.now() - 10 * 60 * 1000;
   const times = (recentByIp.get(ip) || []).filter((t) => t > cutoff);
+  if (recentByIp.size > 5000) recentByIp.clear(); // clear before setting, so this address keeps its entry
   recentByIp.set(ip, times);
-  if (recentByIp.size > 5000) recentByIp.clear();
-  return times.length;
+  return times;
 }
 
 /** Returns { error } for the page to show, or { done: true, name } once the player is registered and signed in. */
@@ -33,10 +33,12 @@ export async function registerPlayer(_previous, formData) {
   const h = await headers();
   const ip = (h.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count: lastHour } = await admin.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", hourAgo);
-  const braked = signupBrake({ fromIp: countFromIp(ip), lastHour: lastHour || 0 });
+  const { count: lastHour, error: countError } = await admin.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", hourAgo);
+  if (countError || lastHour === null) return { error: "Registration is not available right now (the sign-up count could not be read). Please try again soon." };
+  const recent = countFromIp(ip);
+  const braked = signupBrake({ fromIp: recent.length, lastHour });
   if (braked) return { error: braked };
-  recentByIp.get(ip).push(Date.now());
+  recent.push(Date.now());
 
   const { data: made, error: makeError } = await admin.auth.admin.createUser({
     email: checked.email,

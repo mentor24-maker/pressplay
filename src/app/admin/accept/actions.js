@@ -21,13 +21,17 @@ export async function accept(_previous, formData) {
   const { data: account } = await admin.auth.admin.getUserById(id);
   const role = pendingStaffRole(account?.user);
   if (!role) return { invalid: true, error: "There is no staff offer waiting on this account. Ask an admin to invite you again." };
+  await supabase.auth.signOut({ scope: "others" }); // end any other sign-in on this account before the staff row is written
   const { error: pwError } = await supabase.auth.updateUser({ password: String(formData.get("password")) });
   if (pwError) return { error: `The password was not saved: ${pwError.message}. Ask an admin to invite you again.` };
   const { error: writeError } = await admin.from("staff").upsert({ user_id: id, role });
   if (writeError) return { error: `The staff role was not saved: ${writeError.message}. Ask an admin to invite you again.` };
   const { data: back } = await admin.from("staff").select("role").eq("user_id", id).maybeSingle();
   if (back?.role !== role) return { error: "The staff role could not be read back. Ask an admin to invite you again." };
-  const { pending_staff_role: _gone, ...rest } = account.user.app_metadata || {};
-  await admin.auth.admin.updateUserById(id, { app_metadata: { ...rest, player: false } });
+  const { pending_staff_role: _gone, pending_staff_at: _at, ...rest } = account.user.app_metadata || {};
+  const { error: clearError } = await admin.auth.admin.updateUserById(id, { app_metadata: { ...rest, player: false } });
+  if (clearError) return { error: `The staff role was saved, but the offer could not be cleared from the account (${clearError.message}). Tell an admin before going on.` };
+  const { data: after } = await admin.auth.admin.getUserById(id);
+  if (pendingStaffRole(after?.user) || after?.user?.app_metadata?.player !== false) return { error: "The staff role was saved, but the offer could not be confirmed cleared from the account. Tell an admin before going on." };
   redirect("/admin");
 }

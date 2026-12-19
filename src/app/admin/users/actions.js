@@ -85,7 +85,7 @@ export async function inviteStaff(_previous, formData) {
     }
     if (existing && isPlayerAccount(existing)) {
       // A self-registered player proved nothing about who owns this email: the staff role waits until they follow an emailed link and choose a new password (PP-60).
-      const { error: markError } = await supabase.auth.admin.updateUserById(existing.id, { app_metadata: { ...existing.app_metadata, pending_staff_role: checked.role } });
+      const { error: markError } = await supabase.auth.admin.updateUserById(existing.id, { app_metadata: { ...existing.app_metadata, pending_staff_role: checked.role, pending_staff_at: new Date().toISOString() } });
       if (markError) return { error: `The invite was not saved: ${markError.message}.` };
       const { data: back } = await supabase.auth.admin.getUserById(existing.id);
       if (back?.user?.app_metadata?.pending_staff_role !== checked.role) return { error: "The invite could not be read back, so it may not have saved." };
@@ -151,6 +151,14 @@ async function change(formData, newRole) {
       if (error) return { error: `Access was not removed: ${error.message}` };
       const { data: back, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
       if (readError || back) return { error: "Access could not be confirmed removed. Check the list." };
+      // Also withdraw any staff offer still waiting on that account.
+      const { data: gone } = await supabase.auth.admin.getUserById(targetId);
+      const meta = gone?.user?.app_metadata;
+      if (meta && meta.pending_staff_role) {
+        const { pending_staff_role: _r, pending_staff_at: _t, ...rest } = meta;
+        const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: rest });
+        if (clearError) return { error: `Access was removed, but a waiting staff offer could not be withdrawn: ${clearError.message}` };
+      }
       return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
     }
     const { error } = await supabase.from("staff").update({ role: newRole }).eq("user_id", targetId);

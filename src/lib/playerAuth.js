@@ -65,9 +65,12 @@ export function isPlayerAccount(user) {
 }
 
 /** The staff role an admin offered this player account that it has not accepted yet, or null. */
-export function pendingStaffRole(user) {
+export const OFFER_DAYS = 7;
+export function pendingStaffRole(user, now = Date.now()) {
   const role = user?.app_metadata?.pending_staff_role;
-  return ROLES.includes(role) ? role : null;
+  const at = Date.parse(user?.app_metadata?.pending_staff_at || "");
+  if (!ROLES.includes(role) || Number.isNaN(at)) return null; // an offer with no time stamp is treated as expired
+  return now - at <= OFFER_DAYS * 24 * 60 * 60 * 1000 ? role : null;
 }
 
 /** Is this email on the STAFF_ADMIN_EMAILS list? Players may not register it. */
@@ -86,7 +89,7 @@ export function signupBrake({ fromIp, lastHour }) {
 export function isWrongLogin(error) {
   if (!error) return false;
   const text = `${error.code || ""} ${error.message || ""}`.toLowerCase();
-  return error.status === 400 || text.includes("invalid_credentials") || text.includes("invalid login");
+  return text.includes("invalid_credentials") || text.includes("invalid login");
 }
 
 /** A player account is never staff: true when the account has no staff role (the same rule the admin gate runs). */
