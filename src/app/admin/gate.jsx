@@ -6,7 +6,7 @@ import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { pageRefusal } from "@/lib/staffRole";
 
-/** Returns { refused: <page> } when the page must not show, else { supabase, role } (supabase is null when not connected, if `needDb` is false). Sends anyone without a session to the login page. `page` is the page's key in src/lib/staffRole.js ("dashboard", "stories", "games", "pages", "users"); a role that may not open it is refused in plain words. */
+/** Returns { refused: <page> } when the page must not show, else { supabase, role } (supabase is null when not connected, if `needDb` is false). Sends anyone without a session to the login page. `page` is the page's key in src/lib/staffRole.js ("dashboard", "today", "stories", "games", "pages", "users"); a role that may not open it is refused in plain words. */
 export async function adminGate({ page, needDb = true, what = "see this page" } = {}) {
   const settings = supabaseSettings();
   const user = settings.url && settings.anonKey ? await currentUser() : null;
