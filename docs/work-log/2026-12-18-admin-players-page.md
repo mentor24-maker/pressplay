@@ -1,4 +1,4 @@
-## 2026-12-18 — Add a Players page to the admin for managing registered players (PP-62)
+## 2026-12-18 — Add a Players page to the admin for managing registered players (#62)
 
 Admins now have a **Players** page in the admin menu. It lists everyone who registered to play: name, email, the date they joined and their last sign-in, newest first, with a search box for name or email. Each player has **Block** (they can no longer sign in; **Unblock** undoes it) and **Remove** (deletes the account for good, after an "are you sure" step).
 
