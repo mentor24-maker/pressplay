@@ -100,8 +100,9 @@ function fakeSupabase({ stories = [], fail = {} } = {}) {
   const from = (table) => ({
     select: () => {
       if (table === "stories") {
-        const q = { since: null };
+        const q = { since: null, shownOnly: false };
         const chain = {
+          is: (c, v) => { if (c === "hidden_at" && v === null) q.shownOnly = true; return chain; },
           gte: (_c, v) => { q.since = v; return chain; },
           eq: (_c, v) => ({ maybeSingle: async () => {
             calls.push({ table, op: "select", eq: v });
@@ -113,7 +114,7 @@ function fakeSupabase({ stories = [], fail = {} } = {}) {
           range: async (lo, hi) => {
             calls.push({ table, op: "select", lo, hi });
             if (err("stories:select")) return err("stories:select");
-            const rows = stories.filter((s) => s.published_at >= q.since)
+            const rows = stories.filter((s) => s.published_at >= q.since && !(q.shownOnly && s.hidden_at))
               .sort((x, y) => x.published_at.localeCompare(y.published_at) || x.guid.localeCompare(y.guid));
             return { data: rows.slice(lo, hi + 1), error: null };
           },
@@ -232,6 +233,17 @@ test("stories older than the window are left out, and big runs are read in pages
   const lookups = sb.calls.filter((c) => c.table === "story_events" && c.op === "select");
   assert.equal(lookups.length, Math.ceil(many.length / LINK_BATCH));
   assert.ok(lookups.every((c) => c.vals.length <= LINK_BATCH));
+});
+
+test("a hidden story is not considered and gets no event", async () => {
+  const shown = story("Council passes Denver budget in late-night vote", "", 2, "shown1");
+  const hidden = { ...story("Denver city council approves budget after long session", "", 1, "hidden1"), hidden_at: at(0.5) };
+  const sb = fakeSupabase({ stories: [shown, hidden] });
+  const res = await linkEvents(sb, { now: NOW });
+  assert.equal(res.failed, null);
+  assert.equal(res.considered, 1);
+  assert.equal(sb.db.story_events.has("shown1"), true);
+  assert.equal(sb.db.story_events.has("hidden1"), false);
 });
 
 // Wrong groupings the first version of the rule made on the live feeds (2026-11-09): kept apart now.
