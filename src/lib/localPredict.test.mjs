@@ -20,7 +20,7 @@ function fakeDb(seed = {}, { fail = {} } = {}) {
   const from = (table) => {
     const q = { op: "select", filters: [], rows: null, patch: null };
     const match = (r) => q.filters.every(([kind, c, v]) => (
-      kind === "eq" ? r[c] === v : kind === "in" ? v.includes(r[c]) : kind === "gte" ? r[c] >= v : r[c] <= v));
+      kind === "is" ? (r[c] ?? null) === v : kind === "eq" ? r[c] === v : kind === "in" ? v.includes(r[c]) : kind === "gte" ? r[c] >= v : r[c] <= v));
     const run = () => {
       calls.push({ table, op: q.op });
       if (fail[`${table}:${q.op}`]) return { data: null, error: { message: "boom" } };
@@ -43,6 +43,7 @@ function fakeDb(seed = {}, { fail = {} } = {}) {
       in: (c, v) => { q.filters.push(["in", c, v]); return b; },
       gte: (c, v) => { q.filters.push(["gte", c, v]); return b; },
       lte: (c, v) => { q.filters.push(["lte", c, v]); return b; },
+      is: (c, v) => { q.filters.push(["is", c, v]); return b; },
       order: () => b,
       range: () => b,
       insert: (rows) => { q.op = "insert"; q.rows = rows; return b; },
@@ -309,4 +310,11 @@ test("article text never appears in the result, the report or the errors", async
 test("the prompt sends at most MAX_BODY_CHARS of article text", () => {
   const p = buildPrompt({ source: "X", title: "T", published_at: "2026-12-08", today: "2026-12-08", body: "a".repeat(MAX_BODY_CHARS + 500) });
   assert.ok(p.length < MAX_BODY_CHARS + 300);
+});
+
+test("storiesToAsk skips a hidden story (PP-56)", async () => {
+  const s = seed();
+  s.stories = s.stories.map((r) => (r.guid === "parade" ? { ...r, hidden_at: "2026-12-08T09:00:00Z" } : r));
+  const { stories } = await storiesToAsk(fakeDb(s), NOW);
+  assert.ok(stories.length > 0 && stories.every((r) => r.guid !== "parade"));
 });

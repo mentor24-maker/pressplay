@@ -2,8 +2,9 @@
  * PressPlay Today — admin Stories (PP-21, moved here by PP-44).
  *
  * Lists the highest-scoring stories published in the last 48 hours, each
- * with how many distinct outlets cover its event. Read-only: nothing here
- * writes to the database. The sign-in check runs before this page, in
+ * with how many distinct outlets cover its event. Each row has a Hide / Unhide
+ * button (PP-56, ./actions.js) that takes the story off the public site
+ * without deleting it. The sign-in check runs before this page, in
  * src/proxy.js, and again here (./gate.jsx), so the list stays shut even if
  * the proxy ever stops covering a path. Reads `stories` and `story_events`.
  */
@@ -11,6 +12,7 @@ import { GUID_BATCH } from "@/lib/batches";
 import { outletCounts, readInPages } from "@/lib/adminStories";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
+import StoryButtons from "./StoryButtons";
 import { adminGate, supabaseHost } from "../gate";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +29,7 @@ async function inBatches(step, values, query) {
 async function readTopStories(supabase, since) {
   const top = await supabase
     .from("stories")
-    .select("guid,title,url,source,category,attention,published_at")
+    .select("guid,title,url,source,category,attention,published_at,hidden_at")
     .gte("published_at", since)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
@@ -86,13 +88,13 @@ export default async function AdminStories() {
     <>
       <h1>Top stories, last {WINDOW_HOURS} hours</h1>
       <p className="sub">
-        Up to {LIMIT} stories, highest score first. Read-only: nothing in this list changes anything.
+        Up to {LIMIT} stories, highest score first. Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.
       </p>
       {stories.length > 0 && (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ textAlign: "left" }}>
-              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on its event</th>
+              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on its event</th><th>Public site</th>
             </tr>
           </thead>
           <tbody>
@@ -106,6 +108,10 @@ export default async function AdminStories() {
                 <td style={{ padding: "6px 8px" }}>{categoryLabel(s.category)}</td>
                 <td style={{ padding: "6px 8px" }}>{s.attention}</td>
                 <td style={{ padding: "6px 8px" }}>{counts.get(s.guid) ?? 1}</td>
+                <td style={{ padding: "6px 8px" }}>
+                  {s.hidden_at && <p style={{ margin: "0 0 4px" }}><strong>Hidden</strong></p>}
+                  <StoryButtons guid={s.guid} hidden={!!s.hidden_at} />
+                </td>
               </tr>
             ))}
           </tbody>

@@ -204,7 +204,7 @@ export async function resolveBlocks(supabase, blocks) {
     } else if (b?.type === "headlines") {
       try {
         const count = Number.isInteger(b.count) && b.count >= 1 && b.count <= HEADLINES_MAX ? b.count : HEADLINES_DEFAULT;
-        let q = supabase.from("stories").select("id,title,url,source,category,published_at");
+        let q = supabase.from("stories").select("id,title,url,source,category,published_at").is("hidden_at", null);
         if (b.category && b.category !== "all" && Object.hasOwn(CATEGORY_LABELS, b.category)) q = q.eq("category", b.category);
         const { data, error } = await q.order("published_at", { ascending: false }).limit(count);
         if (error) throw new Error(error.message);

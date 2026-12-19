@@ -21,6 +21,8 @@ create table if not exists stories (
   attention     int  not null default 0,       -- 0–100, refreshed each ingest
   created_at    timestamptz not null default now()
 );
+-- PP-56: staff can hide a story from the public site. Empty means shown.
+alter table stories add column if not exists hidden_at timestamptz;
 create index if not exists stories_attention_idx on stories (attention desc, published_at desc);
 create index if not exists stories_category_idx  on stories (category, published_at desc);
 

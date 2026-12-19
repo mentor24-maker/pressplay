@@ -321,7 +321,7 @@ async function storiesBefore(supabase, cutoff) {
   const rows = [];
   for (let start = 0; ;) {
     const { data, error } = await supabase.from("stories").select("id,guid")
-      .lt("published_at", cutoff).order("id").range(start, start + STORY_ID_PAGE - 1);
+      .lt("published_at", cutoff).is("hidden_at", null).order("id").range(start, start + STORY_ID_PAGE - 1);
     if (error) return { error };
     if (!data || !data.length) return { rows };
     rows.push(...data);
@@ -366,7 +366,7 @@ async function removeOldStories(supabase, now) {
   for (let i = 0; i < doomed.length; i += STORY_DELETE_BATCH) {
     // The date filter stays on each delete too, so only an old story can ever go.
     const { error, count } = await supabase.from("stories").delete({ count: "exact" })
-      .in("id", doomed.slice(i, i + STORY_DELETE_BATCH)).lt("published_at", cutoff);
+      .in("id", doomed.slice(i, i + STORY_DELETE_BATCH)).lt("published_at", cutoff).is("hidden_at", null);
     if (error) {
       const sofar = removed ? ` (${removed} removed before it stopped)` : "";
       return { error: `supabase (stories clean-up): ${error.message}${sofar}` };

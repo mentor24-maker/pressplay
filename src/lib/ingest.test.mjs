@@ -68,6 +68,7 @@ function fakeSupabase({ stored = [], fail = {}, kept = {}, oldStories = [], remo
       in: (col, vals) => { q.vals = vals; return b; },
       lt: (col, cutoff) => { q.col = col; q.cutoff = cutoff; return b; },
       gte: (col, since) => { q.since = since; return b; },
+      is: (col, value) => { (q.isFilters ||= []).push({ col, value }); return b; },
       not: (col, op, value) => { q.filters.push({ col, op, value }); return b; },
       order: (col) => { (q.order ||= []).push(col); return b; },
       range: (a, z) => { q.range = [a, z]; return b; },
@@ -583,12 +584,31 @@ test("a delete that fails part-way says how many went before it stopped", async 
     const b = from(table);
     if (table !== "stories") return b;
     const del = b.delete;
-    b.delete = (opts) => (++n === 2 ? { ...b, in: () => ({ lt: () => Promise.resolve({ error: { message: "boom" } }) }) } : del(opts));
+    b.delete = (opts) => (++n === 2 ? { ...b, in: () => ({ lt: () => ({ is: () => Promise.resolve({ error: { message: "boom" } }) }) }) } : del(opts));
     return b;
   };
   const res = await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
   assert.deepEqual(res.storyCleanUp, { removed: null, failed: true });
   assert.ok(res.errors.includes(`supabase (stories clean-up): boom (${STORY_DELETE_BATCH} removed before it stopped)`));
+});
+
+// ── PP-56: a hidden story stays hidden and is never cleaned up ──────────────
+
+test("the clean-up only reads and deletes stories that are not hidden", async () => {
+  const sb = fakeSupabase({ oldStories: oldRows(3) });
+  await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const read = sb.calls.find((c) => c.table === "stories" && c.op === "select" && c.cols === "id,guid");
+  assert.deepEqual(read.isFilters, [{ col: "hidden_at", value: null }], "old stories are read only when hidden_at is empty");
+  const [del] = storyDeletes(sb);
+  assert.deepEqual(del.isFilters, [{ col: "hidden_at", value: null }], "each delete also refuses a hidden story");
+});
+
+test("a story upsert never carries hidden_at, so a re-fed hidden story stays hidden", async () => {
+  const sb = fakeSupabase();
+  await ingestAll([wire], sb, { parseFeed: async () => parsedFeed(), fetchImpl: noFetch, now: NOW });
+  const up = sb.calls.find((c) => c.table === "stories" && c.op === "upsert");
+  assert.ok(up.rows.length > 0);
+  for (const r of up.rows) assert.equal("hidden_at" in r, false);
 });
 
 // ── PP-19: attention counts how many outlets carry a story ──────────────────

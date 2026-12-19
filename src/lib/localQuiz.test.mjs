@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  draftLocalQuiz, readQuiz, quizReportLine, dayIn, buildQuizPrompt, quizWorstCaseCost,
+  localStories, draftLocalQuiz, readQuiz, quizReportLine, dayIn, buildQuizPrompt, quizWorstCaseCost,
   QUIZ_SCHEMA, SPEND_PURPOSE, MAX_STORIES, QUIZ_TITLE,
 } from "./localQuiz.js";
 import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
@@ -19,7 +19,7 @@ function fakeDb(seed = {}, { fail = {}, now = NOW } = {}) {
   const calls = [];
   const from = (table) => {
     const q = { op: "select", filters: [], orders: [], range: null, limit: null, single: false };
-    const match = (r) => q.filters.every(([kind, c, v]) => (kind === "eq" ? r[c] === v : kind === "gte" ? r[c] >= v : r[c] <= v));
+    const match = (r) => q.filters.every(([kind, c, v]) => (kind === "is" ? (r[c] ?? null) === v : kind === "eq" ? r[c] === v : kind === "gte" ? r[c] >= v : r[c] <= v));
     const run = () => {
       calls.push({ table, op: q.op });
       if (fail[`${table}:${q.op}`]) return { data: null, error: { message: "boom" } };
@@ -49,6 +49,7 @@ function fakeDb(seed = {}, { fail = {}, now = NOW } = {}) {
       eq: (c, v) => { q.filters.push(["eq", c, v]); return b; },
       gte: (c, v) => { q.filters.push(["gte", c, v]); return b; },
       lte: (c, v) => { q.filters.push(["lte", c, v]); return b; },
+      is: (c, v) => { q.filters.push(["is", c, v]); return b; },
       order: (c, o = {}) => { q.orders.push([c, o.ascending !== false]); return b; },
       range: (lo, hi) => { q.range = [lo, hi]; return b; },
       limit: (n) => { q.limit = n; return b; },
@@ -319,3 +320,8 @@ function fakeDbFrom(db, now) {
   Object.keys(db.t).forEach((k) => { next.t[k] = db.t[k]; });
   return next;
 }
+
+test("localStories never returns a hidden story (PP-56)", async () => {
+  const db = fakeDb({ stories: [story("shown", { attention: 10 }), story("gone", { attention: 99 })].map((s) => (s.guid === "gone" ? { ...s, hidden_at: "2026-12-08T09:00:00Z" } : s)) });
+  assert.deepEqual((await localStories(db, NOW)).map((s) => s.guid), ["shown"]);
+});

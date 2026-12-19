@@ -148,7 +148,7 @@ export async function storiesToAsk(supabase, now = Date.now()) {
   const since = new Date(dayStartIn(now)).toISOString();
   const until = new Date(now).toISOString();
   const { data, error } = await supabase.from("stories").select("id,guid,title,url,source,snippet,published_at,category")
-    .eq("category", "loc").gte("published_at", since).lte("published_at", until).order("published_at", { ascending: false });
+    .eq("category", "loc").gte("published_at", since).lte("published_at", until).is("hidden_at", null).order("published_at", { ascending: false });
   if (error) throw new Error(`read stories: ${error.message}`);
   const today = (data || []).filter((s) => s.category === "loc");
   if (!today.length) return { stories: [], alreadyDrafted: 0, alreadyNoDecision: 0 };
