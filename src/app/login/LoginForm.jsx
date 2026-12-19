@@ -4,10 +4,11 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { signInPlayer } from "./actions";
 
-export default function LoginForm() {
+export default function LoginForm({ next = "" }) {
   const [state, action, pending] = useActionState(signInPlayer, null);
   return (
     <form action={action} className="playbox playform">
+      <input type="hidden" name="next" value={next} />
       <label>Email<br /><input type="email" name="email" required autoComplete="username" /></label>
       <label>Password<br /><input type="password" name="password" required autoComplete="current-password" /></label>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}

@@ -110,3 +110,8 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .gamerow .gcbody p:not(.gckick){font-size:15px;color:var(--muted)}
 .gcplay{align-self:flex-start;margin-top:auto;display:inline-block;background:var(--navy);color:#fff;font-weight:700;font-size:14px;padding:10px 22px;border-radius:999px}
 .gcplay.soon{background:transparent;color:var(--muted);border:1px solid var(--line);padding:9px 20px}
+.gamecover{display:grid;min-height:120px}
+.gamecover>*{grid-area:1/1;min-width:0}
+.gamecover-under{opacity:.35;pointer-events:none;user-select:none}
+.gamecover-box{position:relative;z-index:5;display:flex;justify-content:center;align-items:flex-start;padding:16px 8px}
+.gamecover-box .playbox{width:100%}

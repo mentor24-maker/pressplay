@@ -37,6 +37,13 @@ export function checkRegistration({ displayName, email, password, again }) {
   return { ok: true, email: mail, displayName: name };
 }
 
+/** Where sign-in may send a player back to (PP-61): only a path on this site ("/daily-news-quiz"), never another site. Anything else gives the default. */
+export function safeReturnPath(value, fallback = "/games") {
+  if (typeof value !== "string") return fallback;
+  if (!/^\/[A-Za-z0-9\-_/]*$/.test(value) || value.startsWith("//")) return fallback;
+  return value;
+}
+
 /** The sign-in form's values: { ok: true, email } or { ok: false, error }. */
 export function checkLogin({ email, password }) {
   const mail = normalizeEmail(email);
@@ -100,4 +107,19 @@ export function isPlayerOnly(role) {
 /** Does this request carry a Supabase sign-in cookie? Used so public pages only pay for a session refresh when someone is signed in. */
 export function hasSessionCookie(cookieNames) {
   return Array.isArray(cookieNames) && cookieNames.some((n) => typeof n === "string" && n.startsWith(PLAYER_COOKIE_HINT));
+}
+
+/**
+ * Did Supabase's sign-in check fail because nobody is signed in ("signed-out"), or because it could not answer ("unavailable": an outage, a timeout, a 429 or a 5xx)? (PP-61)
+ * The Register to Play box locks the game only on "signed-out"; "unavailable" lets the player play.
+ */
+export function authCheckOutcome(error) {
+  if (!error) return "ok";
+  const status = Number(error.status);
+  const text = `${error.name || ""} ${error.code || ""} ${error.message || ""}`.toLowerCase();
+  if (text.includes("retryable") || status === 0 || status === 429 || status >= 500) return "unavailable";
+  if (text.includes("session missing") || text.includes("sessionmissing") || status === 401 || status === 403) return "signed-out";
+  if (/(session_not_found|bad_jwt|user_not_found|invalid jwt|jwt expired|refresh_token)/.test(text)) return "signed-out";
+  if (status >= 400 && status < 500) return "signed-out";
+  return "unavailable"; // an error we cannot read: never lock a player out on a guess
 }
