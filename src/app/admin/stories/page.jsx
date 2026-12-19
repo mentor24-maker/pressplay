@@ -13,6 +13,7 @@ import { outletCounts, readInPages } from "@/lib/adminStories";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 import StoryButtons from "./StoryButtons";
+import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
 
 export const dynamic = "force-dynamic";
@@ -78,6 +79,7 @@ export default async function AdminStories() {
         </p>
         <div className="setup">
           <p><strong>{error.message}</strong>{error.code ? ` (${error.code})` : ""}</p>
+          {schemaHint(error) ? <p>{schemaHint(error)}</p> : null}
         </div>
       </>
     );

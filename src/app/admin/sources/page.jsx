@@ -11,6 +11,7 @@ import path from "node:path";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 import { countBySource, sourceRows, QUIET_HOURS, QUIET_MESSAGE } from "@/lib/adminSources";
+import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +62,7 @@ export default async function AdminSources() {
         </p>
         <div className="setup">
           <p><strong>{error.message}</strong>{error.code ? ` (${error.code})` : ""}</p>
+          {schemaHint(error) ? <p>{schemaHint(error)}</p> : null}
         </div>
       </>
     );
