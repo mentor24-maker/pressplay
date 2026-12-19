@@ -263,16 +263,17 @@ function multiDb({ games = [], stories = [], pages = [], failStories = false } =
   const pagesDb = fakeDb(pages);
   const simple = (rows, fail) => ({
     from() {
-      const q = { eq: [], limit: null };
+      const q = { eq: [], isNull: [], limit: null };
       const b = {
         select() { return b; },
         eq(c, v) { q.eq.push([c, v]); return b; },
+        is(c, v) { q.isNull.push([c, v]); return b; },
         order() { return b; },
         limit(n) { q.limit = n; return b; },
         maybeSingle() { q.single = true; return b; },
         then(res, rej) {
           if (fail) return Promise.resolve({ data: null, error: { message: "down" } }).then(res, rej);
-          let hit = rows.filter((r) => q.eq.every(([c, v]) => r[c] === v));
+          let hit = rows.filter((r) => q.eq.every(([c, v]) => r[c] === v) && q.isNull.every(([c, v]) => (r[c] ?? null) === v));
           if (q.limit) hit = hit.slice(0, q.limit);
           return Promise.resolve({ data: q.single ? hit[0] || null : hit, error: null }).then(res, rej);
         },
@@ -343,6 +344,12 @@ test("resolveBlocks fills a game card, leaves out an unpublished game and keeps 
   assert.equal(out.length, 2);
   assert.equal(out[0].type, "heading");
   assert.deepEqual(out[1].card, { type: "Know Your City", title: "Denver Today", href: "/know-your-city" });
+});
+
+test("resolveBlocks leaves hidden stories out of a headlines block", async () => {
+  const stories = [1, 2, 3].map((n) => ({ id: n, title: `S${n}`, url: `https://x/${n}`, source: "Src", category: "sci", published_at: "2026-12-18T10:00:00Z", hidden_at: n === 2 ? "2026-12-18T11:00:00Z" : null }));
+  const out = await resolveBlocks(multiDb({ stories }), [{ type: "headlines", count: 5, category: "all" }]);
+  assert.deepEqual(out[0].stories.map((s) => s.id), [1, 3]);
 });
 
 test("resolveBlocks reads the newest stories for headlines, by category and count, and survives a failed read", async () => {

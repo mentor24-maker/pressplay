@@ -27,6 +27,7 @@ async function run(hide, formData) {
   if (!res.ok) return { error: res.error };
   revalidatePath("/admin/stories");
   revalidatePath("/");
+  revalidatePath("/[slug]", "page");
   return { message: hide ? "Hidden from the public site." : "Shown again." };
 }
 
