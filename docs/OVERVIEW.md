@@ -437,6 +437,16 @@ writes nothing; a failed write puts the earlier picks back. Saved stories are
 kept past the 14-day clean-up. The public home page does not read the table
 yet. The rules are in `src/lib/adminTodaysFive.js`.
 
+**Sources** (PP-55). `/admin/sources` (admins and editors; "Sources" in the menu
+after Stories) is a read-only list of every feed in `data/feeds.json`, in the
+file's order: outlet, category, whether full copy is allowed, how many of that
+outlet's stories were added in the last 24 hours, and when its newest story was
+published (Mountain time, or "none yet"). A feed with nothing added in 24 hours
+is highlighted and marked "Quiet: nothing new in 24 hours", so a feed that has
+stopped publishing stands out. It only reads stored stories (no fetch errors
+from the ingest run); a failed read shows "a query failed" naming the step. The
+rules are in `src/lib/adminSources.js`.
+
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then
 **Active**). An admin can **invite** an email as admin or editor (Supabase's

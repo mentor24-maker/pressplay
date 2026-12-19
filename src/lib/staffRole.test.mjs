@@ -32,15 +32,15 @@ test("an empty or missing setting makes nobody admin by email", () => {
 });
 
 test("editors may approve and see Pages but not Users; admins see everything", () => {
-  for (const page of ["dashboard", "today", "stories", "games", "pages"]) assert.equal(canSee("editor", page), true, page);
+  for (const page of ["dashboard", "today", "stories", "sources", "games", "pages"]) assert.equal(canSee("editor", page), true, page);
   assert.equal(canSee("editor", "users"), false);
-  for (const page of ["dashboard", "today", "stories", "games", "pages", "users"]) assert.equal(canSee("admin", page), true, page);
+  for (const page of ["dashboard", "today", "stories", "sources", "games", "pages", "users"]) assert.equal(canSee("admin", page), true, page);
   assert.equal(canApprove("editor"), true);
   assert.equal(canApprove("admin"), true);
 });
 
 test("no role may do nothing", () => {
-  for (const page of ["dashboard", "today", "stories", "games", "pages", "users"]) assert.equal(canSee(null, page), false, page);
+  for (const page of ["dashboard", "today", "stories", "sources", "games", "pages", "users"]) assert.equal(canSee(null, page), false, page);
   assert.equal(canApprove(null), false);
   assert.equal(canApprove(undefined), false);
   assert.equal(canSee("owner", "dashboard"), false);

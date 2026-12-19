@@ -9,6 +9,7 @@ const LINKS = [
   ["Dashboard", "/admin", "dashboard"],
   ["Today's Five", "/admin/today", "today"],
   ["Stories", "/admin/stories", "stories"],
+  ["Sources", "/admin/sources", "sources"],
   ["Games", "/admin/games", "games"],
   ["Pages", "/admin/pages", "pages"],
   ["Users", "/admin/users", "users"],
