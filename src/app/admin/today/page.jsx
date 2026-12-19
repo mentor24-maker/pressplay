@@ -23,7 +23,7 @@ export default async function TodayPage() {
   const since = new Date(now - PICK_MAX_AGE_HOURS * 36e5).toISOString();
   const day = mountainDay(new Date(now));
   const [recent, saved] = await Promise.all([
-    supabase.from("stories").select("guid,title,source,published_at").eq("category", "top").gte("published_at", since).order("published_at", { ascending: false }).limit(150),
+    supabase.from("stories").select("guid,title,source,published_at").eq("category", "top").is("hidden_at", null).gte("published_at", since).order("published_at", { ascending: false }).limit(150),
     readPicks(supabase, day),
   ]);
   if (recent.error) return <><h1>Today's Five</h1><p role="alert"><strong>Could not read the stories: {recent.error.message}</strong></p></>;
