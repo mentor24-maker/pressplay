@@ -6,7 +6,7 @@ import Link from "next/link";
 
 // The phone menu. A <details> stays open across page changes (the layout is
 // not redrawn), so close it whenever the page changes or a link is tapped.
-export default function NavFold({ menu }) {
+export default function NavFold({ menu, player }) {
   const ref = useRef(null);
   const pathname = usePathname();
   useEffect(() => {
@@ -19,6 +19,7 @@ export default function NavFold({ menu }) {
         {menu.map((m) => (
           <Link key={m.href} href={m.href} onClick={() => { if (ref.current) ref.current.open = false; }}>{m.label}</Link>
         ))}
+        {player && <div className="foldplayer">{player}</div>}
       </nav>
     </details>
   );

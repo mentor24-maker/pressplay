@@ -1,5 +1,6 @@
 import Link from "next/link";
 import NavFold from "./NavFold";
+import PlayerNav from "./PlayerNav";
 
 // Menu links go only to pages that exist today. 
 export const MENU = [
@@ -24,7 +25,8 @@ export default function SiteHeader() {
           <nav className="navlinks" aria-label="Main">
             {MENU.map((m) => <Link key={m.href} href={m.href}>{m.label}</Link>)}
           </nav>
-          <NavFold menu={MENU} />
+          <div className="navplayer"><PlayerNav /></div>
+          <NavFold menu={MENU} player={<PlayerNav />} />
         </div>
       </header>
     </>

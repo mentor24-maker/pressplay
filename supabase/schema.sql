@@ -163,6 +163,9 @@ create table if not exists profiles (
   streak       int not null default 0,
   last_played  date
 );
+-- Player accounts (PP-60): the name shown in the header, and when they registered.
+alter table profiles add column if not exists display_name text;
+alter table profiles add column if not exists created_at timestamptz not null default now();
 
 create table if not exists plays (
   id          bigint generated always as identity primary key,
