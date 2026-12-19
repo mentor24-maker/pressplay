@@ -17,6 +17,17 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navin{display:flex;align-items:center;gap:14px;min-height:120px;position:relative}
 .brand{display:flex;align-items:center}
 .brand img{height:60px;width:auto}
+.navplayer{margin-left:20px}
+.navplayer .playernav{display:flex;gap:12px;align-items:center}
+.registerbtn{background:var(--blue);color:#fff;font-weight:700;font-size:13px;padding:8px 14px;border-radius:10px;white-space:nowrap}
+.registerbtn:hover{background:var(--blue-deep)}
+.playername{font-weight:700;font-size:13px;color:var(--navy)}
+.linkbtn{font:inherit;font-size:13px;background:none;border:0;color:var(--blue);text-decoration:underline;cursor:pointer;padding:0}
+.playbox{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:380px;box-shadow:var(--shadow)}
+.playform{display:grid;gap:12px}
+.playform input{width:100%;font:inherit;padding:8px}
+.foldplayer{padding:10px 18px;border-top:1px solid var(--line)}
+.foldplayer .playernav{display:flex;gap:12px;align-items:center}
 .navlinks{margin-left:auto;display:flex;gap:6px 28px;align-items:center}
 .navlinks a{color:var(--navy);font-weight:700;font-size:13px}
 .navlinks a:hover{color:var(--blue)}
@@ -26,7 +37,7 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navfold summary span{display:block;width:20px;height:2px;background:var(--navy)}
 .navfold nav{position:absolute;right:24px;top:100%;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 0;min-width:200px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
 .navfold nav a{color:var(--navy);font-weight:700;font-size:14px;padding:10px 18px}
-@media(max-width:640px){.navin{min-height:84px}.brand img{height:48px}.navlinks{display:none}.navfold{display:block}}
+@media(max-width:640px){.navin{min-height:84px}.brand img{height:48px}.navlinks,.navplayer{display:none}.navfold{display:block}}
 footer{margin-top:72px;padding:40px 0 48px;background:#F0F3F2;border-top:1px solid var(--line)}
 .foot{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .footl img{height:60px;width:auto;margin-bottom:8px}

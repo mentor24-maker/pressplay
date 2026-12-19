@@ -1,0 +1,103 @@
+/**
+ * PressPlay Today — player accounts (PP-60).
+ *
+ * Readers register to play. A player is a Supabase Auth account plus a row in
+ * `profiles`; it is never staff (staff come only from an invite, or the
+ * STAFF_ADMIN_EMAILS setting, see staffRole.js).
+ *
+ * Plain functions, no `@/` imports, so `node --test` can load it.
+ */
+import { ROLES, parseAdminEmails } from "./staffRole.js";
+
+export const MIN_PASSWORD_LENGTH = 8;
+export const WRONG_LOGIN_MESSAGE = "Email or password is wrong.";
+export const EMAIL_TAKEN_MESSAGE = "That email is already registered. Try signing in instead.";
+export const STAFF_EMAIL_MESSAGE = "That email address is kept for staff. Ask an admin to invite you.";
+export const TOO_MANY_MESSAGE = "Too many sign-ups right now. Please try again in a little while.";
+export const SIGNIN_TROUBLE_MESSAGE = "Sign-in is not working right now. Please try again in a minute.";
+export const MAX_SIGNUPS_PER_IP = 5; // per 10 minutes, per server instance
+export const MAX_SIGNUPS_PER_HOUR = 60; // across the whole site
+export const PLAYER_COOKIE_HINT = "sb-"; // Supabase's sign-in cookies start with this
+
+export function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
+/** The registration form's values: { ok: true, email, displayName } or { ok: false, error }. */
+export function checkRegistration({ displayName, email, password, again }) {
+  const name = typeof displayName === "string" ? displayName.trim().replace(/\s+/g, " ") : "";
+  if (!name) return { ok: false, error: "Enter a display name." };
+  if (name.length > 40) return { ok: false, error: "Use a display name of 40 characters or fewer." };
+  const mail = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { ok: false, error: "Enter a valid email address." };
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, error: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` };
+  }
+  if (password !== again) return { ok: false, error: "The two passwords do not match." };
+  return { ok: true, email: mail, displayName: name };
+}
+
+/** The sign-in form's values: { ok: true, email } or { ok: false, error }. */
+export function checkLogin({ email, password }) {
+  const mail = normalizeEmail(email);
+  if (!mail || typeof password !== "string" || !password) return { ok: false, error: WRONG_LOGIN_MESSAGE };
+  return { ok: true, email: mail };
+}
+
+/** Did Supabase refuse the new account because the email already has one? */
+export function isEmailTaken(error) {
+  if (!error) return false;
+  const text = `${error.code || ""} ${error.message || ""}`.toLowerCase();
+  return text.includes("email_exists") || text.includes("already") || text.includes("registered");
+}
+
+/** The name to show in the header: the display name saved in `profiles` (the player cannot edit that with the public key's account metadata), else the start of their email. */
+export function playerName(user, profileName) {
+  if (!user) return "";
+  const saved = typeof profileName === "string" ? profileName.trim() : "";
+  if (saved) return saved;
+  return typeof user.email === "string" ? user.email.split("@")[0] : "";
+}
+
+/** Was this account made through public registration? app_metadata can only be written with the master key, so a player cannot clear or fake it. */
+export function isPlayerAccount(user) {
+  return user?.app_metadata?.player === true;
+}
+
+/** The staff role an admin offered this player account that it has not accepted yet, or null. */
+export const OFFER_DAYS = 7;
+export function pendingStaffRole(user, now = Date.now()) {
+  const role = user?.app_metadata?.pending_staff_role;
+  const at = Date.parse(user?.app_metadata?.pending_staff_at || "");
+  if (!ROLES.includes(role) || Number.isNaN(at)) return null; // an offer with no time stamp is treated as expired
+  return now - at <= OFFER_DAYS * 24 * 60 * 60 * 1000 ? role : null;
+}
+
+/** Is this email on the STAFF_ADMIN_EMAILS list? Players may not register it. */
+export function isStaffEmail(email, setting) {
+  const mail = normalizeEmail(email);
+  return !!mail && parseAdminEmails(setting).includes(mail);
+}
+
+/** The brake on sign-ups: null when allowed, else the plain message. `fromIp` and `lastHour` are counts of recent registrations. */
+export function signupBrake({ fromIp, lastHour }) {
+  if (fromIp >= MAX_SIGNUPS_PER_IP || lastHour >= MAX_SIGNUPS_PER_HOUR) return TOO_MANY_MESSAGE;
+  return null;
+}
+
+/** Did sign-in fail because the email or password is wrong (as opposed to Supabase being down or rate-limiting)? */
+export function isWrongLogin(error) {
+  if (!error) return false;
+  const text = `${error.code || ""} ${error.message || ""}`.toLowerCase();
+  return text.includes("invalid_credentials") || text.includes("invalid login");
+}
+
+/** A player account is never staff: true when the account has no staff role (the same rule the admin gate runs). */
+export function isPlayerOnly(role) {
+  return !role;
+}
+
+/** Does this request carry a Supabase sign-in cookie? Used so public pages only pay for a session refresh when someone is signed in. */
+export function hasSessionCookie(cookieNames) {
+  return Array.isArray(cookieNames) && cookieNames.some((n) => typeof n === "string" && n.startsWith(PLAYER_COOKIE_HINT));
+}

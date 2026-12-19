@@ -16,10 +16,13 @@ export const LOGIN_PATH = "/admin/login";
 /** Where an invite link lands (PP-47). The only other admin address open without a session. */
 export const REGISTER_PATH = "/admin/register";
 
-/** Is this an admin address anyone may open without signing in: the login page or the invite landing page? */
+/** Where a player account's staff offer lands (PP-60): the emailed link to accept a role, which also asks for a new password. */
+export const ACCEPT_PATH = "/admin/accept";
+
+/** Is this an admin address anyone may open without signing in: the login page, the invite landing page or the accept page? */
 export function isOpenAdminPath(pathname) {
   if (typeof pathname !== "string") return false;
-  return [LOGIN_PATH, REGISTER_PATH].some((p) => pathname === p || pathname === p + "/");
+  return [LOGIN_PATH, REGISTER_PATH, ACCEPT_PATH].some((p) => pathname === p || pathname === p + "/");
 }
 
 export function adminRefusal({ url, anonKey, user }) {
@@ -31,6 +34,6 @@ export function adminRefusal({ url, anonKey, user }) {
 /** Where to send someone after signing in: only an /admin address of this site, never the login page or another site. */
 export function safeNext(next) {
   if (typeof next !== "string" || !/^\/admin(\/[A-Za-z0-9\-_/]*)?$/.test(next)) return "/admin";
-  if (isOpenAdminPath(next) || next.startsWith(LOGIN_PATH + "/") || next.startsWith(REGISTER_PATH + "/")) return "/admin";
+  if (isOpenAdminPath(next) || next.startsWith(LOGIN_PATH + "/") || next.startsWith(REGISTER_PATH + "/") || next.startsWith(ACCEPT_PATH + "/")) return "/admin";
   return next;
 }

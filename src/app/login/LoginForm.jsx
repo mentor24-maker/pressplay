@@ -1,0 +1,18 @@
+"use client";
+/** The player sign-in form (PP-60). */
+import { useActionState } from "react";
+import Link from "next/link";
+import { signInPlayer } from "./actions";
+
+export default function LoginForm() {
+  const [state, action, pending] = useActionState(signInPlayer, null);
+  return (
+    <form action={action} className="playbox playform">
+      <label>Email<br /><input type="email" name="email" required autoComplete="username" /></label>
+      <label>Password<br /><input type="password" name="password" required autoComplete="current-password" /></label>
+      {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
+      <button className="btn" type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
+      <p>New here? <Link href="/register">Register to Play</Link></p>
+    </form>
+  );
+}
