@@ -30,10 +30,12 @@ export function parseAdminEmails(setting) {
   return setting.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 }
 
-/** The role of a signed-in user: their staff row's role, else admin when their email is listed, else null. */
+/** The role of a signed-in user: their staff row's role, else admin when their email is listed (never for a self-registered player account), else null. */
 export function roleFor({ user, row, adminEmails }) {
   if (!user || !user.id) return null;
   if (row && ROLES.includes(row.role)) return row.role;
+  // A self-registered player account never becomes admin through the email list (PP-60); an admin's invite gives it a staff row instead.
+  if (user.app_metadata?.player === true) return null;
   const email = typeof user.email === "string" ? user.email.trim().toLowerCase() : "";
   const listed = Array.isArray(adminEmails) ? adminEmails : parseAdminEmails(adminEmails);
   if (email && listed.includes(email)) return "admin";

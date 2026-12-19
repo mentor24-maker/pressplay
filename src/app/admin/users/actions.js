@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { adminRefusal, REGISTER_PATH } from "@/lib/adminAuth";
+import { adminRefusal, REGISTER_PATH, ACCEPT_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
+import { isPlayerAccount } from "@/lib/playerAuth";
+import { supabaseAnon } from "@/lib/supabaseAnon";
 import { checkInvite, checkChange, normalizeEmail, needsInviteAgain, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
@@ -80,6 +82,18 @@ export async function inviteStaff(_previous, formData) {
       const { error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
       if (error) return { error: `The invite was not sent again: ${error.message}.` };
       return { ok: true, message: `Invite sent again to ${checked.email}. Their role stays as it was; use Change role to alter it.` };
+    }
+    if (existing && isPlayerAccount(existing)) {
+      // A self-registered player proved nothing about who owns this email: the staff role waits until they follow an emailed link and choose a new password (PP-60).
+      const { error: markError } = await supabase.auth.admin.updateUserById(existing.id, { app_metadata: { ...existing.app_metadata, pending_staff_role: checked.role } });
+      if (markError) return { error: `The invite was not saved: ${markError.message}.` };
+      const { data: back } = await supabase.auth.admin.getUserById(existing.id);
+      if (back?.user?.app_metadata?.pending_staff_role !== checked.role) return { error: "The invite could not be read back, so it may not have saved." };
+      const mailer = supabaseAnon();
+      if (!mailer) return { error: "Supabase is not connected." };
+      const { error: mailError } = await mailer.auth.resetPasswordForEmail(checked.email, { redirectTo: `${await origin()}${ACCEPT_PATH}` });
+      if (mailError) return { error: `The email was not sent: ${mailError.message}.` };
+      return { ok: true, message: `${checked.email} already has a player account, so an email was sent. They become ${roleWords} once they follow its link and choose a new password.` };
     }
     let userId;
     let message;

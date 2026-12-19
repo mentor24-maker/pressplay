@@ -7,9 +7,16 @@
  *
  * Plain functions, no `@/` imports, so `node --test` can load it.
  */
+import { ROLES, parseAdminEmails } from "./staffRole.js";
+
 export const MIN_PASSWORD_LENGTH = 8;
 export const WRONG_LOGIN_MESSAGE = "Email or password is wrong.";
 export const EMAIL_TAKEN_MESSAGE = "That email is already registered. Try signing in instead.";
+export const STAFF_EMAIL_MESSAGE = "That email address is kept for staff. Ask an admin to invite you.";
+export const TOO_MANY_MESSAGE = "Too many sign-ups right now. Please try again in a little while.";
+export const SIGNIN_TROUBLE_MESSAGE = "Sign-in is not working right now. Please try again in a minute.";
+export const MAX_SIGNUPS_PER_IP = 5; // per 10 minutes, per server instance
+export const MAX_SIGNUPS_PER_HOUR = 60; // across the whole site
 export const PLAYER_COOKIE_HINT = "sb-"; // Supabase's sign-in cookies start with this
 
 export function normalizeEmail(email) {
@@ -44,12 +51,42 @@ export function isEmailTaken(error) {
   return text.includes("email_exists") || text.includes("already") || text.includes("registered");
 }
 
-/** The name to show in the header for a signed-in user: their display name, else the start of their email. */
-export function playerName(user) {
+/** The name to show in the header: the display name saved in `profiles` (the player cannot edit that with the public key's account metadata), else the start of their email. */
+export function playerName(user, profileName) {
   if (!user) return "";
-  const meta = typeof user.user_metadata?.display_name === "string" ? user.user_metadata.display_name.trim() : "";
-  if (meta) return meta;
+  const saved = typeof profileName === "string" ? profileName.trim() : "";
+  if (saved) return saved;
   return typeof user.email === "string" ? user.email.split("@")[0] : "";
+}
+
+/** Was this account made through public registration? app_metadata can only be written with the master key, so a player cannot clear or fake it. */
+export function isPlayerAccount(user) {
+  return user?.app_metadata?.player === true;
+}
+
+/** The staff role an admin offered this player account that it has not accepted yet, or null. */
+export function pendingStaffRole(user) {
+  const role = user?.app_metadata?.pending_staff_role;
+  return ROLES.includes(role) ? role : null;
+}
+
+/** Is this email on the STAFF_ADMIN_EMAILS list? Players may not register it. */
+export function isStaffEmail(email, setting) {
+  const mail = normalizeEmail(email);
+  return !!mail && parseAdminEmails(setting).includes(mail);
+}
+
+/** The brake on sign-ups: null when allowed, else the plain message. `fromIp` and `lastHour` are counts of recent registrations. */
+export function signupBrake({ fromIp, lastHour }) {
+  if (fromIp >= MAX_SIGNUPS_PER_IP || lastHour >= MAX_SIGNUPS_PER_HOUR) return TOO_MANY_MESSAGE;
+  return null;
+}
+
+/** Did sign-in fail because the email or password is wrong (as opposed to Supabase being down or rate-limiting)? */
+export function isWrongLogin(error) {
+  if (!error) return false;
+  const text = `${error.code || ""} ${error.message || ""}`.toLowerCase();
+  return error.status === 400 || text.includes("invalid_credentials") || text.includes("invalid login");
 }
 
 /** A player account is never staff: true when the account has no staff role (the same rule the admin gate runs). */

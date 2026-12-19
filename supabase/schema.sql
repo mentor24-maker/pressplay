@@ -249,6 +249,9 @@ drop policy if exists "read own profile" on profiles;
 create policy "read own profile"   on profiles for select using (auth.uid() = id);
 drop policy if exists "update own profile" on profiles;
 create policy "update own profile" on profiles for update using (auth.uid() = id);
+-- PP-60: a signed-in player may change only their display name, never points or streak.
+revoke update on profiles from anon, authenticated;
+grant update (display_name) on profiles to authenticated;
 
 alter table plays enable row level security;
 drop policy if exists "read own plays" on plays;
