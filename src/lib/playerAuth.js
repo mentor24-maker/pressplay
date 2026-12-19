@@ -123,3 +123,23 @@ export function authCheckOutcome(error) {
   if (status >= 400 && status < 500) return "signed-out";
   return "unavailable"; // an error we cannot read: never lock a player out on a guess
 }
+
+/**
+ * Read a /api/player reply (PP-65): { status, name } where status is "signed-in",
+ * "signed-out" or "unavailable". Only an OK reply with `name: null` means signed
+ * out. A 503, any other non-OK reply, an unreadable body or a thrown fetch means
+ * the check failed, never "signed out". `doFetch` is a function that returns the fetch.
+ */
+export async function checkPlayer(doFetch) {
+  const unavailable = { status: "unavailable", name: null };
+  try {
+    const response = await doFetch();
+    if (!response || !response.ok) return unavailable;
+    const data = await response.json();
+    if (!data || typeof data !== "object") return unavailable;
+    if (typeof data.name === "string" && data.name) return { status: "signed-in", name: data.name };
+    return data.name === null ? { status: "signed-out", name: null } : unavailable;
+  } catch {
+    return unavailable;
+  }
+}

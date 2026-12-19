@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
+import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -109,4 +109,17 @@ test("the sign-in check tells signed out from Supabase being unavailable", () =>
   assert.equal(authCheckOutcome({ status: 429, message: "rate limit" }), "unavailable");
   assert.equal(authCheckOutcome({ status: 503, message: "down" }), "unavailable");
   assert.equal(authCheckOutcome({ message: "something odd" }), "unavailable");
+});
+
+test("checkPlayer reads a /api/player reply", async () => {
+  const reply = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  assert.deepEqual(await checkPlayer(reply(200, { name: "Sam" })), { status: "signed-in", name: "Sam" });
+  assert.deepEqual(await checkPlayer(reply(200, { name: null })), { status: "signed-out", name: null });
+  assert.equal((await checkPlayer(reply(503, { error: "unavailable" }))).status, "unavailable");
+  assert.equal((await checkPlayer(reply(500, { name: null }))).status, "unavailable");
+  assert.equal((await checkPlayer(reply(200, {}))).status, "unavailable");
+  const notJson = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("bad"); } });
+  assert.equal((await checkPlayer(notJson)).status, "unavailable");
+  const down = async () => { throw new TypeError("network"); };
+  assert.equal((await checkPlayer(down)).status, "unavailable");
 });

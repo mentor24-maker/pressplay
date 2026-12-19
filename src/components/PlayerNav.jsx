@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOutPlayer } from "@/app/login/actions";
+import { checkPlayer } from "@/lib/playerAuth";
 
 export const PLAYER_CHANGED = "pp-player-changed";
 
@@ -11,11 +12,12 @@ export default function PlayerNav() {
   const [name, setName] = useState(undefined); // undefined = not known yet
   const pathname = usePathname();
   const router = useRouter();
+  const [failed, setFailed] = useState(false); // the sign-in check could not answer (PP-65)
   const load = useCallback(() => {
-    return fetch("/api/player", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { name: null }))
-      .then((d) => setName(d.name || null))
-      .catch(() => setName(null));
+    return checkPlayer(() => fetch("/api/player", { cache: "no-store" })).then(({ status, name }) => {
+      setFailed(status === "unavailable");
+      if (status !== "unavailable") setName(name);
+    });
   }, []);
   useEffect(() => { load(); }, [pathname, load]);
   useEffect(() => {
@@ -26,8 +28,17 @@ export default function PlayerNav() {
     e.preventDefault();
     await signOutPlayer();
     setName(null);
+    setFailed(false);
     router.push("/");
     router.refresh();
+  }
+  if (failed) {
+    return (
+      <span className="playernav playernav-failed" role="status">
+        <span>Couldn&rsquo;t check sign-in</span>
+        <button type="button" className="linkbtn" onClick={load}>Retry</button>
+      </span>
+    );
   }
   if (name) {
     return (
@@ -37,5 +48,6 @@ export default function PlayerNav() {
       </span>
     );
   }
+  if (name === undefined) return null; // still checking: no "Register to Play" flash
   return <Link className="registerbtn" href="/register">Register to Play</Link>;
 }
