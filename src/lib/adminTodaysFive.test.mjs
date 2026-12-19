@@ -94,6 +94,16 @@ test("the publication time comes from the database, and an unknown or non-top st
   assert.equal(db.tables.todays_five.length, 0);
 });
 
+test("a hidden story is refused and nothing is written, while a story that is not hidden still saves", async () => {
+  const db = fakeDb({ stories: [1, 2, 3, 4, 5].map((n) => story(n, n === 3 ? { hidden_at: hoursAgo(1) } : { hidden_at: null })) });
+  const res = await save(db, ["g1", "g2", "g3", "g4", "g5"]);
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.problems, ['Story "g3" is hidden.']);
+  assert.equal(db.tables.todays_five.length, 0);
+  const ok = await save(fakeDb({ stories: [1, 2, 3, 4, 5].map((n) => story(n, { hidden_at: null })) }), ["g1", "g2", "g3", "g4", "g5"]);
+  assert.equal(ok.ok, true);
+});
+
 test("a database error on delete says nothing was saved", async () => {
   const db = fakeDb({ failDelete: true });
   const res = await save(db);
