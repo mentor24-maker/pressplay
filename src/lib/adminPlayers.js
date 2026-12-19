@@ -17,14 +17,12 @@ export function isBlocked(account, now = Date.now()) {
   return !Number.isNaN(until) && until > now;
 }
 
-/** Is this account a registered player: it has a profile and no staff role (a staff row, or a listed admin email)? */
+/** Is this account a registered player: it has a profile and no staff role (a staff row, or a listed admin email on a non-player account)? */
 export function isPlayerAccount({ account, hasProfile, staffIds, adminEmails }) {
   if (!account || !account.id || !hasProfile) return false;
   if (staffIds instanceof Set && staffIds.has(account.id)) return false; // any staff row counts, whatever its role
-  const listed = typeof account.email === "string" ? account.email.trim().toLowerCase() : "";
-  const emails = Array.isArray(adminEmails) ? adminEmails : [];
-  if (listed && emails.includes(listed)) return false;
-  return roleFor({ user: account, row: null, adminEmails: emails }) === null;
+  // roleFor owns the listed-email rule, including PP-60's exception: a self-registered player never becomes admin by email.
+  return roleFor({ user: account, row: null, adminEmails: Array.isArray(adminEmails) ? adminEmails : [] }) === null;
 }
 
 /**
@@ -57,6 +55,11 @@ export function buildPlayers({ accounts, profiles, staffIds, adminEmails, query 
 /** The action a form asked for, or null when it is not one we know. */
 export function parseAction(value) {
   return ["block", "unblock", "remove"].includes(value) ? value : null;
+}
+
+/** Is this the Auth API's "no such user" answer (the only read-back error that proves a removal)? */
+export function isUserNotFound(error) {
+  return !!error && (error.status === 404 || error.code === "user_not_found");
 }
 
 /** Did the change stick? `account` is the Auth account read back after the change (null when it no longer exists). */

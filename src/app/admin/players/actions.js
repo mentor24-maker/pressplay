@@ -6,7 +6,7 @@ import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE, parseAdminEmails } from "@/lib/staffRole";
-import { isPlayerAccount, parseAction, stuck, failureMessage, successMessage, BLOCK_FOR, NOT_A_PLAYER_MESSAGE } from "@/lib/adminPlayers";
+import { isPlayerAccount, parseAction, stuck, failureMessage, successMessage, isUserNotFound, BLOCK_FOR, NOT_A_PLAYER_MESSAGE } from "@/lib/adminPlayers";
 
 async function requireAdmin() {
   const settings = supabaseSettings();
@@ -56,10 +56,12 @@ export async function playerAction(_previous, formData) {
       const { error } = await supabase.auth.admin.updateUserById(id, { ban_duration: action === "block" ? BLOCK_FOR : "none" });
       if (error) return { error: `The player was not ${action === "block" ? "blocked" : "unblocked"}: ${error.message}` };
     }
-    const { data: back } = await supabase.auth.admin.getUserById(id);
-    if (!stuck(action, back?.user || null)) return { error: failureMessage(action) };
+    const { data: back, error: backError } = await supabase.auth.admin.getUserById(id);
+    if (backError && !(action === "remove" && isUserNotFound(backError))) return { error: `${failureMessage(action)} (the check failed: ${backError.message})` };
+    if (!stuck(action, backError ? null : back?.user || null)) return { error: failureMessage(action) };
     if (action === "remove") {
-      const { data: profile } = await supabase.from("profiles").select("id").eq("id", id).maybeSingle();
+      const { data: profile, error: profileCheckError } = await supabase.from("profiles").select("id").eq("id", id).maybeSingle();
+      if (profileCheckError) return { error: `The account was removed, but the profile check failed: ${profileCheckError.message}. Check the list.` };
       if (profile) return { error: "The account was removed but its profile is still there. Check the list." };
     }
     return { ok: true, message: successMessage(action) };

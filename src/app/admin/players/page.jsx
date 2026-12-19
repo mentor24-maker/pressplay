@@ -8,15 +8,25 @@ export const dynamic = "force-dynamic";
 
 const when = (v) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" }) : "never");
 
+async function allProfiles(supabase) {
+  const list = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("profiles").select("id, display_name, created_at").order("id").range(from, from + 999);
+    if (error) return { error };
+    list.push(...data);
+    if (data.length < 1000) return { data: list };
+  }
+}
+
 async function allAccounts(supabase) {
   const list = [];
   for (let page = 1; page <= 200; page++) {
     const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
     if (error) throw new Error(error.message);
     list.push(...data.users);
-    if (data.users.length < 200) break;
+    if (data.users.length < 200) return list;
   }
-  return list;
+  throw new Error("there are more than 40,000 accounts, so the list would be incomplete");
 }
 
 export default async function AdminPlayers({ searchParams }) {
@@ -24,7 +34,7 @@ export default async function AdminPlayers({ searchParams }) {
   if (refused) return refused;
   const q = String((await searchParams)?.q || "").slice(0, 100);
   const [profiles, staff] = await Promise.all([
-    supabase.from("profiles").select("id, display_name, created_at"),
+    allProfiles(supabase),
     supabase.from("staff").select("user_id"),
   ]);
   if (profiles.error) return <><h1>Players</h1><p role="alert"><strong>Could not read the players: {profiles.error.message}</strong></p></>;

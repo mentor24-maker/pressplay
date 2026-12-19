@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBlocked, isPlayerAccount, buildPlayers, parseAction, stuck, successMessage } from "./adminPlayers.js";
+import { isBlocked, isPlayerAccount, buildPlayers, parseAction, stuck, isUserNotFound, successMessage } from "./adminPlayers.js";
 import { canSee, menuFor, pageRefusal, ADMINS_ONLY_MESSAGE } from "./staffRole.js";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -66,4 +66,16 @@ test("only admins may see the Players page", () => {
   const links = [["Players", "/admin/players", "players"], ["Pages", "/admin/pages", "pages"]];
   assert.equal(menuFor("editor", links).length, 1);
   assert.equal(menuFor("admin", links).length, 2);
+});
+
+test("a self-registered player whose email is on the admin list is still a player", () => {
+  const account = acct("p9", "boss@x.com", { app_metadata: { player: true } });
+  assert.equal(isPlayerAccount({ account, hasProfile: true, staffIds: new Set(), adminEmails: ["boss@x.com"] }), true);
+});
+
+test("only a 'no such user' answer counts as proof of a removal", () => {
+  assert.equal(isUserNotFound({ status: 404, message: "User not found" }), true);
+  assert.equal(isUserNotFound({ code: "user_not_found" }), true);
+  assert.equal(isUserNotFound({ status: 500, message: "boom" }), false);
+  assert.equal(isUserNotFound(null), false);
 });
