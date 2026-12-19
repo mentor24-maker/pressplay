@@ -12,18 +12,20 @@ import { useEffect, useState } from "react";
 import RegisterForm from "@/app/register/RegisterForm";
 
 export default function RegisterToPlay({ path, children }) {
-  // checking: not known yet; locked: signed out; open: free to play
+  // checking: not known yet (game shown as normal); locked: signed out; open: free to play.
+  // Only a real "no one is signed in" answer locks the game. A failed check lets them play,
+  // so a sign-in service hiccup never shuts every reader out of a cached game page.
   const [stage, setStage] = useState("checking");
   useEffect(() => {
     let live = true;
     fetch("/api/player", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { name: null }))
-      .then((d) => { if (live) setStage(d.name ? "open" : "locked"); })
-      .catch(() => { if (live) setStage("locked"); });
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (live) setStage(d && d.name === null ? "locked" : "open"); })
+      .catch(() => { if (live) setStage("open"); });
     return () => { live = false; };
   }, []);
 
-  const covered = stage !== "open";
+  const covered = stage === "locked";
   return (
     <div className="gamecover">
       <div inert={covered} aria-hidden={covered || undefined} className={covered ? "gamecover-under" : undefined}>{children}</div>
