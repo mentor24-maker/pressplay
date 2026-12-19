@@ -354,7 +354,7 @@ export async function linkEvents(supabase, { now = Date.now() } = {}) {
     for (let from = 0; ; from += PAGE_ROWS) {
       const { data, error } = await supabase
         .from("stories").select("guid,title,snippet,published_at")
-        .gte("published_at", since).order("published_at", { ascending: true }).order("guid", { ascending: true })
+        .is("hidden_at", null).gte("published_at", since).order("published_at", { ascending: true }).order("guid", { ascending: true })
         .range(from, from + PAGE_ROWS - 1);
       if (error) return fail("read stories", error);
       stories.push(...(data || []));

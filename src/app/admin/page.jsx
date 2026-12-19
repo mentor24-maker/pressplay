@@ -68,7 +68,7 @@ export default async function AdminDashboard() {
     safely(() => supabase.from("games").select("id", { count: "exact", head: true })
       .eq("status", "published").gte("published_at", mountainMidnight())),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
-      .order("published_at", { ascending: false }).limit(NEWEST)),
+      .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase) : null,
   ]);
 
