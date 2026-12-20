@@ -4,6 +4,9 @@
  * this browser only (localStorage), so no account is needed: clearing site
  * data or switching device forgets them. Points are worked out from the picks
  * and the recorded outcomes, never stored.
+ *
+ * `preview` (PP-72, the admin game page): picks stay in memory only, browser
+ * storage is never read or written, and a question is always open for a pick.
  */
 import { useEffect, useState } from "react";
 import { POINTS_CORRECT, pointsFor, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain } from "@/lib/whatHappensNext";
@@ -25,7 +28,7 @@ function readEarned() {
   } catch { return {}; }
 }
 
-export default function WhatHappensNextGame({ predictions }) {
+export default function WhatHappensNextGame({ predictions, preview = false }) {
   const [picks, setPicks] = useState({});
   const [ready, setReady] = useState(false);
   const [chosen, setChosen] = useState({}); // option highlighted but not yet locked
@@ -34,14 +37,17 @@ export default function WhatHappensNextGame({ predictions }) {
   const [today, setToday] = useState(null); // browser's Mountain date; the server's page may be hours stale
 
   useEffect(() => {
+    if (preview) { setToday(todayMountain()); setReady(true); return; }
     const p = readPicks();
     const e = mergeEarned(readEarned(), predictions, p);
     try { window.localStorage.setItem(EARNED_KEY, JSON.stringify(e)); } catch { /* points still show this visit */ }
     setPicks(p); setEarned(e); setToday(todayMountain()); setReady(true);
-  }, [predictions]);
+  }, [predictions, preview]);
 
   const lock = (id, i) => {
     const p = predictions.find((x) => x.id === id);
+    if (preview) {
+      if (!p || p.outcome !== null) return; setPicks((c) => ({ ...c, [id]: i })); return; }
     if (!p || !isOpenNow(p, todayMountain())) { setToday(todayMountain()); return; }
     const next = { ...readPicks(), [id]: i };
     try { window.localStorage.setItem(KEY, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); return; }
@@ -52,11 +58,11 @@ export default function WhatHappensNextGame({ predictions }) {
 
   return (
     <div>
-      {ready && <p className="sub" role="status">Your points: <strong>{total}</strong> ({POINTS_CORRECT} for each correct pick)</p>}
+      {ready && !preview && <p className="sub" role="status">Your points: <strong>{total}</strong> ({POINTS_CORRECT} for each correct pick)</p>}
       {saveError && <p role="alert"><strong>This browser would not save your pick, so it was not locked.</strong></p>}
       {predictions.map((p) => {
         const pick = ready ? validPick(picks[p.id], p.options.length) : null;
-        const open = p.open && (today === null || isOpenNow(p, today));
+        const open = p.open && (preview || today === null || isOpenNow(p, today));
         const done = p.outcome !== null;
         return (
           <article className="story game" key={p.id}>
@@ -83,7 +89,8 @@ export default function WhatHappensNextGame({ predictions }) {
                 <button type="button" className="btn" disabled={!Number.isInteger(chosen[p.id])} onClick={() => lock(p.id, chosen[p.id])}>Lock in my pick</button>
               </p>
             )}
-            {open && pick !== null && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
+            {open && pick !== null && preview && <div className="reveal"><p>Picked. Picks in the preview are not saved.</p></div>}
+            {open && pick !== null && !preview && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
             {!open && !done && <div className="reveal"><p>The decision was due. The result will be posted here once it is confirmed.</p></div>}
             {done && (
               <div className="reveal">

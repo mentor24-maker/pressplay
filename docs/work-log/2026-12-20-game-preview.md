@@ -1,0 +1,3 @@
+## 2026-12-20 — Let staff preview a draft game as players see it (#71)
+
+An editor opening a game in the admin area can now play it the way a reader will, before publishing. A new "Preview as a player" section sits above the Publish buttons and shows the same quiz, headline round or prediction player the public pages use, with each answer, explanation and story link. It shows the saved game, nothing played there is saved, and the "Register to Play" box is left out. For predictions, a pick made in the preview is never written to the browser's storage, so it can't show up as the editor's own pick on the public page. Polls, and games the public page would refuse, get one plain line explaining why instead of a player.

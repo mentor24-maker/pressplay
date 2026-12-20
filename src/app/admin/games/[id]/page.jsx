@@ -12,6 +12,10 @@ import {
 import { adminGate } from "../../gate";
 import GameButtons from "../GameButtons";
 import EditGameForm from "./EditGameForm";
+import { previewFor } from "@/lib/gamePreview";
+import KnowYourCityGame from "../../../know-your-city/KnowYourCityGame";
+import FactFictionSatireGame from "../../../fact-fiction-satire/FactFictionSatireGame";
+import WhatHappensNextGame from "../../../what-happens-next/WhatHappensNextGame";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +33,7 @@ export default async function AdminGame({ params }) {
   const shape = editShape(g);
   const editable = canEdit(g.status);
   const story = g.story;
+  const preview = previewFor(g);
   return (
     <>
       {back}
@@ -51,6 +56,12 @@ export default async function AdminGame({ params }) {
         </>
       )}
       {shape && editable && <EditGameForm id={g.id} status={g.status} shape={shape} payload={g.payload} />}
+      <h3>Preview as a player</h3>
+      <p className="sub">This is the saved game, played the way a reader sees it. Nothing you do here is saved.{shape && editable ? " Save your changes to see them here." : ""}</p>
+      {preview.player === null && <p>{preview.reason}</p>}
+      {preview.player === "quiz" && <KnowYourCityGame key={JSON.stringify(g.payload)} {...preview.props} />}
+      {preview.player === "round" && <FactFictionSatireGame key={JSON.stringify(g.payload)} {...preview.props} />}
+      {preview.player === "predict" && <WhatHappensNextGame key={JSON.stringify(g.payload)} {...preview.props} />}
       <h3>Publish</h3>
       <GameButtons id={g.id} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
     </>
