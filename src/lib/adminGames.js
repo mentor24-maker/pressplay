@@ -187,6 +187,22 @@ function checkOptions(who, options) {
   return null;
 }
 
+/**
+ * The per-question checks the edit form and the New game form share (PP-74):
+ * question not empty, at least two choices, none empty, none the same, a right
+ * answer marked. Returns { question, options, answer } or { error }.
+ */
+export function checkQuestionCore(who, { question, options, rawAnswer }) {
+  const q = clean(question);
+  if (!q) return { error: `${who} is empty.` };
+  const bad = checkOptions(who, options);
+  if (bad) return { error: bad };
+  const raw = typeof rawAnswer === "number" ? String(rawAnswer) : rawAnswer;
+  const answer = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : null;
+  if (answer === null || answer >= options.length) return { error: `${who} has no right answer.` };
+  return { question: q, options, answer };
+}
+
 function editQuestions(payload, f) {
   const out = [];
   for (let i = 0; i < payload.questions.length; i++) {
@@ -194,14 +210,10 @@ function editQuestions(payload, f) {
     const who = `Question ${i + 1}`;
     // A neighborhood quiz question (localNeighborhood.js) has a `clue` and a `place`, not a `question`.
     const hood = typeof old.clue === "string" && typeof old.question !== "string";
-    const question = clean(f[`q${i}.question`]);
-    if (!question) return { error: `${who} is empty.` };
     const options = readList(f, `q${i}.opt`, Array.isArray(old.options) ? old.options.length : 0);
-    const bad = checkOptions(who, options);
-    if (bad) return { error: bad };
-    const raw = f[`q${i}.answer`];
-    const answer = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : null;
-    if (answer === null || answer >= options.length) return { error: `${who} has no right answer.` };
+    const core = checkQuestionCore(who, { question: f[`q${i}.question`], options, rawAnswer: f[`q${i}.answer`] });
+    if (core.error) return { error: core.error };
+    const { question, answer } = core;
     const explanation = clean(f[`q${i}.explanation`]);
     if (clean(old.explanation) && !explanation) return { error: `${who} has lost its explanation.` };
     if (hood) {
@@ -322,4 +334,77 @@ export async function getGame(supabase, id) {
   const { data, error } = await supabase.from("games").select(COLUMNS).eq("id", gameId).maybeSingle();
   if (error) return { error: error.message };
   return data ? { game: data } : { missing: true };
+}
+
+// ---------------------------------------------------------------------------
+// Writing a quiz by hand (PP-74): a Daily News Quiz or a Know Your City quiz,
+// saved as a draft in the same shape the drafters write.
+// ---------------------------------------------------------------------------
+
+/** The two hand-written games: their payload marker, usual title and question count (the drafters' own). */
+export const NEW_QUIZ_KINDS = {
+  daily_news: { label: "Daily News Quiz", title: "Daily News Quiz", min: 5, max: 7 },
+  know_your_city: { label: "Know Your City", title: "Know Your City", min: 3, max: 5 },
+};
+
+/** The site name shown beside a story link: "https://www.ksl.com/a/b" -> "ksl.com". "" when it is not a web address. */
+export function sourceOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Check a hand-written quiz. `input` is { kind, title, questions: [{ question,
+ * options, answer, explanation, url }] }. Returns { payload } in the drafters'
+ * shape or { error } in plain words. Writes nothing.
+ */
+export function checkNewQuiz(input) {
+  const spec = input && NEW_QUIZ_KINDS[input.kind];
+  if (!spec) return { error: "Choose Daily News Quiz or Know Your City." };
+  const title = clean(input.title);
+  if (!title) return { error: "The title is empty." };
+  const list = Array.isArray(input.questions) ? input.questions : [];
+  if (list.length < spec.min || list.length > spec.max) {
+    return { error: `${spec.label} needs ${spec.min} to ${spec.max} questions (you have ${list.length}).` };
+  }
+  const questions = [];
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i] && typeof list[i] === "object" ? list[i] : {};
+    const who = `Question ${i + 1}`;
+    const options = (Array.isArray(q.options) ? q.options : []).map(clean);
+    const core = checkQuestionCore(who, { question: q.question, options, rawAnswer: q.answer });
+    if (core.error) return { error: core.error };
+    const explanation = clean(q.explanation);
+    if (!explanation) return { error: `${who} has no explanation.` };
+    const url = clean(q.url);
+    const source = /^https?:\/\//i.test(url) ? sourceOf(url) : "";
+    if (!source) return { error: `${who} needs a story link starting with http:// or https://.` };
+    questions.push({ question: core.question, options: core.options, answer: core.answer, explanation, url, source });
+  }
+  const payload = spec === NEW_QUIZ_KINDS.daily_news ? { format: "daily_news", title, questions } : { local: true, title, questions };
+  return { payload };
+}
+
+/** Save a hand-written quiz as a draft by `userId`, then read it back. Returns { ok: true, id } or { ok: false, error }. */
+export async function createGame(supabase, input, { userId } = {}) {
+  if (typeof userId !== "string" || !userId) return { ok: false, error: "no author" };
+  const res = checkNewQuiz(input);
+  if (res.error) return { ok: false, error: res.error };
+  const row = { story_id: null, type: "quiz", status: "draft", created_by: userId, payload: res.payload };
+  const ins = await supabase.from("games").insert([row]).select("id");
+  if (ins.error) return { ok: false, error: `could not save the game: ${ins.error.message}` };
+  const id = ins.data?.[0]?.id;
+  if (!ins.data || ins.data.length !== 1 || !Number.isInteger(id)) return { ok: false, error: "the game was not saved (no row came back)" };
+  const back = await supabase.from("games").select("id,type,status,created_by,payload").eq("id", id).maybeSingle();
+  if (back.error) return { ok: false, error: `saved game ${id} but could not read it back: ${back.error.message}` };
+  const g = back.data;
+  if (!g || g.status !== "draft" || g.created_by !== userId || canonical(g.payload) !== canonical(res.payload)) {
+    return { ok: false, error: `game ${id} did not read back as saved` };
+  }
+  return { ok: true, id };
 }
