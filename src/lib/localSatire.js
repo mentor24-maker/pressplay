@@ -97,7 +97,7 @@ export function buildSatirePrompt(stories) {
 }
 
 /** The most this call can cost: input at one token per character plus room, and every output token allowed. */
-export const satireWorstCaseCost = (stories) => priced(buildSatirePrompt(stories).length + SYSTEM.length + 2000, SATIRE_MAX_OUTPUT_TOKENS);
+export const satireWorstCaseCost = (stories) => { const input = buildSatirePrompt(stories).length + SYSTEM.length + 2000; return priced(input, SATIRE_MAX_OUTPUT_TOKENS, input); };
 
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 

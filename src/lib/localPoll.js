@@ -30,7 +30,7 @@
  * only; the report line names the story's headline, which is public.
  */
 import {
-  MODEL, MONTHLY_CAP_USD, PRICE_PER_MTOK, LONG_PROMPT_TOKENS, CALL_LIMIT_MS,
+  MODEL, MONTHLY_CAP_USD, priced, CALL_LIMIT_MS,
   aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 
@@ -82,11 +82,10 @@ export function buildPollPrompt(story) {
   ].join("\n");
 }
 
-/** The most this call can cost: input at one token per character plus room, and every output token allowed. */
+/** The most this call can cost: input at one token per character plus room, every input token billed as a cache write (the dearest way), and every output token allowed. */
 export function pollWorstCaseCost(story) {
   const input = buildPollPrompt(story).length + POLL_SYSTEM.length + 2000;
-  const p = input > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
-  return (input * p.input + POLL_MAX_OUTPUT_TOKENS * p.output) / 1e6;
+  return priced(input, POLL_MAX_OUTPUT_TOKENS, input);
 }
 
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");

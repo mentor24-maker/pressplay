@@ -17,7 +17,7 @@
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import {
-  MODEL, MONTHLY_CAP_USD, PRICE_PER_MTOK, LONG_PROMPT_TOKENS, CALL_LIMIT_MS,
+  MODEL, MONTHLY_CAP_USD, priced, CALL_LIMIT_MS,
   aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { buildQuizPrompt, dayIn } from "./localQuiz.js";
@@ -68,11 +68,10 @@ export const QUIZ_SCHEMA = {
   },
 };
 
-/** The most this call can cost: input at one token per character plus room, and every output token allowed. */
+/** The most this call can cost: input at one token per character plus room, every input token billed as a cache write (the dearest way), and every output token allowed. */
 export function quizWorstCaseCost(stories) {
   const input = buildQuizPrompt(stories).length + SYSTEM.length + 2000;
-  const p = input > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
-  return (input * p.input + QUIZ_MAX_OUTPUT_TOKENS * p.output) / 1e6;
+  return priced(input, QUIZ_MAX_OUTPUT_TOKENS, input);
 }
 
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");

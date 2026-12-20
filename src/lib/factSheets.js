@@ -128,10 +128,8 @@ export function priced(inputTokens, outputTokens, cacheWriteTokens = 0) {
 }
 
 /**
- * The most a call can cost: input counted at one token per character (the
- * current tokenizer averages about 2.5 characters per token, and text dense
- * in numbers, tables or non-English copy runs lower, but news text does not
- * go under one), plus room for the instructions, plus every output token
+ * The most a call can cost: input counted at one token per character (news
+ * text does not go under one character per token), plus room for the instructions, plus every output token
  * allowed, at the price that count is billed at, with every input token
  * counted as a cache write (the dearest way input is billed). Counting this high matters
  * at LONG_PROMPT_TOKENS: over it the WHOLE request costs more (input

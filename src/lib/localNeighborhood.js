@@ -103,7 +103,7 @@ export function buildNeighborhoodPrompt(stories) {
 }
 
 /** The most this call can cost: input at one token per character plus room, and every output token allowed. */
-export const neighborhoodWorstCaseCost = (stories) => priced(buildNeighborhoodPrompt(stories).length + SYSTEM.length + 2000, NEIGHBORHOOD_MAX_OUTPUT_TOKENS);
+export const neighborhoodWorstCaseCost = (stories) => { const input = buildNeighborhoodPrompt(stories).length + SYSTEM.length + 2000; return priced(input, NEIGHBORHOOD_MAX_OUTPUT_TOKENS, input); };
 
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 const has = (whole, part) => part.length > 0 && whole.toLowerCase().includes(part.toLowerCase());

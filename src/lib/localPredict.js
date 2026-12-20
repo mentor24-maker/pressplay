@@ -138,7 +138,7 @@ export function buildPrompt(s) {
 }
 
 /** The most one story's call can cost (same rule as fact sheets: a token per character, plus every output token allowed). */
-export const worstCaseCost = (s) => priced(buildPrompt(s).length + SYSTEM.length + 2000, MAX_OUTPUT_TOKENS);
+export const worstCaseCost = (s) => { const input = buildPrompt(s).length + SYSTEM.length + 2000; return priced(input, MAX_OUTPUT_TOKENS, input); };
 
 /**
  * Today's Local stories, newest first, each with its full copy if stored,
