@@ -196,7 +196,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;

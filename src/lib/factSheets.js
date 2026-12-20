@@ -64,7 +64,16 @@ export const MODEL = "gpt-6-luna";
  * LONG_PROMPT_TOKENS pays the `long` prices for the WHOLE request, output
  * included.
  */
-export const PRICE_PER_MTOK = { input: 0.1, output: 0.5, long: { input: 0.2, output: 0.75 } };
+export const PRICE_PER_MTOK = {
+  input: 0.1,
+  output: 0.5,
+  // Writing the prompt to OpenAI's cache costs more than reading it plain: the
+  // 12-hour write rate is the highest, and organisations without zero-data
+  // retention default to prompt_cache_retention "24h", so writes can happen on
+  // our calls unasked. Priced at that rate (same page, checked 2026-12-20).
+  cacheWrite: 0.25,
+  long: { input: 0.2, output: 0.75, cacheWrite: 0.5 },
+};
 export const LONG_PROMPT_TOKENS = 272_000;
 export const MONTHLY_CAP_USD = 10;
 /** Most output tokens (thinking included) one fact sheet may use; part of every booking. */
@@ -98,7 +107,9 @@ export const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
  * output), so thinking is paid for here too.
  */
 export function costOf(usage = {}) {
-  return priced(usage?.prompt_tokens || 0, usage?.completion_tokens || 0);
+  const input = usage?.prompt_tokens || 0;
+  const written = Math.min(input, usage?.prompt_tokens_details?.cache_write_tokens || 0);
+  return priced(input, usage?.completion_tokens || 0, written);
 }
 
 /** The ai_spend fields a settled call carries: its real cost and token counts. */
@@ -106,10 +117,14 @@ export function usageRow(usage) {
   return { cost_usd: costOf(usage), input_tokens: usage?.prompt_tokens ?? null, output_tokens: usage?.completion_tokens ?? null };
 }
 
-/** Dollars for a request with these token counts, at the price its prompt length is billed at. */
-export function priced(inputTokens, outputTokens) {
+/**
+ * Dollars for a request with these token counts, at the price its prompt
+ * length is billed at. `cacheWriteTokens` of the input are billed at the
+ * cache-write rate instead of the input rate.
+ */
+export function priced(inputTokens, outputTokens, cacheWriteTokens = 0) {
   const p = inputTokens > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
-  return (inputTokens * p.input + outputTokens * p.output) / 1e6;
+  return ((inputTokens - cacheWriteTokens) * p.input + cacheWriteTokens * p.cacheWrite + outputTokens * p.output) / 1e6;
 }
 
 /**
@@ -117,14 +132,16 @@ export function priced(inputTokens, outputTokens) {
  * current tokenizer averages about 2.5 characters per token, and text dense
  * in numbers, tables or non-English copy runs lower, but news text does not
  * go under one), plus room for the instructions, plus every output token
- * allowed, at the price that count is billed at. Counting this high matters
- * at LONG_PROMPT_TOKENS: over it the WHOLE request costs about twice as much,
- * so a booking that guessed a prompt just under the line would not be the
+ * allowed, at the price that count is billed at, with every input token
+ * counted as a cache write (the dearest way input is billed). Counting this high matters
+ * at LONG_PROMPT_TOKENS: over it the WHOLE request costs more (input
+ * doubles, output goes up by half), so a booking that guessed a prompt just under the line would not be the
  * worst case. Bookings settle to the real cost afterwards, so the margin
  * costs nothing.
  */
 export function worstCaseCost(inputChars) {
-  return priced(inputChars + 2000, MAX_OUTPUT_TOKENS);
+  const input = inputChars + 2000;
+  return priced(input, MAX_OUTPUT_TOKENS, input);
 }
 
 /** A short fingerprint of a set of story guids, order ignored. */
@@ -471,7 +488,7 @@ export async function writeFactSheets(supabase, {
       // worst-case cost, and counts toward MAX_UNFINISHED_TRIES.
       const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
       res.failed = res.failed || "ask OpenAI";
       continue;
     }

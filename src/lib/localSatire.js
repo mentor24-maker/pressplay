@@ -162,7 +162,7 @@ function askModel(client, stories, signal) {
 
 /**
  * The local-satire step. Never throws. `client` is anything with
- * messages.stream(params, { signal }).finalMessage(); null means no
+ * chat.completions.create(params, { signal }); null means no
  * OPENAI_API_KEY and the step is off, saying so. `dryRun` asks OpenAI and
  * books the spend, but saves no game.
  * Returns { off, dryRun, already, stories, drafted, proposed, notDrafted, dropped, spent, capped, errors, failed }:
@@ -241,7 +241,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;

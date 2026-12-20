@@ -313,13 +313,13 @@ test("the worst case of the longest event allowed covers a prompt billed at the 
 
 test("an event whose prompt could be over the line is booked at the long-prompt price, one just under at the short price", () => {
   const over = LONG_PROMPT_TOKENS - 2000 + 1; // characters; the booking adds 2,000 for the instructions
-  assert.equal(worstCaseCost(over), costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(over), costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: MAX_OUTPUT_TOKENS }));
   assert.ok(worstCaseCost(over) > worstCaseCost(over - 1) * 1.5, "crossing the line doubles the input price and raises the output price");
-  assert.equal(worstCaseCost(over - 1), costOf({ prompt_tokens: LONG_PROMPT_TOKENS, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(over - 1), costOf({ prompt_tokens: LONG_PROMPT_TOKENS, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS }, completion_tokens: MAX_OUTPUT_TOKENS }));
 });
 
 test("a small event is still booked at the cheap rate", () => {
-  assert.equal(worstCaseCost(5000), costOf({ prompt_tokens: 5000 + 2000, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(5000), costOf({ prompt_tokens: 5000 + 2000, prompt_tokens_details: { cache_write_tokens: 5000 + 2000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
   assert.ok(worstCaseCost(5000) < 0.01);
 });
 
@@ -550,4 +550,14 @@ test("helpers: month, cost, fingerprint, prompt", () => {
   assert.equal(storySet(["b", "a"]), storySet(["a", "b"]));
   assert.match(buildPrompt([{ source: "NPR", title: "T", published_at: "p", body: "B" }]), /<article id="S1">\nOutlet: NPR\nHeadline: T/);
   assert.equal(readAnswer(GOOD, seed().stories.map((s) => ({ ...s, body: "" }))).ok, true);
+});
+
+test("tokens written to OpenAI's cache cost more than plain input, and the worst case covers them", () => {
+  const plain = costOf({ prompt_tokens: 10000, completion_tokens: 1000 });
+  const written = costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: 1000 });
+  assert.ok(written > plain);
+  assert.equal(written, (10000 * 0.25 + 1000 * 0.5) / 1e6);
+  assert.equal(costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 4000 }, completion_tokens: 0 }), (6000 * 0.1 + 4000 * 0.25) / 1e6);
+  assert.ok(worstCaseCost(8000) >= costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: 0 }), ((LONG_PROMPT_TOKENS + 1) * 0.5) / 1e6);
 });

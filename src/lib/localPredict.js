@@ -269,7 +269,7 @@ export async function draftPredictions(supabase, {
     } catch (err) {
       const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
       res.failed = res.failed || "ask OpenAI";
       continue;
     }
