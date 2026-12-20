@@ -2,7 +2,7 @@
  * Admin dashboard (PP-44): drafts waiting, results due (published What
  * Happens Next? questions past their decision date with no result), games
  * published today (since midnight Mountain time), the five newest stories and,
- * for admins only, this month's AI spend (PP-54) and today's game drafter runs (PP-69). Read-only. Each item
+ * for admins only, this month's AI spend (PP-54) and today's game drafter runs (PP-69) and a setup check (PP-73). Read-only. Each item
  * reads on its own, so one failed read leaves the others working. Sign-in
  * checked in src/proxy.js and in ./gate.jsx.
  */
@@ -15,6 +15,7 @@ import { summarizeSpend } from "@/lib/aiSpendSummary";
 import { schemaHint } from "@/lib/schemaHint";
 import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
 import { publicGamePages } from "@/lib/publicGamePages";
+import { checkSetup, SETUP_TABLES } from "@/lib/setupCheck";
 import { adminGate } from "./gate";
 
 export const dynamic = "force-dynamic";
@@ -54,11 +55,23 @@ async function readAiSpend(supabase) {
   }
 }
 
+/** Can each game table be read? One no-rows count per table; never throws. */
+async function readTables(supabase) {
+  return Promise.all(SETUP_TABLES.map(async (table) => {
+    try {
+      const { error } = await supabase.from(table).select("*", { count: "exact", head: true });
+      return { table, error: error ? { hint: schemaHint(error), message: error.message } : null };
+    } catch (err) {
+      return { table, error: { hint: "", message: err.message } };
+    }
+  }));
+}
+
 export default async function AdminDashboard() {
   const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest, ai, runs, pages] = await Promise.all([
+  const [drafts, due, today, newest, ai, runs, pages, tables] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
     safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     // Published predictions whose decision day has come and that have no result yet.
@@ -75,6 +88,7 @@ export default async function AdminDashboard() {
     role === "admin" ? readAiSpend(supabase) : null,
     role === "admin" ? readDrafterRuns(supabase) : null,
     publicGamePages(supabase),
+    role === "admin" ? readTables(supabase) : null,
   ]);
 
   return (
@@ -125,6 +139,26 @@ export default async function AdminDashboard() {
               ))}
             </ul>
           )}
+        </>
+      )}
+
+      {tables && (
+        <>
+          <h2>Setup check</h2>
+          <ul>
+            {checkSetup(process.env).map((k) => (
+              <li key={k.name}>
+                <code>{k.name}</code> ·{" "}
+                {k.set ? "set" : <strong style={{ color: "#b00020" }}>missing: {k.breaks}</strong>}
+              </li>
+            ))}
+            {tables.map((t) => (
+              <li key={t.table}>
+                <code>{t.table}</code> table ·{" "}
+                {t.error ? <strong style={{ color: "#b00020" }}>could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
+              </li>
+            ))}
+          </ul>
         </>
       )}
 
