@@ -7,6 +7,7 @@ import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame, recordOutcome, editGame } from "@/lib/adminGames";
+import { runDrafter, STAFF_DRAFTERS } from "@/lib/drafterCron";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
 import { PAGE_PATH as PREDICT_PATH } from "@/lib/whatHappensNext";
@@ -60,4 +61,24 @@ export async function editGameAction(_prev, formData) {
   const res = await run((supabase, id, opts) => editGame(supabase, id, { fields, expected: opts.expected }), "Saved.", formData);
   // A refused save hands back what was typed, so the form keeps it (React resets a form after its action).
   return res.error ? { ...res, values: fields, nonce: Date.now() } : res;
+}
+
+/** Run one of the four playable games' drafters by hand (PP-70). Same checks as the buttons above; the cap and the once-a-day rule stay inside each drafter. */
+export async function draftNowAction(_prev, formData) {
+  const settings = supabaseSettings();
+  if (!settings.url || !settings.anonKey) return { error: "Supabase is not connected." };
+  const user = await currentUser();
+  if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
+  const supabase = supabaseAdmin();
+  if (!supabase) return { error: "Supabase is not connected." };
+  const role = await staffRoleOf(user, supabase);
+  if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
+  const name = formData.get("drafter");
+  if (typeof name !== "string" || !STAFF_DRAFTERS.some((d) => d.name === name)) return { error: "That is not one of the four game drafters." };
+  const res = await runDrafter(name, supabase);
+  revalidatePath("/admin/games");
+  revalidatePath("/admin");
+  const detail = res.errors?.length ? ` (${res.errors.join("; ")})` : "";
+  if (!res.ok) return { error: `${res.report}${detail}` };
+  return { message: res.report };
 }

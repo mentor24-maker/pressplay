@@ -12,8 +12,12 @@ import {
 } from "@/lib/adminGames";
 import { adminGate } from "../gate";
 import GameButtons from "./GameButtons";
+import DraftNowButtons from "./DraftNowButtons";
+import { STAFF_DRAFTERS } from "@/lib/drafterCron";
 
 export const dynamic = "force-dynamic";
+// A What Happens Next? run can take up to 270 seconds.
+export const maxDuration = 300;
 
 function href(type, status) {
   const q = new URLSearchParams();
@@ -48,6 +52,7 @@ export default async function AdminGames({ searchParams }) {
     <>
       <h1>Games</h1>
       <p className="sub">Every game the drafters have written. Only published games are public.</p>
+      <DraftNowButtons drafters={STAFF_DRAFTERS} />
       <Filter label="Type" values={GAME_TYPES} labels={TYPE_LABELS} current={type} make={(v) => href(v, status)} />
       <Filter label="Status" values={GAME_STATUSES} labels={STATUS_LABELS} current={status} make={(v) => href(type, v)} />
       {res.error && <p><strong>Could not read the games:</strong> {res.error}</p>}
