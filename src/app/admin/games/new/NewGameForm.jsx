@@ -1,6 +1,6 @@
 "use client";
 /** The New game form (PP-74). Its whole state travels as JSON in one hidden field; src/lib/adminGames.js checkNewQuiz does the checking. A refused save leaves the state alone, so nothing typed is lost. */
-import { useState, useActionState } from "react";
+import { useState, useActionState, startTransition } from "react";
 import { createGameAction } from "../actions";
 
 const wide = { width: "100%", maxWidth: 640 };
@@ -28,7 +28,12 @@ export default function NewGameForm() {
   };
 
   return (
-    <form action={run}>
+    <form onSubmit={(e) => {
+      // Not action={run}: React resets a form after its action, which unchecks every radio even though the state still holds the marks.
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      startTransition(() => run(fd));
+    }}>
       <input type="hidden" name="data" value={JSON.stringify({ kind, title, questions })} />
       <fieldset style={{ margin: "12px 0" }}>
         <legend>Game</legend>
