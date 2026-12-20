@@ -1,0 +1,3 @@
+## 2026-12-19 — Add a Draft now button for each game drafter (#PR)
+
+Staff can now make a fresh draft of any of the four playable games (Daily News Quiz, What Happens Next?, Know Your City, Fact, Fiction, or Satire) from a block at the top of Admin > Games, without waiting for the 5 AM timer or opening a terminal. Pressing a button runs the same drafter the timer runs and shows its one-line report underneath; a stop (the $10 monthly cap, no Claude key, an error) shows as an error. The cap and the once-a-day check still live inside each drafter, so the button cannot get round them. Only signed-in staff who may approve games can press it, and any other name is refused.

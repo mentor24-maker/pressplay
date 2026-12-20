@@ -33,6 +33,14 @@ export const DRAFTERS = {
   "daily-news-quiz": { run: (db) => draftDailyNewsQuiz(db), line: newsQuizLine },
 };
 
+/** The four playable games' drafters, in the order staff see their buttons (PP-70). The other three are not runnable by hand. */
+export const STAFF_DRAFTERS = [
+  { name: "daily-news-quiz", label: "Daily News Quiz" },
+  { name: "local-predict", label: "What Happens Next?" },
+  { name: "local-quiz", label: "Know Your City" },
+  { name: "local-satire", label: "Fact, Fiction, or Satire" },
+];
+
 /** The drafter for a name from the address, or null. Own keys only, so "constructor" is not a drafter. */
 export function drafterFor(name) {
   return typeof name === "string" && Object.hasOwn(DRAFTERS, name) ? DRAFTERS[name] : null;
