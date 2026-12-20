@@ -35,7 +35,8 @@ export function runRow(drafter, result, now = Date.now()) {
     ran_at: new Date(now).toISOString(),
     outcome,
     summary: String(r.report ?? "").slice(0, MAX_TEXT),
-    error: outcome === "ok" ? null : firstErrorLine(r.errors) || null,
+    // A drafter that is switched off (no API key, no database) returns no errors, only its report: use that as the reason.
+    error: outcome === "ok" ? null : firstErrorLine(r.errors) || String(r.report ?? "").split("\n")[0].trim().slice(0, MAX_TEXT) || null,
   };
 }
 
@@ -79,11 +80,12 @@ export function latestPerDrafter(rows, names = DRAFTER_NAMES) {
 }
 
 /** Plain wording for the outcome word. */
-export function outcomeLabel(outcome) {
+export function outcomeLabel(outcome, capUsd = 10) {
   if (outcome === "ok") return "ran";
-  if (outcome === "capped") return "skipped, the $10 monthly cap is reached";
+  if (outcome === "capped") return `skipped, the $${capUsd} monthly cap is reached`;
   if (outcome === "failed") return "FAILED";
-  return "has not run today";
+  if (outcome == null) return "has not run today";
+  return String(outcome);
 }
 
 /** Read today's records (since midnight Mountain) into dashboard lines. Never throws. */

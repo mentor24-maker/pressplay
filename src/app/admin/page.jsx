@@ -118,7 +118,7 @@ export default async function AdminDashboard() {
                 <li key={l.drafter}>
                   <code>{l.drafter}</code> · {l.ranAt ? `${formatStoryTime(l.ranAt)} · ` : ""}
                   {l.outcome === "failed" ? <strong style={{ color: "#b00020" }}>{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
-                    : <>{outcomeLabel(l.outcome)}{l.summary ? `: ${l.summary}` : ""}</>}
+                    : <>{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}{l.summary ? `: ${l.summary}` : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}</>}
                 </li>
               ))}
             </ul>

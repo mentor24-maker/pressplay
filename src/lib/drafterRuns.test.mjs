@@ -72,3 +72,22 @@ test("latestPerDrafter: newest per drafter, and 'has not run' for the rest", () 
   assert.equal(outcomeLabel("failed"), "FAILED");
   assert.match(outcomeLabel("capped"), /cap/);
 });
+
+test("a drafter that is switched off (no errors, only a report) still shows its reason", () => {
+  const row = runRow("local-quiz", { ok: false, report: "no ANTHROPIC_API_KEY is set", errors: [] }, NOW);
+  assert.equal(row.outcome, "failed");
+  assert.equal(row.error, "no ANTHROPIC_API_KEY is set");
+});
+
+test("outcomeLabel: the cap comes from the caller, and an unknown word is not 'has not run today'", () => {
+  assert.match(outcomeLabel("capped", 25), /\$25/);
+  assert.equal(outcomeLabel("weird"), "weird");
+  assert.equal(outcomeLabel(null), "has not run today");
+});
+
+test("a failed run renders as a FAILED line with its error (PR evidence)", () => {
+  const [line] = latestPerDrafter([{ drafter: "local-quiz", ran_at: "2026-12-20T12:00:00Z", outcome: "failed", summary: "s", error: "no ANTHROPIC_API_KEY is set" }], ["local-quiz"]);
+  const shown = `${outcomeLabel(line.outcome)}: ${line.error}`;
+  console.log("RENDERED:", shown);
+  assert.equal(shown, "FAILED: no ANTHROPIC_API_KEY is set");
+});
