@@ -282,6 +282,21 @@ alter table todays_five enable row level security;
 drop policy if exists "todays five is public" on todays_five;
 create policy "todays five is public" on todays_five for select using (true);
 
+-- Daily game drafter runs, PRIVATE (PP-69). One row per run from the timer
+-- (/api/cron/drafters/<name>); the admin dashboard shows the latest per drafter.
+-- Counts and ids only, never story text. Rows older than 30 days are deleted by the same route.
+create table if not exists drafter_runs (
+  id        bigint generated always as identity primary key,
+  drafter   text not null,
+  ran_at    timestamptz not null default now(),
+  outcome   text not null,                 -- ok | capped | failed
+  summary   text,
+  error     text
+);
+create index if not exists drafter_runs_ran_at_idx on drafter_runs (ran_at);
+alter table drafter_runs enable row level security;
+revoke all on drafter_runs from anon, authenticated;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

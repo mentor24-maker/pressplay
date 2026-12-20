@@ -10,6 +10,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { cronRefusal } from "@/lib/cronAuth";
 import { drafterFor, runDrafter } from "@/lib/drafterCron";
+import { recordRun } from "@/lib/drafterRuns";
 
 // Must stay above RUN_BUDGET_MS (270 s) in src/lib/localPredict.js.
 export const maxDuration = 300;
@@ -19,6 +20,10 @@ export async function GET(request, { params }) {
   const refusal = cronRefusal(process.env.CRON_SECRET, request.headers.get("authorization"), "this step spends money, so it does not run unprotected");
   if (refusal) return Response.json(refusal.body, { status: refusal.status });
   if (!drafterFor(drafter)) return Response.json({ error: "unknown drafter" }, { status: 404 });
-  const r = await runDrafter(drafter, supabaseAdmin());
-  return Response.json({ drafter, ...r }, { status: r.ok ? 200 : 500 });
+  const db = supabaseAdmin();
+  const r = await runDrafter(drafter, db);
+  // PP-69: leave a record for the admin dashboard; a failed write is said, never a quiet success.
+  const rec = await recordRun(db, drafter, r);
+  const body = { drafter, ...r, ...(rec.error ? { recordError: rec.error } : {}) };
+  return Response.json(body, { status: r.ok && !rec.error ? 200 : 500 });
 }

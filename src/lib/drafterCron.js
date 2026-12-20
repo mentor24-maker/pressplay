@@ -38,7 +38,7 @@ export function drafterFor(name) {
   return typeof name === "string" && Object.hasOwn(DRAFTERS, name) ? DRAFTERS[name] : null;
 }
 
-/** Run one drafter. Never throws. Returns { ok, report, errors }. */
+/** Run one drafter. Never throws. Returns { ok, capped, report, errors }. */
 export async function runDrafter(name, supabase) {
   const d = drafterFor(name);
   if (!d) return { ok: false, report: `unknown drafter ${name}`, errors: [] };
@@ -48,7 +48,7 @@ export async function runDrafter(name, supabase) {
     const errors = r.errors || [];
     // A run stopped by the monthly cap made no drafts, so it shows as failed in the timer's log too.
     const ok = !r.off && !r.failed && !r.capped;
-    return { ok, report: !r.off ? d.line(r) : `${name}: not run (${r.off})`, errors };
+    return { ok, capped: !!r.capped, report: !r.off ? d.line(r) : `${name}: not run (${r.off})`, errors };
   } catch (err) {
     return { ok: false, report: `${name}: stopped by an error`, errors: [`${err.name}: ${err.message}`] };
   }
