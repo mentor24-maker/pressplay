@@ -37,6 +37,8 @@ export const MAX_OUTPUT_TOKENS = 2000;
 export const MAX_BODY_CHARS = 20000;
 /** The longest one call may run before it is stopped. */
 export const CALL_LIMIT_MS = 60_000;
+/** How long one cron run may spend calling Claude: inside the route's 300 s, with room to save the last draft. */
+export const RUN_BUDGET_MS = 270_000;
 /** Stories sent per run at most. */
 export const MAX_STORIES_PER_RUN = 25;
 /** The ai_spend purpose for these calls. */
@@ -144,8 +146,10 @@ export const worstCaseCost = (s) => priced(buildPrompt(s).length + SYSTEM.length
  * and which of them to skip: { stories, alreadyDrafted, alreadyNoDecision }.
  * `stories` holds only the ones still to ask.
  */
-export async function storiesToAsk(supabase, now = Date.now()) {
-  const since = new Date(dayStartIn(now)).toISOString();
+export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null } = {}) {
+  // `sinceMs` lets the morning timer reach back to the start of the previous Mountain day (PP-67): at 5 AM the
+  // current day holds only a few hours of stories. The per-story checks below still stop any story being asked twice.
+  const since = new Date(sinceMs ?? dayStartIn(now)).toISOString();
   const until = new Date(now).toISOString();
   const { data, error } = await supabase.from("stories").select("id,guid,title,url,source,snippet,published_at,category")
     .eq("category", "loc").gte("published_at", since).lte("published_at", until).is("hidden_at", null).order("published_at", { ascending: false });
@@ -198,20 +202,23 @@ async function askClaude(client, prompt, signal) {
  * - invalid: drafts that failed the check (or an unreadable answer)
  * - alreadyDrafted: stories with a predict game already (no call made);
  *   alreadyNoDecision: stories Claude already said have no decision (no call)
+ * - outOfTime: stories left because a whole call no longer fitted in `budgetMs` (also counted in `left`)
  * - capped: null, or { month, spent, cap } when the cap stopped the run
  * - failed: the name of the step that did not work, else null
  */
 export async function draftPredictions(supabase, {
   client = anthropicClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
+  clock = Date.now, budgetMs = Infinity, sinceMs = null,
 } = {}) {
-  const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, capped: null, spent: null, errors: [], failed: null };
+  const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
   if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
   const today = dateIn(now);
+  const started = clock();
 
   let found;
   try {
-    found = await storiesToAsk(supabase, now);
+    found = await storiesToAsk(supabase, now, { sinceMs });
   } catch (err) {
     res.errors.push(`local predictions (${err.message})`);
     res.failed = "read stories";
@@ -223,7 +230,9 @@ export async function draftPredictions(supabase, {
   const batch = found.stories.slice(0, maxStories);
   res.left = found.stories.length - batch.length;
 
-  for (const s of batch) {
+  for (const [i, s] of batch.entries()) {
+    // 0. Start a call only if the whole of it fits in what is left of the run; the rest wait for the next run (still in the look-back window only if the timer passes `sinceMs`).
+    if (budgetMs - (clock() - started) < callLimitMs) { res.left += batch.length - i; res.outOfTime = batch.length - i; break; }
     const label = `story ${s.guid}`;
     const story = { ...s, today };
     const prompt = buildPrompt(story);

@@ -318,3 +318,35 @@ test("storiesToAsk skips a hidden story (PP-56)", async () => {
   const { stories } = await storiesToAsk(fakeDb(s), NOW);
   assert.ok(stories.length > 0 && stories.every((r) => r.guid !== "parade"));
 });
+
+// ── the run's time budget (PP-67) ────────────────────────────────────────
+
+test("budget: stops starting calls once a whole one no longer fits, and reports the stories left", async () => {
+  const claude = fakeClaude();
+  let t = 0;
+  // Each reading of the clock moves 40 s on; a 60 s call needs 60 s still in hand.
+  const clock = () => (t += 40_000);
+  const r = await draftPredictions(fakeDb(seed()), { client: claude, now: NOW, dryRun: true, clock, budgetMs: 120_000, callLimitMs: 60_000 });
+  // started at 40 s; first check reads 80 s (80 s left: fits), second reads 120 s (40 s left: stops).
+  assert.equal(claude.requests.length, 1);
+  assert.equal(r.outOfTime, 1);
+  assert.equal(r.left, 1);
+  assert.match(report(r).at(-1), /1 left for the next run/);
+});
+
+test("budget: with no budget given every story is asked", async () => {
+  const claude = fakeClaude();
+  const r = await draftPredictions(fakeDb(seed()), { client: claude, now: NOW, dryRun: true });
+  assert.equal(claude.requests.length, 2);
+  assert.equal(r.outOfTime, 0);
+});
+
+test("picking: a 5:05 AM timer run asks a story published 9 AM yesterday Mountain (PP-67)", async () => {
+  const run = Date.parse("2026-12-08T12:05:00Z"); // 5:05 AM Mountain
+  const s = { ...story("late", { hoursAgo: 0 }), published_at: "2026-12-07T16:00:00Z" }; // 9 AM Dec 7 Mountain
+  const db = { stories: [s], story_bodies: [], games: [], ai_spend: [] };
+  assert.equal((await storiesToAsk(fakeDb(db), run)).stories.length, 0, "today's window alone misses it");
+  const since = dayStartIn(run - 24 * 36e5);
+  assert.equal(new Date(since).toISOString(), "2026-12-07T07:00:00.000Z");
+  assert.deepEqual((await storiesToAsk(fakeDb(db), run, { sinceMs: since })).stories.map((x) => x.guid), ["late"]);
+});
