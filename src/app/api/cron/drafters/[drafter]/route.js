@@ -16,9 +16,9 @@ export const maxDuration = 300;
 
 export async function GET(request, { params }) {
   const { drafter } = await params;
-  if (!drafterFor(drafter)) return Response.json({ error: "unknown drafter" }, { status: 404 });
   const refusal = cronRefusal(process.env.CRON_SECRET, request.headers.get("authorization"), "this step spends money, so it does not run unprotected");
   if (refusal) return Response.json(refusal.body, { status: refusal.status });
+  if (!drafterFor(drafter)) return Response.json({ error: "unknown drafter" }, { status: 404 });
   const r = await runDrafter(drafter, supabaseAdmin());
   return Response.json({ drafter, ...r }, { status: r.ok ? 200 : 500 });
 }

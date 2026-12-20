@@ -56,3 +56,12 @@ test("run: a drafter that already drafted today is ok", async () => {
     assert.deepEqual(r, { ok: true, report: "already drafted today", errors: [] });
   } finally { DRAFTERS["local-poll"] = keep; }
 });
+
+test("capped: a run stopped by the monthly cap is not ok (PP-67)", async () => {
+  const saved = DRAFTERS["local-poll"].run;
+  DRAFTERS["local-poll"].run = async () => ({ off: null, failed: null, capped: { month: "2026-12", spent: 10, cap: 10 }, errors: [] });
+  try {
+    const r = await runDrafter("local-poll", {});
+    assert.equal(r.ok, false);
+  } finally { DRAFTERS["local-poll"].run = saved; }
+});

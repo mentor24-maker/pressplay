@@ -340,3 +340,13 @@ test("budget: with no budget given every story is asked", async () => {
   assert.equal(claude.requests.length, 2);
   assert.equal(r.outOfTime, 0);
 });
+
+test("picking: a 5:05 AM timer run asks a story published 9 AM yesterday Mountain (PP-67)", async () => {
+  const run = Date.parse("2026-12-08T12:05:00Z"); // 5:05 AM Mountain
+  const s = { ...story("late", { hoursAgo: 0 }), published_at: "2026-12-07T16:00:00Z" }; // 9 AM Dec 7 Mountain
+  const db = { stories: [s], story_bodies: [], games: [], ai_spend: [] };
+  assert.equal((await storiesToAsk(fakeDb(db), run)).stories.length, 0, "today's window alone misses it");
+  const since = dayStartIn(run - 24 * 36e5);
+  assert.equal(new Date(since).toISOString(), "2026-12-07T07:00:00.000Z");
+  assert.deepEqual((await storiesToAsk(fakeDb(db), run, { sinceMs: since })).stories.map((x) => x.guid), ["late"]);
+});

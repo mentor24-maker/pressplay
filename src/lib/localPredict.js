@@ -146,8 +146,10 @@ export const worstCaseCost = (s) => priced(buildPrompt(s).length + SYSTEM.length
  * and which of them to skip: { stories, alreadyDrafted, alreadyNoDecision }.
  * `stories` holds only the ones still to ask.
  */
-export async function storiesToAsk(supabase, now = Date.now()) {
-  const since = new Date(dayStartIn(now)).toISOString();
+export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null } = {}) {
+  // `sinceMs` lets the morning timer reach back to the start of the previous Mountain day (PP-67): at 5 AM the
+  // current day holds only a few hours of stories. The per-story checks below still stop any story being asked twice.
+  const since = new Date(sinceMs ?? dayStartIn(now)).toISOString();
   const until = new Date(now).toISOString();
   const { data, error } = await supabase.from("stories").select("id,guid,title,url,source,snippet,published_at,category")
     .eq("category", "loc").gte("published_at", since).lte("published_at", until).is("hidden_at", null).order("published_at", { ascending: false });
@@ -206,7 +208,7 @@ async function askClaude(client, prompt, signal) {
  */
 export async function draftPredictions(supabase, {
   client = anthropicClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
-  clock = Date.now, budgetMs = Infinity,
+  clock = Date.now, budgetMs = Infinity, sinceMs = null,
 } = {}) {
   const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
@@ -216,7 +218,7 @@ export async function draftPredictions(supabase, {
 
   let found;
   try {
-    found = await storiesToAsk(supabase, now);
+    found = await storiesToAsk(supabase, now, { sinceMs });
   } catch (err) {
     res.errors.push(`local predictions (${err.message})`);
     res.failed = "read stories";
@@ -229,7 +231,7 @@ export async function draftPredictions(supabase, {
   res.left = found.stories.length - batch.length;
 
   for (const [i, s] of batch.entries()) {
-    // 0. Start a call only if the whole of it fits in what is left of the run; the rest wait for tomorrow.
+    // 0. Start a call only if the whole of it fits in what is left of the run; the rest wait for the next run (still in the look-back window only if the timer passes `sinceMs`).
     if (budgetMs - (clock() - started) < callLimitMs) { res.left += batch.length - i; res.outOfTime = batch.length - i; break; }
     const label = `story ${s.guid}`;
     const story = { ...s, today };
