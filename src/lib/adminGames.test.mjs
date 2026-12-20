@@ -294,3 +294,108 @@ test("a good save is not reported as lost when the database reorders keys", asyn
   const r = await editGame(db, 1, { fields: { "q0.question": "Q?", "q0.opt0": "a", "q0.opt1": "b", "q0.answer": "0", "q0.explanation": "New." } });
   assert.deepEqual(r, { ok: true });
 });
+
+// ---- Writing a quiz by hand (PP-74) ----
+
+import { checkNewQuiz, createGame, sourceOf, checkQuestionCore } from "./adminGames.js";
+
+const goodQ = (n = 1) => ({ question: `Q${n}?`, options: ["a", "b", "c", "d"], answer: 1, explanation: "Because.", url: "https://www.ksl.com/a/b" });
+const quiz = (extra = {}, count = 5) => ({ kind: "daily_news", title: "My quiz", questions: Array.from({ length: count }, (_, i) => goodQ(i + 1)), ...extra });
+
+test("a complete Daily News Quiz gets the drafters' shape", () => {
+  const { payload, error } = checkNewQuiz(quiz());
+  assert.equal(error, undefined);
+  assert.equal(payload.format, "daily_news");
+  assert.equal(payload.title, "My quiz");
+  assert.deepEqual(payload.questions[0], { question: "Q1?", options: ["a", "b", "c", "d"], answer: 1, explanation: "Because.", url: "https://www.ksl.com/a/b", source: "ksl.com" });
+});
+
+test("a Know Your City quiz is local, with no format, and takes 3 to 5 questions", () => {
+  const { payload } = checkNewQuiz(quiz({ kind: "know_your_city" }, 3));
+  assert.equal(payload.local, true);
+  assert.equal("format" in payload, false);
+  assert.match(checkNewQuiz(quiz({ kind: "know_your_city" }, 6)).error, /3 to 5/);
+  assert.match(checkNewQuiz(quiz({}, 4)).error, /5 to 7/);
+  assert.match(checkNewQuiz(quiz({}, 8)).error, /5 to 7/);
+});
+
+test("each bad quiz is refused in plain words", () => {
+  const withQ = (patch) => { const q = quiz(); q.questions[2] = { ...q.questions[2], ...patch }; return q; };
+  assert.match(checkNewQuiz(quiz({ title: "  " })).error, /title/);
+  assert.match(checkNewQuiz(quiz({ kind: "poll" })).error, /Choose/);
+  assert.match(checkNewQuiz(withQ({ question: "" })).error, /Question 3 is empty/);
+  assert.match(checkNewQuiz(withQ({ options: ["a"], answer: 0 })).error, /Question 3 needs at least two/);
+  assert.match(checkNewQuiz(withQ({ options: ["a", "", "c"] })).error, /Question 3 has an empty/);
+  assert.match(checkNewQuiz(withQ({ options: ["a", "A", "c"] })).error, /Question 3 has two options that are the same/);
+  assert.match(checkNewQuiz(withQ({ answer: null })).error, /Question 3 has no right answer/);
+  assert.match(checkNewQuiz(withQ({ answer: 9 })).error, /Question 3 has no right answer/);
+  assert.match(checkNewQuiz(withQ({ explanation: " " })).error, /Question 3 has no explanation/);
+  assert.match(checkNewQuiz(withQ({ url: "" })).error, /Question 3 needs a story link/);
+  assert.match(checkNewQuiz(withQ({ url: "ftp://x.com/a" })).error, /story link/);
+  assert.match(checkNewQuiz(withQ({ url: "javascript:alert(1)" })).error, /story link/);
+});
+
+test("sourceOf gives the site name", () => {
+  assert.equal(sourceOf("https://www.ksl.com/x"), "ksl.com");
+  assert.equal(sourceOf("http://deseret.com"), "deseret.com");
+  assert.equal(sourceOf("nonsense"), "");
+});
+
+test("the edit form and the new form share one question check", () => {
+  assert.equal(checkQuestionCore("Question 1", { question: "Q", options: ["a", "b"], rawAnswer: "1" }).answer, 1);
+  assert.match(checkQuestionCore("Question 1", { question: "Q", options: ["a", "b"], rawAnswer: undefined }).error, /no right answer/);
+  const g = game({ payload: { questions: [{ question: "Q?", options: ["a", "b"], answer: 0, explanation: "E" }] } });
+  assert.match(applyEdit(g, { "q0.question": "Q?", "q0.opt0": "a", "q0.opt1": "a", "q0.answer": "0", "q0.explanation": "E" }).error, /two options that are the same/);
+  assert.equal(applyEdit(g, { "q0.question": "Q2?", "q0.opt0": "a", "q0.opt1": "b", "q0.answer": "1", "q0.explanation": "E" }).payload.questions[0].answer, 1);
+});
+
+/** A tiny `games` table that takes inserts. */
+function insertDb({ failInsert = false, noRow = false, alter = false } = {}) {
+  const rows = [];
+  return {
+    rows,
+    from() {
+      let op = "select"; let row; let id;
+      const b = {
+        insert(r) { op = "insert"; row = r[0]; return b; },
+        select() { return b; },
+        eq(_c, v) { id = v; return b; },
+        maybeSingle() { op = "read"; return b; },
+        then(res, rej) {
+          return Promise.resolve((() => {
+            if (op === "insert") {
+              if (failInsert) return { data: null, error: { message: "boom" } };
+              if (noRow) return { data: [], error: null };
+              const saved = { id: rows.length + 1, ...structuredClone(row) };
+              if (alter) saved.status = "published";
+              rows.push(saved);
+              return { data: [{ id: saved.id }], error: null };
+            }
+            return { data: rows.find((r) => r.id === id) || null, error: null };
+          })()).then(res, rej);
+        },
+      };
+      return b;
+    },
+  };
+}
+
+test("createGame saves a draft by the signed-in user and reads it back", async () => {
+  const db = insertDb();
+  const res = await createGame(db, quiz(), { userId: "user-1" });
+  assert.deepEqual(res, { ok: true, id: 1 });
+  assert.equal(db.rows[0].created_by, "user-1");
+  assert.equal(db.rows[0].status, "draft");
+  assert.equal(db.rows[0].type, "quiz");
+  assert.equal(db.rows[0].story_id, null);
+});
+
+test("createGame saves nothing for a bad quiz, and says so for a failed write", async () => {
+  const db = insertDb();
+  assert.match((await createGame(db, quiz({ title: "" }), { userId: "u" })).error, /title/);
+  assert.equal(db.rows.length, 0);
+  assert.equal((await createGame(db, quiz(), {})).ok, false);
+  assert.match((await createGame(insertDb({ failInsert: true }), quiz(), { userId: "u" })).error, /boom/);
+  assert.match((await createGame(insertDb({ noRow: true }), quiz(), { userId: "u" })).error, /not saved/);
+  assert.match((await createGame(insertDb({ alter: true }), quiz(), { userId: "u" })).error, /did not read back/);
+});

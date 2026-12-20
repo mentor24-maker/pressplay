@@ -1,12 +1,13 @@
 "use server";
 /** The Games manager's writes (PP-48): publish, unpublish, retire. Each checks the sign-in and the staff role itself (PP-46), since a server action is a separate request, and returns { error } or { message } (never throws: a production build hides a thrown message, so staff would see a crash page). */
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
-import { publishGame, unpublishGame, retireGame, recordOutcome, editGame } from "@/lib/adminGames";
+import { publishGame, unpublishGame, retireGame, recordOutcome, editGame, createGame } from "@/lib/adminGames";
 import { runDrafter, STAFF_DRAFTERS } from "@/lib/drafterCron";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
@@ -81,4 +82,33 @@ export async function draftNowAction(_prev, formData) {
   const detail = res.errors?.length ? ` (${res.errors.join("; ")})` : "";
   if (!res.ok) return { error: `${res.report}${detail}` };
   return { message: res.report };
+}
+
+/** Save a hand-written quiz as a draft (PP-74). The form sends its whole state as JSON in `data`; the same sign-in and staff-role checks as the buttons above; never throws. A refused save returns { error }, and the form keeps what was typed. */
+export async function createGameAction(_prev, formData) {
+  const settings = supabaseSettings();
+  if (!settings.url || !settings.anonKey) return { error: "Supabase is not connected." };
+  const user = await currentUser();
+  if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
+  const supabase = supabaseAdmin();
+  if (!supabase) return { error: "Supabase is not connected." };
+  const role = await staffRoleOf(user, supabase);
+  if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
+  const raw = formData.get("data");
+  let input;
+  try {
+    input = JSON.parse(typeof raw === "string" ? raw : "");
+  } catch {
+    return { error: "The form could not be read. Reload the page and try again." };
+  }
+  let res;
+  try {
+    res = await createGame(supabase, input, { userId: user.id });
+  } catch (e) {
+    return { error: `Could not save the game: ${e?.message || "unknown error"}` };
+  }
+  if (!res.ok) return { error: res.error };
+  revalidatePath("/admin/games");
+  revalidatePath("/admin");
+  redirect(`/admin/games/${res.id}`);
 }
