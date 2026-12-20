@@ -46,7 +46,8 @@ export default function WhatHappensNextGame({ predictions, preview = false }) {
 
   const lock = (id, i) => {
     const p = predictions.find((x) => x.id === id);
-    if (preview) { setPicks((c) => ({ ...c, [id]: i })); return; }
+    if (preview) {
+      if (!p || p.outcome !== null) return; setPicks((c) => ({ ...c, [id]: i })); return; }
     if (!p || !isOpenNow(p, todayMountain())) { setToday(todayMountain()); return; }
     const next = { ...readPicks(), [id]: i };
     try { window.localStorage.setItem(KEY, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); return; }
@@ -57,7 +58,7 @@ export default function WhatHappensNextGame({ predictions, preview = false }) {
 
   return (
     <div>
-      {ready && <p className="sub" role="status">Your points: <strong>{total}</strong> ({POINTS_CORRECT} for each correct pick)</p>}
+      {ready && !preview && <p className="sub" role="status">Your points: <strong>{total}</strong> ({POINTS_CORRECT} for each correct pick)</p>}
       {saveError && <p role="alert"><strong>This browser would not save your pick, so it was not locked.</strong></p>}
       {predictions.map((p) => {
         const pick = ready ? validPick(picks[p.id], p.options.length) : null;
@@ -88,7 +89,8 @@ export default function WhatHappensNextGame({ predictions, preview = false }) {
                 <button type="button" className="btn" disabled={!Number.isInteger(chosen[p.id])} onClick={() => lock(p.id, chosen[p.id])}>Lock in my pick</button>
               </p>
             )}
-            {open && pick !== null && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
+            {open && pick !== null && preview && <div className="reveal"><p>Picked. Picks in the preview are not saved.</p></div>}
+            {open && pick !== null && !preview && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
             {!open && !done && <div className="reveal"><p>The decision was due. The result will be posted here once it is confirmed.</p></div>}
             {done && (
               <div className="reveal">
