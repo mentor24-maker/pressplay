@@ -1,4 +1,4 @@
-## 2026-12-20 — Switch PressPlay's AI from Anthropic to OpenAI, using OPENAI_API_KEY (PP-77)
+## 2026-12-20 — Switch PressPlay's AI from Anthropic to OpenAI, using OPENAI_API_KEY (#74)
 
 Every place PressPlay asks an AI a question now asks OpenAI instead of Claude: the fact sheets and all seven game drafters. They use the `OPENAI_API_KEY` Dane added in Vercel, and nothing needs `ANTHROPIC_API_KEY` any more. The admin dashboard's Setup check now lists the OpenAI key.
 
