@@ -1,6 +1,13 @@
 {
   "crons": [
     { "path": "/api/cron/ingest", "schedule": "*/20 * * * *" },
-    { "path": "/api/cron/fact-sheets", "schedule": "10,30,50 * * * *" }
+    { "path": "/api/cron/fact-sheets", "schedule": "10,30,50 * * * *" },
+    { "path": "/api/cron/drafters/local-quiz", "schedule": "0 12 * * *" },
+    { "path": "/api/cron/drafters/local-predict", "schedule": "5 12 * * *" },
+    { "path": "/api/cron/drafters/local-poll", "schedule": "10 12 * * *" },
+    { "path": "/api/cron/drafters/local-satire", "schedule": "15 12 * * *" },
+    { "path": "/api/cron/drafters/local-headline", "schedule": "20 12 * * *" },
+    { "path": "/api/cron/drafters/local-neighborhood", "schedule": "25 12 * * *" },
+    { "path": "/api/cron/drafters/daily-news-quiz", "schedule": "30 12 * * *" }
   ]
 }
