@@ -1,0 +1,3 @@
+## 2026-12-19 — Run every game drafter daily on a schedule (#67)
+
+The game pages were empty because the seven drafters (the programs that write each day's quiz, poll, predictions and so on) only ran when someone typed a command. Now Vercel's timer starts each one every morning, around 5:00 to 5:30 AM Mountain in winter, five minutes apart. Each has its own address, so one failing doesn't stop the rest, and a missing key shows up as a failed run in Vercel's cron log instead of silence. Everything still lands as a draft for staff to approve in Admin > Games, the $10 monthly AI limit still applies, and running twice in a day makes no duplicates. The predictions drafter also now stops before its time runs out and leaves the remaining stories for the next day.
