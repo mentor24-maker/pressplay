@@ -53,7 +53,7 @@ test("run: a drafter that already drafted today is ok", async () => {
   try {
     DRAFTERS["local-poll"] = { run: async () => ({ off: null, failed: null, errors: [] }), line: () => "already drafted today" };
     const r = await runDrafter("local-poll", {});
-    assert.deepEqual(r, { ok: true, report: "already drafted today", errors: [] });
+    assert.deepEqual(r, { ok: true, capped: false, report: "already drafted today", errors: [] });
   } finally { DRAFTERS["local-poll"] = keep; }
 });
 

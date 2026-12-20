@@ -2,7 +2,7 @@
  * Admin dashboard (PP-44): drafts waiting, results due (published What
  * Happens Next? questions past their decision date with no result), games
  * published today (since midnight Mountain time), the five newest stories and,
- * for admins only, this month's AI spend (PP-54). Read-only. Each item
+ * for admins only, this month's AI spend (PP-54) and today's game drafter runs (PP-69). Read-only. Each item
  * reads on its own, so one failed read leaves the others working. Sign-in
  * checked in src/proxy.js and in ./gate.jsx.
  */
@@ -12,6 +12,8 @@ import { mountainMidnight } from "@/lib/mountainMidnight";
 import { isResultDue, todayMountain } from "@/lib/whatHappensNext";
 import { MONTHLY_CAP_USD, PAGE_ROWS, monthOf, spentThisMonth } from "@/lib/factSheets";
 import { summarizeSpend } from "@/lib/aiSpendSummary";
+import { schemaHint } from "@/lib/schemaHint";
+import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
 import { adminGate } from "./gate";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +57,7 @@ export default async function AdminDashboard() {
   const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest, ai] = await Promise.all([
+  const [drafts, due, today, newest, ai, runs] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
     safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     // Published predictions whose decision day has come and that have no result yet.
@@ -70,6 +72,7 @@ export default async function AdminDashboard() {
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase) : null,
+    role === "admin" ? readDrafterRuns(supabase) : null,
   ]);
 
   return (
@@ -100,6 +103,25 @@ export default async function AdminDashboard() {
               <p>{ai.calls} {ai.calls === 1 ? "call" : "calls"} · {ai.overCap} over the cap · {ai.errors} ended with an error</p>
               <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
             </>
+          )}
+        </>
+      )}
+
+      {runs && (
+        <>
+          <h2>Game drafters today</h2>
+          {runs.error ? (
+            <p><strong>Could not read the drafter runs:</strong> {schemaHint(runs.error) || runs.error.message}</p>
+          ) : (
+            <ul>
+              {runs.lines.map((l) => (
+                <li key={l.drafter}>
+                  <code>{l.drafter}</code> · {l.ranAt ? `${formatStoryTime(l.ranAt)} · ` : ""}
+                  {l.outcome === "failed" ? <strong style={{ color: "#b00020" }}>{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
+                    : <>{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}{l.summary ? `: ${l.summary}` : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}</>}
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}
