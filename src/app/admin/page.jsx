@@ -14,6 +14,7 @@ import { MONTHLY_CAP_USD, PAGE_ROWS, monthOf, spentThisMonth } from "@/lib/factS
 import { summarizeSpend } from "@/lib/aiSpendSummary";
 import { schemaHint } from "@/lib/schemaHint";
 import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
+import { publicGamePages } from "@/lib/publicGamePages";
 import { adminGate } from "./gate";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export default async function AdminDashboard() {
   const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest, ai, runs] = await Promise.all([
+  const [drafts, due, today, newest, ai, runs, pages] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
     safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     // Published predictions whose decision day has come and that have no result yet.
@@ -73,6 +74,7 @@ export default async function AdminDashboard() {
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase) : null,
     role === "admin" ? readDrafterRuns(supabase) : null,
+    publicGamePages(supabase),
   ]);
 
   return (
@@ -125,6 +127,25 @@ export default async function AdminDashboard() {
           )}
         </>
       )}
+
+      <h2>Public game pages</h2>
+      <ul>
+        {pages.map((p) => (
+          <li key={p.slug}>
+            <Link href={p.href}>{p.name}</Link> ·{" "}
+            {p.error ? <strong style={{ color: "#b00020" }}>Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
+              : p.playing ? (
+                <>
+                  <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
+                  {p.playing.count > 1 ? ` (${p.playing.count} questions shown)` : ""}
+                  {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
+                </>
+              ) : (
+                <strong style={{ color: "#b00020" }}>Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open drafts</Link></strong>
+              )}
+          </li>
+        ))}
+      </ul>
 
       <h2>Newest stories</h2>
       {newest.error ? <Failed what="the newest stories" error={newest.error} /> : (
