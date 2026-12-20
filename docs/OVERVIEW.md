@@ -204,14 +204,14 @@ or empty, the address refuses to run at all (it answers 503 and names
 `CRON_SECRET`), so a forgotten setting never leaves it open; a wrong password
 gets 401.
 
-### Fact sheets, written by Claude (PP-5)
+### Fact sheets, written by OpenAI (PP-5)
 
 Ten minutes after each ingestion run, Vercel calls a second address,
 `/api/cron/fact-sheets` (also `npm run fact-sheets`; `npm run fact-sheets:due`
 only lists what is waiting and calls nothing). It looks for events whose
 stories have full copy from two or more outlets and sends up to three of them
-to **Claude**, Anthropic's AI (model `claude-haiku-5-5`, its cheapest), with
-`src/lib/factSheets.js`. For each event Claude first says whether every story
+to **OpenAI** (model `gpt-6-luna`, its cheapest with fixed JSON answers), with
+`src/lib/factSheets.js`. For each event the AI first says whether every story
 really reports the same event; any that do not are split off, and stories
 that report the same other event are moved together into one new event. From
 the rest it writes a neutral fact sheet: each fact with the
@@ -225,19 +225,20 @@ stops, saying so, when the month (UTC) would pass $10. A typical sheet costs
 roughly a quarter of a cent (around 10,000 tokens in and 3,000 out, at $0.10
 and $0.50 per million; a rough figure, since the model's thinking counts as
 output and varies), so $10 covers thousands. A call whose prompt is over
-100,000 tokens pays five times that rate, and the count knows it: any event
-long enough that it could cross that line is booked at the higher rate; the
-longest event allowed costs at most about 12 cents. An event is sent again only when a new story has joined
+272,000 tokens pays the higher rate ($0.20 in, $0.75 out) for the whole
+request, and the count knows it: any event long enough that it could cross
+that line is booked at the higher rate; the longest event allowed costs at
+most about 7 cents. The model's thinking tokens are billed as output and are
+counted in the real cost. An event is sent again only when a new story has joined
 it: a story whose copy expires after 30 days is not a change, and a stored
 sheet is never replaced by one written from fewer stories. A call that gets
 no answer (too slow, connection lost) counts at its most-it-could-cost
 figure and is tried at most twice for the same stories, then the event waits
-for a new story. Claude's reply is streamed (sent piece by piece as it is
-written), each call is stopped after 200 seconds, and a new call starts only
+for a new story. Each call is stopped after 200 seconds, with no automatic retries, and a new call starts only
 if a whole one still fits in the run's 270 seconds, so Vercel's 300-second
 limit never cuts a run off mid-call. Because the address spends money, it
 refuses to run at all when `CRON_SECRET` is not set.
-Without `ANTHROPIC_API_KEY` the step does not run and says so.
+Without `OPENAI_API_KEY` the step does not run and says so.
 
 ---
 
@@ -264,8 +265,8 @@ columns).
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
-| `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
-| `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
+| `fact_sheets` | **Private.** One neutral fact sheet per event, written by OpenAI from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `OPENAI_API_KEY` is set. |
+| `ai_spend` | **Private.** One row per call to OpenAI: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
 `prediction_picks` the sixth. `story_bodies` made seven on 9 November 2026; `events` and `story_events`
@@ -555,7 +556,7 @@ public). The six names:
 | `SUPABASE_SERVICE_ROLE_KEY` | The database's **master key**: server only, never shown to a browser. `src/lib/supabaseAdmin.js` uses it to connect. |
 | `CRON_SECRET` | The password the 20-minute cron job sends. |
 | `STAFF_ADMIN_EMAILS` | Server only. Emails (comma-separated) that count as admin before any `staff` row exists (PP-46). Empty or missing: nobody is admin by email. |
-| `ANTHROPIC_API_KEY` | The key that lets the server call Claude for fact sheets. Server only, secret. |
+| `OPENAI_API_KEY` | The key that lets the server call OpenAI for fact sheets and game drafts. Server only, secret. |
 
 `.env.example` also warns against putting a comment on the same line as a
 value: Vercel's settings screen keeps the comment as part of the value, which

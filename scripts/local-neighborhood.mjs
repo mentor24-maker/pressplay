@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Draft today's "Guess the Neighborhood" local quiz from the command line (PP-33).
- *   node scripts/local-neighborhood.mjs        → ask Claude, save one draft quiz to `games` (type quiz, format neighborhood)
- *   node scripts/local-neighborhood.mjs --dry  → ask Claude and print the drafted questions; save nothing to `games`
- * Needs the Supabase keys and ANTHROPIC_API_KEY. The call counts against the
+ *   node scripts/local-neighborhood.mjs        → ask OpenAI, save one draft quiz to `games` (type quiz, format neighborhood)
+ *   node scripts/local-neighborhood.mjs --dry  → ask OpenAI and print the drafted questions; save nothing to `games`
+ * Needs the Supabase keys and OPENAI_API_KEY. The call counts against the
  * fact sheets' $10 monthly cap. Prints a summary line of counts, ids and
  * dollars; only the dry run also prints the questions. Exits 1 when a step failed.
  */

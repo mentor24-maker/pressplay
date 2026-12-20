@@ -1,22 +1,22 @@
 /**
- * PressPlay Today — a daily "Community Pulse" poll, drafted by Claude from
+ * PressPlay Today — a daily "Community Pulse" poll, drafted by OpenAI from
  * the day's top Local story (PP-30).
  *
  * WHAT IT DOES: picks the highest-scoring Local story (category `loc`) of the
- * last LOOKBACK_HOURS (ties go to the newest), asks Claude for ONE neutral
+ * last LOOKBACK_HOURS (ties go to the newest), asks OpenAI for ONE neutral
  * opinion question with 3 or 4 balanced choices, and saves it to `games` as a
  * draft poll (type 'poll', status 'draft'). Nothing publishes from a draft: an
  * editor approves it first, on a screen that is a later ticket.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed (The Denver Post) has not given
- * full-copy permission (data/feeds.json), so Claude sees the story's
+ * full-copy permission (data/feeds.json), so OpenAI sees the story's
  * headline, snippet and outlet only.
  *
  * REAL LINKS ONLY: the poll's headline, source and url are copied from the
- * story's row in the database, never from Claude's text.
+ * story's row in the database, never from the AI's text.
  *
  * ONCE PER STORY: if a poll already exists for the picked story, the step
- * stops before calling Claude.
+ * stops before calling OpenAI.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend`
@@ -25,14 +25,13 @@
  * cancelled and the step stops. Afterwards the booking settles to the real
  * cost.
  *
- * PRIVACY: nothing here logs or returns story text, the question or Claude's
+ * PRIVACY: nothing here logs or returns story text, the question or the AI's
  * reply. Results and errors carry counts, ids, the outlet's name and dollars
  * only; the report line names the story's headline, which is public.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import {
   MODEL, MONTHLY_CAP_USD, PRICE_PER_MTOK, LONG_PROMPT_TOKENS, CALL_LIMIT_MS,
-  anthropicClient, costOf, monthOf, spentThisMonth, storySet,
+  aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 
 export const LOCAL_CATEGORY = "loc";
@@ -61,7 +60,7 @@ ${NEUTRALITY_RULES.map((r) => `- ${r}`).join("\n")}
 - Stick to what the headline and snippet say; add no facts from elsewhere.
 - Every choice is different from the others; no "other" or "don't know" choice.`;
 
-/** The JSON shape Claude must answer in (structured outputs). */
+/** The JSON shape OpenAI must answer in (structured outputs). */
 export const POLL_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -93,7 +92,7 @@ export function pollWorstCaseCost(story) {
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /**
- * Check Claude's answer. Returns { question, choices } when it has a
+ * Check the AI's answer. Returns { question, choices } when it has a
  * non-empty question and 3 or 4 distinct non-empty choices, else
  * { refused: why }.
  */
@@ -136,32 +135,25 @@ export async function pollForStory(supabase, storyId) {
   return (data && data[0]) || null;
 }
 
-async function askClaude(client, story, signal) {
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: POLL_MAX_OUTPUT_TOKENS,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: POLL_SCHEMA } },
-    system: POLL_SYSTEM,
-    messages: [{ role: "user", content: buildPollPrompt(story) }],
-  }, { signal });
-  return stream.finalMessage();
+function askModel(client, story, signal) {
+  return askAI(client, { system: POLL_SYSTEM, user: buildPollPrompt(story), schema: POLL_SCHEMA, name: "local_poll", maxTokens: POLL_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The local-poll step. Never throws. `client` is anything with
  * messages.stream(params, { signal }).finalMessage(); null means no
- * ANTHROPIC_API_KEY and the step is off, saying so.
+ * OPENAI_API_KEY and the step is off, saying so.
  * Returns { off, story, already, noStory, drafted, refused, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - story: null, or { id, headline, source } of the picked story
  * - noStory: true when there was no Local story to pick
  * - already: null, or the id of the poll that story already has (nothing was asked)
  * - drafted: null, or { id, choices } for the saved draft
- * - refused: null, or why Claude's answer was not saved
+ * - refused: null, or why the AI's answer was not saved
  * - capped: null, or { month, spent, cap } when the cap stopped it
  * - failed: the name of the step that did not work, else null
  */
-export async function draftLocalPoll(supabase, { client = anthropicClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
+export async function draftLocalPoll(supabase, { client = aiClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
   const res = { off: null, story: null, noStory: false, already: null, drafted: null, refused: null, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local poll (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
@@ -169,7 +161,7 @@ export async function draftLocalPoll(supabase, { client = anthropicClient(), now
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
 
   // 1. The story.
   let story;
@@ -215,30 +207,30 @@ export async function draftLocalPoll(supabase, { client = anthropicClient(), now
     return res;
   }
 
-  // 4. Ask Claude.
+  // 4. Ask OpenAI.
   let reply;
   try {
-    reply = await askClaude(client, story, AbortSignal.timeout(callLimitMs));
+    reply = await askModel(client, story, AbortSignal.timeout(callLimitMs));
   } catch (err) {
     // A refused request is not charged; a call that timed out or dropped may have been.
-    const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+    const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
   }
-  const cost = costOf(reply.usage);
-  const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+  const usage = usageRow(reply.usage);
+  const cost = usage.cost_usd;
   res.spent = spent - booking.reserved_usd + cost;
 
   // 5. Check the answer.
   let answer = null;
-  if (reply.stop_reason === "end_turn") {
-    const body = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const { text: body, failure } = readReply(reply);
+  if (!failure) {
     try { answer = JSON.parse(body); } catch { answer = null; }
   }
   if (!answer) {
     await settle({ ...usage, outcome: "invalid" });
-    return fail("read answer", `no usable answer (stop reason ${reply.stop_reason})`);
+    return fail("read answer", failure || "the answer is not JSON");
   }
   const poll = readPoll(answer);
   if (poll.refused) {
@@ -276,10 +268,10 @@ export function pollReportLine(r) {
   const on = r.story ? ` on "${r.story.headline}" from ${r.story.source}` : "";
   let line;
   if (r.drafted) line = `Drafted poll (game ${r.drafted.id})${on}, ${r.drafted.choices} choices`;
-  else if (r.already) line = `Local poll: nothing saved, the story${on.replace(/^ on/, "")} already has a poll (game ${r.already}); Claude was not asked`;
+  else if (r.already) line = `Local poll: nothing saved, the story${on.replace(/^ on/, "")} already has a poll (game ${r.already}); OpenAI was not asked`;
   else if (r.noStory) line = `Local poll: nothing saved, no Local story in the last ${LOOKBACK_HOURS} hours`;
   else if (r.capped) line = `Local poll: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
-  else if (r.refused) line = `Local poll: nothing saved, Claude's answer was refused (${r.refused})`;
+  else if (r.refused) line = `Local poll: nothing saved, the AI's answer was refused (${r.refused})`;
   else line = "Local poll: nothing saved";
   if (r.spent != null) line += `; ${money(r.spent)} of ${money(MONTHLY_CAP_USD)} spent this month`;
   line += ".";

@@ -13,9 +13,9 @@ test("every key set: all four read set", () => {
 
 test("a missing key is the only one reported missing, with its what-breaks line", () => {
   const env = full();
-  delete env.ANTHROPIC_API_KEY;
+  delete env.OPENAI_API_KEY;
   const r = checkSetup(env);
-  assert.deepEqual(r.filter((k) => !k.set).map((k) => k.name), ["ANTHROPIC_API_KEY"]);
+  assert.deepEqual(r.filter((k) => !k.set).map((k) => k.name), ["OPENAI_API_KEY"]);
   assert.match(r.find((k) => !k.set).breaks, /drafters cannot write games/);
 });
 

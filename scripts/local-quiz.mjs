@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Draft today's "Know Your City" local quiz from the command line (PP-28).
- *   node scripts/local-quiz.mjs   → draft one quiz with Claude (needs ANTHROPIC_API_KEY), saved as a draft in `games`
+ *   node scripts/local-quiz.mjs   → draft one quiz with OpenAI (needs OPENAI_API_KEY), saved as a draft in `games`
  * Prints one line of counts, ids and dollars, never story text or questions.
  * Exits 1 when a step failed.
  */

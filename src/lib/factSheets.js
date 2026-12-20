@@ -1,8 +1,8 @@
 /**
- * PressPlay Today — a neutral fact sheet per news event, written by Claude (PP-5).
+ * PressPlay Today — a neutral fact sheet per news event, written by OpenAI (PP-5).
  *
  * WHAT IT DOES: for each event (src/lib/events.js) whose stories have full
- * copy (story_bodies) from two or more outlets, send that copy to Claude and
+ * copy (story_bodies) from two or more outlets, send that copy to OpenAI and
  * store what comes back in the PRIVATE `fact_sheets` table: a list of facts,
  * each naming the outlets that report it, and a list of points where the
  * outlets disagree. No opinion, no loaded wording. The site never reads it;
@@ -14,7 +14,7 @@
  *
  * THE CHECK FIRST (Dane's choice "A" on PP-4): events.js groups stories by a
  * plain word rule, which sometimes puts two different events together. In
- * the same call, Claude first says which stories really report one event;
+ * the same call, the AI first says which stories really report one event;
  * any that do not are split off into an event of their own (moveStory), and
  * the sheet is written from the rest. A split story is marked
  * linked_by = 'check', and ingestion never puts it back.
@@ -31,7 +31,7 @@
  * The month is the calendar month in UTC.
  *
  * NO REPEAT SPENDING: an event is sent again only when a story has JOINED it
- * since its sheet, or since the last attempt Claude answered. Losing stories
+ * since its sheet, or since the last attempt OpenAI answered. Losing stories
  * (their copy expires from story_bodies after 30 days) is not a change, and a
  * sheet is never replaced by one written from fewer stories. A call that got
  * no answer (it ran out of time, the connection dropped) or whose sheet could
@@ -39,30 +39,33 @@
  * same stories; after that the event waits until a new story joins it.
  *
  * TIME: one run must finish inside the route's maxDuration (300 s on Vercel).
- * The reply is streamed, so a long answer is not cut off by a connection
- * timeout, and every call is stopped after CALL_LIMIT_MS. A new call starts
+ * Every call is stopped after CALL_LIMIT_MS, with no automatic retries. A new call starts
  * only if a whole CALL_LIMIT_MS still fits in the run's RUN_BUDGET_MS, so
  * Vercel never kills a run in the middle of a call.
  *
- * PRIVACY: nothing here logs or returns article text, Claude's reply, or the
+ * PRIVACY: nothing here logs or returns article text, the AI's reply, or the
  * facts. Results and errors carry counts, event keys and story guids only.
  */
 import { createHash } from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { moveStory } from "./events.js";
 import { GUID_BATCH } from "./ingest.js";
 
-/** The cheapest current Claude model (PP-7), per https://platform.claude.com/docs/en/about-claude/models/overview, checked 2026-11-10. */
-export const MODEL = "claude-haiku-5-5";
 /**
- * US dollars per million tokens, Anthropic's list price for MODEL, from
- * https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-11-10.
- * Haiku 5.5 has two prices: a request whose prompt (every input token, cache
- * reads and writes included) is over LONG_PROMPT_TOKENS pays `long` for the
- * WHOLE request, output included.
+ * The cheapest current OpenAI model with fixed JSON answers (Structured
+ * Outputs), per https://developers.openai.com/api/docs/models/gpt-6-luna,
+ * checked 2026-12-20.
  */
-export const PRICE_PER_MTOK = { input: 0.1, output: 0.5, long: { input: 0.5, output: 2.5 } };
-export const LONG_PROMPT_TOKENS = 100_000;
+export const MODEL = "gpt-6-luna";
+/**
+ * US dollars per million tokens, OpenAI's list price for MODEL, from
+ * https://developers.openai.com/api/docs/pricing, checked 2026-12-20.
+ * A request whose prompt (every input token, cached ones included) is over
+ * LONG_PROMPT_TOKENS pays the `long` prices for the WHOLE request, output
+ * included.
+ */
+export const PRICE_PER_MTOK = { input: 0.1, output: 0.5, long: { input: 0.2, output: 0.75 } };
+export const LONG_PROMPT_TOKENS = 272_000;
 export const MONTHLY_CAP_USD = 10;
 /** Most output tokens (thinking included) one fact sheet may use; part of every booking. */
 export const MAX_OUTPUT_TOKENS = 16000;
@@ -70,13 +73,13 @@ export const MAX_OUTPUT_TOKENS = 16000;
 export const MAX_INPUT_CHARS = 300000;
 /** Events sent per run at most; the time budget below usually allows fewer. */
 export const MAX_EVENTS_PER_RUN = 3;
-/** The longest one call to Claude may run before it is stopped. */
+/** The longest one call to OpenAI may run before it is stopped. */
 export const CALL_LIMIT_MS = 200_000;
-/** How long one run may spend calling Claude: inside the route's 300 s, with room to store the result. */
+/** How long one run may spend calling OpenAI: inside the route's 300 s, with room to store the result. */
 export const RUN_BUDGET_MS = 270_000;
 /** Calls tried for the same stories that got no answer or could not be stored, before the event waits for a new story. */
 export const MAX_UNFINISHED_TRIES = 2;
-/** Outcomes where Claude answered and the answer was dealt with: not sent again for the same stories. */
+/** Outcomes where OpenAI answered and the answer was dealt with: not sent again for the same stories. */
 export const ANSWERED = ["written", "no_sheet", "invalid", "kept_fuller"];
 /** Outcomes where the money may be spent but nothing came of it: tried again, up to MAX_UNFINISHED_TRIES. */
 export const UNFINISHED = ["booked", "no_answer", "write_failed"];
@@ -86,10 +89,21 @@ export const PAGE_ROWS = 1000;
 /** The month a booking counts against: "YYYY-MM", UTC. */
 export const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
 
-/** What a call cost, in dollars, from its reported token counts. */
+/**
+ * What a call cost, in dollars, from the token counts OpenAI reports.
+ * `prompt_tokens` already includes cached input, which is billed at no more
+ * than the input price, so counting it all at the input price is never below
+ * the real cost. `completion_tokens` already includes the reasoning tokens
+ * (`completion_tokens_details.reasoning_tokens` is a part of it, billed as
+ * output), so thinking is paid for here too.
+ */
 export function costOf(usage = {}) {
-  const input = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-  return priced(input, usage.output_tokens || 0);
+  return priced(usage?.prompt_tokens || 0, usage?.completion_tokens || 0);
+}
+
+/** The ai_spend fields a settled call carries: its real cost and token counts. */
+export function usageRow(usage) {
+  return { cost_usd: costOf(usage), input_tokens: usage?.prompt_tokens ?? null, output_tokens: usage?.completion_tokens ?? null };
 }
 
 /** Dollars for a request with these token counts, at the price its prompt length is billed at. */
@@ -104,7 +118,7 @@ export function priced(inputTokens, outputTokens) {
  * in numbers, tables or non-English copy runs lower, but news text does not
  * go under one), plus room for the instructions, plus every output token
  * allowed, at the price that count is billed at. Counting this high matters
- * at LONG_PROMPT_TOKENS: over it the WHOLE request costs five times as much,
+ * at LONG_PROMPT_TOKENS: over it the WHOLE request costs about twice as much,
  * so a booking that guessed a prompt just under the line would not be the
  * worst case. Bookings settle to the real cost afterwards, so the margin
  * costs nothing.
@@ -127,7 +141,7 @@ Then, using ONLY the articles in "belongs":
 
 Every id you give must be one of the article ids above.`;
 
-/** The JSON shape Claude must answer in (structured outputs). */
+/** The JSON shape OpenAI must answer in (strict structured outputs). */
 export const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -178,7 +192,7 @@ export function buildPrompt(stories) {
 export const inputChars = (stories) => buildPrompt(stories).length + SYSTEM.length;
 
 /**
- * Check Claude's answer against the stories it was given, and turn ids back
+ * Check the AI's answer against the stories it was given, and turn ids back
  * into outlets and guids. Returns { ok, error, belongs, outsiders, sheet }.
  * `outsiders` is a list of groups of guids, each group one other event.
  * `sheet` is null when fewer than two outlets are left after the check.
@@ -231,25 +245,45 @@ export function readAnswer(answer, stories) {
 }
 
 /**
- * The default way to ask Claude: the official SDK. Its timeout covers only
- * the wait for the reply to start (the reply itself streams); the whole call
- * is bounded by the signal askClaude passes.
+ * The default way to ask OpenAI: the official SDK, with no automatic retries.
+ * Its own timeout is longer than any call may run, so the call is bounded by
+ * the signal askAI passes (CALL_LIMIT_MS), never by the SDK.
  */
-export function anthropicClient(apiKey = process.env.ANTHROPIC_API_KEY) {
+export function aiClient(apiKey = process.env.OPENAI_API_KEY) {
   if (!apiKey) return null;
-  return new Anthropic({ apiKey, timeout: 60_000, maxRetries: 0 });
+  return new OpenAI({ apiKey, timeout: 600_000, maxRetries: 0 });
 }
 
-/** Stream the reply, so a long answer is not cut off; `signal` stops it at the call's time limit. */
-async function askClaude(client, stories, signal) {
-  const stream = client.messages.stream({
+/** True when OpenAI itself answered with an error (a 4xx or 5xx), as opposed to a call that timed out or lost its connection. */
+export const isApiError = (err) => err instanceof OpenAI.APIError && typeof err.status === "number";
+
+/**
+ * Ask OpenAI for one answer in `schema`'s JSON shape (strict). Reasoning
+ * effort is medium unless `effort` says otherwise; `maxTokens` caps the answer AND the thinking. `signal`
+ * stops the call at its time limit. Returns OpenAI's reply as it comes.
+ */
+export function askAI(client, { system, user, schema, name, maxTokens, signal, effort = "medium" }) {
+  return client.chat.completions.create({
     model: MODEL,
-    max_tokens: MAX_OUTPUT_TOKENS,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: buildPrompt(stories) }],
+    max_completion_tokens: maxTokens,
+    reasoning_effort: effort,
+    response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
+    messages: [{ role: "developer", content: system }, { role: "user", content: user }],
   }, { signal });
-  return stream.finalMessage();
+}
+
+/**
+ * The text of a full answer: { text, failure: null }. A refusal, an answer cut
+ * off at the output limit, or anything else that is not a full answer is
+ * { text: null, failure: "<reason>" }, never text to parse.
+ */
+export function readReply(reply) {
+  const choice = reply?.choices?.[0];
+  const message = choice?.message;
+  if (message?.refusal) return { text: null, failure: "refused" };
+  if (choice?.finish_reason === "length") return { text: null, failure: "cut off at the output limit" };
+  if (choice?.finish_reason !== "stop" || typeof message?.content !== "string") return { text: null, failure: `no usable answer (finish reason ${choice?.finish_reason ?? "none"})` };
+  return { text: message.content, failure: null };
 }
 
 /** True when every guid in `inner` is in `outer`. */
@@ -292,7 +326,7 @@ export async function spentThisMonth(supabase, now = Date.now()) {
  * - its sheet already covers every story in it, or was written from MORE
  *   stories than it now has (copy expired; a thinner sheet never replaces it).
  *   A sheet story since moved to another event does not count for the sheet;
- * - Claude already answered for a set of stories that covers every story in it;
+ * - OpenAI already answered for a set of stories that covers every story in it;
  * - MAX_UNFINISHED_TRIES calls covering every story in it got no answer or
  *   could not be stored (it waits until a new story joins).
  * Only a story joining the event makes it due again; a story leaving does not.
@@ -349,8 +383,8 @@ export async function eventsDue(supabase) {
 
 /**
  * The fact-sheet step. Never throws. `client` is anything with
- * messages.stream(params, { signal }).finalMessage() (the SDK by default; a
- * stand-in in tests); null means no ANTHROPIC_API_KEY, and the step is
+ * chat.completions.create(params, { signal }) (the SDK by default; a
+ * stand-in in tests); null means no OPENAI_API_KEY, and the step is
  * skipped, saying so. `clock` is how the run tells the time for its budget.
  * Returns { off, due, written, noSheet, keptFuller, split, skipped, capped, outOfTime, spent, errors, failed }:
  * - off: null, or why the step did not run at all
@@ -360,12 +394,12 @@ export async function eventsDue(supabase) {
  * - failed: the name of the step that did not work, else null
  */
 export async function writeFactSheets(supabase, {
-  client = anthropicClient(), now = Date.now(), maxEvents = MAX_EVENTS_PER_RUN,
+  client = aiClient(), now = Date.now(), maxEvents = MAX_EVENTS_PER_RUN,
   clock = Date.now, budgetMs = RUN_BUDGET_MS, callLimitMs = CALL_LIMIT_MS,
 } = {}) {
   const res = { off: null, due: 0, written: 0, noSheet: 0, keptFuller: 0, split: 0, skipped: [], capped: null, outOfTime: 0, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
   const started = clock();
 
   let due;
@@ -427,31 +461,31 @@ export async function writeFactSheets(supabase, {
       return res;
     }
 
-    // 2. Ask Claude, stopping the call at its time limit.
+    // 2. Ask OpenAI, stopping the call at its time limit.
     let reply;
     try {
-      reply = await askClaude(client, ev.stories, AbortSignal.timeout(callLimitMs));
+      reply = await askAI(client, { system: SYSTEM, user: buildPrompt(ev.stories), schema: SCHEMA, name: "fact_sheet", maxTokens: MAX_OUTPUT_TOKENS, signal: AbortSignal.timeout(callLimitMs) });
     } catch (err) {
       // A refused request (a 4xx or 5xx answer) is not charged. A call that
       // timed out or lost its connection may have been: it keeps its
       // worst-case cost, and counts toward MAX_UNFINISHED_TRIES.
-      const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+      const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask Claude): ${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
-      res.failed = res.failed || "ask Claude";
+      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+      res.failed = res.failed || "ask OpenAI";
       continue;
     }
-    const cost = costOf(reply.usage);
-    const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+    const usage = usageRow(reply.usage);
+    const cost = usage.cost_usd;
     res.spent = spent - booking.reserved_usd + cost;
 
     // 3. Read the answer.
     let answer = null;
-    const text = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-    if (reply.stop_reason === "end_turn") {
+    const { text, failure } = readReply(reply);
+    if (!failure) {
       try { answer = JSON.parse(text); } catch { answer = null; }
     }
-    const read = answer ? readAnswer(answer, ev.stories) : { ok: false, error: `no usable answer (stop reason ${reply.stop_reason})` };
+    const read = answer ? readAnswer(answer, ev.stories) : { ok: false, error: failure || "the answer is not JSON" };
     if (!read.ok) {
       await settle({ ...usage, outcome: "invalid" });
       res.errors.push(`${label} (read answer): ${read.error}`);

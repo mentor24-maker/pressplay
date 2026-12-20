@@ -34,13 +34,13 @@ test("run: no database is a failure that says so", async () => {
   assert.match(r.report, /no database/);
 });
 
-test("run: a drafter that is off (no Claude key) fails loudly, one that throws is caught", async () => {
+test("run: a drafter that is off (no OpenAI key) fails loudly, one that throws is caught", async () => {
   const keep = DRAFTERS["local-poll"];
   try {
-    DRAFTERS["local-poll"] = { run: async () => ({ off: "no ANTHROPIC_API_KEY is set", errors: [] }), line: () => "x" };
+    DRAFTERS["local-poll"] = { run: async () => ({ off: "no OPENAI_API_KEY is set", errors: [] }), line: () => "x" };
     const off = await runDrafter("local-poll", {});
     assert.equal(off.ok, false);
-    assert.match(off.report, /no ANTHROPIC_API_KEY/);
+    assert.match(off.report, /no OPENAI_API_KEY/);
     DRAFTERS["local-poll"] = { run: async () => { throw new Error("boom"); }, line: () => "x" };
     const bad = await runDrafter("local-poll", {});
     assert.equal(bad.ok, false);

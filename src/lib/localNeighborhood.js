@@ -1,9 +1,9 @@
 /**
- * PressPlay Today — a daily "Guess the Neighborhood" quiz, drafted by Claude
+ * PressPlay Today — a daily "Guess the Neighborhood" quiz, drafted by OpenAI
  * from local stories (PP-33).
  *
  * WHAT IT DOES: takes the highest-scoring Local stories (category `loc`) of
- * the last LOOKBACK_HOURS and asks Claude to keep only those whose headline
+ * the last LOOKBACK_HOURS and asks OpenAI to keep only those whose headline
  * or snippet names a specific Denver-area neighborhood, suburb or place. For
  * each it writes a question: the story with the place hidden (the `clue`),
  * 3 or 4 Denver-area places as options, and which one is right. The good
@@ -13,7 +13,7 @@
  * that is a later ticket.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed (The Denver Post) has not given
- * full-copy permission (data/feeds.json), so Claude sees each story's guid,
+ * full-copy permission (data/feeds.json), so OpenAI sees each story's guid,
  * headline and snippet, nothing else.
  *
  * CHECKED, NEVER TRUSTED: a question is kept only if it names a guid that was
@@ -21,12 +21,12 @@
  * snippet (ignoring case), the place does not still show in the clue, its 3
  * or 4 options are distinct, and its answer index is in range (see
  * readNeighborhood). A kept question's source and url are copied from the
- * story's row in the database, never from Claude's text. Fewer than
+ * story's row in the database, never from the AI's text. Fewer than
  * MIN_QUESTIONS good questions: nothing is saved, and the result says how
  * many were dropped by which check.
  *
  * ONE A DAY: if a neighborhood quiz was already created today, Mountain time
- * (STORY_TIME_ZONE), the step stops before calling Claude.
+ * (STORY_TIME_ZONE), the step stops before calling OpenAI.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend` (purpose
@@ -34,16 +34,15 @@
  * total is read back, and over MONTHLY_CAP_USD the booking is cancelled and
  * the step stops. Afterwards the booking settles to the real cost.
  *
- * DRY RUN: asks Claude (booked and settled the same way, outcome 'proposed')
+ * DRY RUN: asks OpenAI (booked and settled the same way, outcome 'proposed')
  * and returns the questions, but writes nothing to `games`.
  *
  * PRIVACY: errors and the summary line carry counts, ids and dollars only.
  * The drafted questions are returned for the dry run's printout and never put
  * in an error line.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import {
-  MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, anthropicClient, costOf, monthOf, priced, spentThisMonth, storySet,
+  MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
 
@@ -68,7 +67,7 @@ Keep ONLY the stories whose headline or snippet itself names a specific Denver-a
 - "answer": the 0-based index of the right place in "options";
 - neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.`;
 
-/** The JSON shape Claude must answer in (structured outputs). */
+/** The JSON shape OpenAI must answer in (structured outputs). */
 export const NEIGHBORHOOD_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -113,7 +112,7 @@ const has = (whole, part) => part.length > 0 && whole.toLowerCase().includes(par
 export const DROP_REASONS = ["not sent", "repeat story", "bad options", "bad answer", "not in story", "place in clue"];
 
 /**
- * Check Claude's questions against the stories sent. Returns
+ * Check the AI's questions against the stories sent. Returns
  * { questions, dropped, reasons }: each kept question carries source and url
  * from the story's database row; one question per story; at most
  * MAX_QUESTIONS are kept. `reasons` counts the dropped questions by the first
@@ -174,15 +173,8 @@ export async function todaysNeighborhoodQuiz(supabase, now = Date.now()) {
   return (data || []).find((g) => g.payload?.local === true && g.payload?.format === NEIGHBORHOOD_FORMAT && dayIn(g.created_at) === today) || null;
 }
 
-async function askClaude(client, stories, signal) {
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: NEIGHBORHOOD_MAX_OUTPUT_TOKENS,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: NEIGHBORHOOD_SCHEMA } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: buildNeighborhoodPrompt(stories) }],
-  }, { signal });
-  return stream.finalMessage();
+function askModel(client, stories, signal) {
+  return askAI(client, { system: SYSTEM, user: buildNeighborhoodPrompt(stories), schema: NEIGHBORHOOD_SCHEMA, name: "local_neighborhood", maxTokens: NEIGHBORHOOD_MAX_OUTPUT_TOKENS, signal });
 }
 
 /** "2 not in story, 1 place in clue": the non-zero drop counts, or "". */
@@ -191,12 +183,12 @@ const reasonText = (reasons) => Object.entries(reasons || {}).filter(([, n]) => 
 /**
  * The neighborhood-quiz step. Never throws. `client` is anything with
  * messages.stream(params, { signal }).finalMessage(); null means no
- * ANTHROPIC_API_KEY and the step is off, saying so. `dryRun` asks Claude but
+ * OPENAI_API_KEY and the step is off, saying so. `dryRun` asks OpenAI but
  * writes nothing to `games`.
  * Returns { off, dryRun, already, stories, kept, questions, drafted, notDrafted, dropped, reasons, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - already: null, or the id of today's neighborhood quiz (nothing was asked)
- * - stories: how many stories were sent; kept: how many questions Claude returned
+ * - stories: how many stories were sent; kept: how many questions OpenAI returned
  * - questions: the good questions (saved or, on a dry run, not)
  * - drafted: null, or { id, questions } for the saved draft
  * - notDrafted: null, or why no quiz was saved (too few stories, too few good questions)
@@ -204,7 +196,7 @@ const reasonText = (reasons) => Object.entries(reasons || {}).filter(([, n]) => 
  * - capped: null, or { month, spent, cap } when the cap stopped it
  * - failed: the name of the step that did not work, else null
  */
-export async function draftLocalNeighborhood(supabase, { client = anthropicClient(), now = Date.now(), dryRun = false, callLimitMs = CALL_LIMIT_MS } = {}) {
+export async function draftLocalNeighborhood(supabase, { client = aiClient(), now = Date.now(), dryRun = false, callLimitMs = CALL_LIMIT_MS } = {}) {
   const res = { off: null, dryRun, already: null, stories: 0, kept: 0, questions: [], drafted: null, notDrafted: null, dropped: 0, reasons: {}, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local neighborhood (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
@@ -212,7 +204,7 @@ export async function draftLocalNeighborhood(supabase, { client = anthropicClien
     return res;
   };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
 
   // 1. One a day.
   try {
@@ -262,30 +254,30 @@ export async function draftLocalNeighborhood(supabase, { client = anthropicClien
     return res;
   }
 
-  // 4. Ask Claude.
+  // 4. Ask OpenAI.
   let reply;
   try {
-    reply = await askClaude(client, stories, AbortSignal.timeout(callLimitMs));
+    reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
   } catch (err) {
     // A refused request is not charged; a call that timed out or dropped may have been.
-    const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+    const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
   }
-  const cost = costOf(reply.usage);
-  const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+  const usage = usageRow(reply.usage);
+  const cost = usage.cost_usd;
   res.spent = spent - booking.reserved_usd + cost;
 
   // 5. Check the questions.
   let answer = null;
-  if (reply.stop_reason === "end_turn") {
-    const body = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const { text: body, failure } = readReply(reply);
+  if (!failure) {
     try { answer = JSON.parse(body); } catch { answer = null; }
   }
   if (!answer) {
     await settle({ ...usage, outcome: "invalid" });
-    return fail("read answer", `no usable answer (stop reason ${reply.stop_reason})`);
+    return fail("read answer", failure || "the answer is not JSON");
   }
   res.kept = Array.isArray(answer.questions) ? answer.questions.length : 0;
   const { questions, dropped, reasons } = readNeighborhood(answer, stories);
@@ -294,7 +286,7 @@ export async function draftLocalNeighborhood(supabase, { client = anthropicClien
   if (questions.length < MIN_QUESTIONS) {
     await settle({ ...usage, outcome: "invalid" });
     const why = reasonText(reasons);
-    res.notDrafted = `only ${questions.length} good question(s): ${res.stories} stories sent, Claude kept ${res.kept}, ${dropped} dropped${why ? ` (${why})` : ""}; ${MIN_QUESTIONS} needed`;
+    res.notDrafted = `only ${questions.length} good question(s): ${res.stories} stories sent, OpenAI kept ${res.kept}, ${dropped} dropped${why ? ` (${why})` : ""}; ${MIN_QUESTIONS} needed`;
     return res;
   }
   res.questions = questions;
@@ -335,7 +327,7 @@ export function neighborhoodReportLine(r) {
   let line;
   if (r.dryRun && r.questions.length) line = `Local neighborhood: ${r.questions.length} questions drafted from ${r.stories} stories, nothing saved (dry run)`;
   else if (r.drafted) line = `Local neighborhood: drafted game ${r.drafted.id}, ${r.drafted.questions} questions from ${r.stories} stories`;
-  else if (r.already) line = `Local neighborhood: today's is already drafted (game ${r.already}); Claude was not asked`;
+  else if (r.already) line = `Local neighborhood: today's is already drafted (game ${r.already}); OpenAI was not asked`;
   else if (r.capped) line = `Local neighborhood: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Local neighborhood: nothing saved, ${r.notDrafted}`;
   else line = "Local neighborhood: nothing saved";
