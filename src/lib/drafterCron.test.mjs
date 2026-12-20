@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DRAFTERS, drafterFor, runDrafter } from "./drafterCron.js";
+import { DRAFTERS, STAFF_DRAFTERS, drafterFor, runDrafter } from "./drafterCron.js";
 import { RUN_BUDGET_MS, CALL_LIMIT_MS } from "./localPredict.js";
 
 const NAMES = ["local-quiz", "local-predict", "local-poll", "local-satire", "local-headline", "local-neighborhood", "daily-news-quiz"];
@@ -64,4 +64,9 @@ test("capped: a run stopped by the monthly cap is not ok (PP-67)", async () => {
     const r = await runDrafter("local-poll", {});
     assert.equal(r.ok, false);
   } finally { DRAFTERS["local-poll"].run = saved; }
+});
+
+test("staff drafters: exactly the four playable games, each a real drafter with a label", () => {
+  assert.deepEqual(STAFF_DRAFTERS.map((d) => d.name), ["daily-news-quiz", "local-predict", "local-quiz", "local-satire"]);
+  for (const d of STAFF_DRAFTERS) { assert.ok(drafterFor(d.name)); assert.ok(d.label); }
 });
