@@ -80,7 +80,7 @@ create table if not exists story_events (
 );
 create index if not exists story_events_event_idx on story_events (event_key);
 
--- Fact sheets, PRIVATE (PP-5). One per event, written by Claude from the full
+-- Fact sheets, PRIVATE (PP-5). One per event, written by OpenAI from the full
 -- copy (story_bodies) of every outlet in the event (src/lib/factSheets.js):
 -- neutral facts, each naming the outlets that report it, and the points where
 -- outlets disagree. The input for drafting games. Never shown on the site.
@@ -97,7 +97,7 @@ create table if not exists fact_sheets (
   written_at     timestamptz not null default now()
 );
 
--- AI spending, PRIVATE (PP-5). Every call to Claude is booked here BEFORE it
+-- AI spending, PRIVATE (PP-5). Every call to OpenAI is booked here BEFORE it
 -- is made, at its worst possible cost (reserved_usd); when the reply comes
 -- back, cost_usd holds what it really cost. A month's spend is each row's
 -- cost_usd, or its reserved_usd while cost_usd is empty. The fact-sheet step

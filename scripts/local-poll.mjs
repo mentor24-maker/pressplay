@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Draft a "Community Pulse" poll on the top Local story, from the command line (PP-30).
- *   node scripts/local-poll.mjs   → draft one poll with Claude (needs ANTHROPIC_API_KEY), saved as a draft in `games`
+ *   node scripts/local-poll.mjs   → draft one poll with OpenAI (needs OPENAI_API_KEY), saved as a draft in `games`
  * Prints one line: what it did, the game id, the story's headline and outlet,
- * and dollars, never story text, the question or Claude's reply.
+ * and dollars, never story text, the question or the AI's reply.
  * Exits 1 when a step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";

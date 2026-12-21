@@ -22,7 +22,7 @@ src/proxy.js                     Gate that runs only on /admin: sends anyone not
 src/lib/adminAuth.js             The /admin sign-in decision (Supabase session; PP-45)
 src/lib/adminStories.js          Counts distinct outlets per event for the /admin list
 src/app/api/cron/ingest/route.js Vercel Cron endpoint (every 20 min)
-src/lib/factSheets.js            Claude writes a private neutral fact sheet per event ($10/month cap)
+src/lib/factSheets.js            OpenAI writes a private neutral fact sheet per event ($10/month cap)
 src/app/api/cron/fact-sheets/    Vercel Cron endpoint for fact sheets (10 min after each ingest)
 scripts/fact-sheets.mjs          CLI: npm run fact-sheets | fact-sheets:due
 supabase/schema.sql              stories, games, profiles, plays, predictions + RLS

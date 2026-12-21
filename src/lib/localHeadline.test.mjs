@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import {
   draftLocalHeadline, readHeadlines, findWord, trimWord, SMALL_WORDS, headlineReportLine, headlineItemLines, buildHeadlinePrompt, headlineWorstCaseCost,
   HEADLINE_SCHEMA, SPEND_PURPOSE, HEADLINE_FORMAT, HEADLINE_TITLE, MAX_STORIES, BLANK,
@@ -87,19 +87,17 @@ const localSeed = () => [
 const item = (guid, extra = {}) => ({ story_guid: guid, answer: "Council", wrong: ["Board", "Mayor", "Court"], ...extra });
 const GOOD = { items: [item("l1"), item("l2"), item("l3"), item("l4")] };
 
-function fakeClaude(answer = GOOD, { usage = { input_tokens: 600, output_tokens: 500 }, stop = "end_turn", throws = null } = {}) {
+function fakeAI(answer = GOOD, { usage = { prompt_tokens: 600, completion_tokens: 500 }, stop = "stop", throws = null, refusal = null } = {}) {
   const requests = [];
   return {
     requests,
-    messages: {
-      stream: (params) => {
-        requests.push(params);
-        return {
-          finalMessage: async () => {
-            if (throws) throw throws;
-            return { stop_reason: stop, usage, content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }] };
-          },
-        };
+    chat: {
+      completions: {
+        create: async (params) => {
+          requests.push(params);
+          if (throws) throw throws;
+          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof answer === "string" ? answer : JSON.stringify(answer) } }] };
+        },
       },
     },
   };
@@ -107,8 +105,8 @@ function fakeClaude(answer = GOOD, { usage = { input_tokens: 600, output_tokens:
 
 test("a run saves one draft headline quiz whose headline, link and source come from the database", async () => {
   const db = fakeDb({ stories: [...localSeed(), story("t1", { category: "top", attention: 99 })] });
-  const claude = fakeClaude({ items: [item("l1", { headline: "Fake", url: "https://evil.example/", source: "Fake Outlet" }), item("l2"), item("l3"), item("l4")] });
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI({ items: [item("l1", { headline: "Fake", url: "https://evil.example/", source: "Fake Outlet" }), item("l2"), item("l3"), item("l4")] });
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(db.t.games.length, 1);
   const [g] = db.t.games;
@@ -123,8 +121,8 @@ test("a run saves one draft headline quiz whose headline, link and source come f
   for (const it of g.payload.items) {
     const s = db.t.stories.find((x) => x.guid === it.story_guid);
     assert.equal(s.category, "loc");
-    assert.equal(it.headline, s.title, "the headline is the stored one, never Claude's");
-    assert.equal(it.url, s.url, "the link is the story's own, never Claude's");
+    assert.equal(it.headline, s.title, "the headline is the stored one, never the AI's");
+    assert.equal(it.url, s.url, "the link is the story's own, never the AI's");
     assert.equal(it.source, s.source);
     assert.equal(it.answer, "Council");
     assert.deepEqual(it.wrong, ["Board", "Mayor", "Court"]);
@@ -133,10 +131,11 @@ test("a run saves one draft headline quiz whose headline, link and source come f
   assert.deepEqual(r.drafted, { id: g.id, items: 4 });
 
   // The request: guid and headline only, the structured shape, no top story.
-  const [req] = claude.requests;
+  const [req] = ai.requests;
   assert.equal(req.model, MODEL);
-  assert.deepEqual(req.output_config.format, { type: "json_schema", schema: HEADLINE_SCHEMA });
-  const sent = req.messages[0].content;
+  assert.deepEqual(req.response_format.json_schema.schema, HEADLINE_SCHEMA);
+  assert.equal(req.response_format.json_schema.strict, true);
+  const sent = req.messages[1].content;
   assert.ok(sent.includes("Guid: l1"));
   assert.ok(!sent.includes("Guid: t1"));
   assert.ok(!sent.includes("Snippet"), "the snippet is never sent");
@@ -146,18 +145,18 @@ test("a run saves one draft headline quiz whose headline, link and source come f
   assert.equal(spend.purpose, SPEND_PURPOSE);
   assert.equal(SPEND_PURPOSE, "local_headline");
   assert.equal(spend.outcome, "written");
-  assert.equal(spend.cost_usd, costOf({ input_tokens: 600, output_tokens: 500 }));
+  assert.equal(spend.cost_usd, costOf({ prompt_tokens: 600, completion_tokens: 500 }));
   assert.match(headlineReportLine(r), /^Local headline: drafted game \d+, 4 items; \$0\.00 of \$10\.00 spent this month\.$/);
 });
 
 test("only loc stories from the last 48 hours are sent, highest score first, at most ten", async () => {
   const many = Array.from({ length: 14 }, (_, i) => story(`m${i}`, { attention: i }));
   const db = fakeDb({ stories: [...many, story("old", { hoursAgo: 49, attention: 100 }), story("future", { hoursAgo: -3, attention: 100 })] });
-  const claude = fakeClaude({ items: [item("m13"), item("m12"), item("m11")] });
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI({ items: [item("m13"), item("m12"), item("m11")] });
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.stories, MAX_STORIES);
-  const sent = [...claude.requests[0].messages[0].content.matchAll(/Guid: (\S+)/g)].map((m) => m[1]);
+  const sent = [...ai.requests[0].messages[1].content.matchAll(/Guid: (\S+)/g)].map((m) => m[1]);
   assert.deepEqual(sent, ["m13", "m12", "m11", "m10", "m9", "m8", "m7", "m6", "m5", "m4"]);
 });
 
@@ -311,8 +310,8 @@ test("findWord matches whole words only, ignoring case, and treats punctuation a
 
 test("fewer than three good items: nothing is written to games, and the run says so", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const claude = fakeClaude({ items: [item("l1"), item("l2"), item("not-sent"), item("l3", { answer: "Commission" })] });
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI({ items: [item("l1"), item("l2"), item("not-sent"), item("l3", { answer: "Commission" })] });
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW });
   assert.equal(r.failed, null);
   assert.equal(db.t.games.length, 0);
   assert.equal(db.calls.filter((c) => c.table === "games" && c.op === "insert").length, 0);
@@ -323,12 +322,12 @@ test("fewer than three good items: nothing is written to games, and the run says
   assert.match(headlineReportLine(r), /nothing saved, only 2 good item\(s\) came back \(2 dropped\), 3 needed/);
 });
 
-test("a dry run asks Claude and returns the items, but writes nothing to games", async () => {
+test("a dry run asks OpenAI and returns the items, but writes nothing to games", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const claude = fakeClaude();
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW, dryRun: true });
+  const ai = fakeAI();
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW, dryRun: true });
   assert.equal(r.failed, null, r.errors.join("; "));
-  assert.equal(claude.requests.length, 1);
+  assert.equal(ai.requests.length, 1);
   assert.equal(db.t.games.length, 0);
   assert.equal(db.calls.filter((c) => c.table === "games" && c.op !== "select").length, 0);
   assert.equal(r.items.length, 4);
@@ -341,52 +340,52 @@ test("a dry run asks Claude and returns the items, but writes nothing to games",
   assert.match(lines[1], /answer: Council {3}wrong: Board, Mayor, Court {3}source: The Denver Post/);
 });
 
-test("a second run the same Mountain-time day stops before calling Claude", async () => {
+test("a second run the same Mountain-time day stops before calling OpenAI", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const claude = fakeClaude();
-  await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  await draftLocalHeadline(db, { client: ai, now: NOW });
   const spentBefore = db.t.ai_spend.length;
   const later = NOW + 10 * 36e5; // 9 PM Mountain, 4 AM UTC the next day: still the same Mountain day
-  const again = await draftLocalHeadline(fakeDbFrom(db, later), { client: claude, now: later });
+  const again = await draftLocalHeadline(fakeDbFrom(db, later), { client: ai, now: later });
   assert.equal(again.failed, null);
   assert.equal(again.already, db.t.games[0].id);
-  assert.equal(claude.requests.length, 1);
+  assert.equal(ai.requests.length, 1);
   assert.equal(db.t.games.length, 1);
   assert.equal(db.t.ai_spend.length, spentBefore);
   assert.match(headlineReportLine(again), /already drafted/);
 
   const tomorrow = NOW + 14 * 36e5; // 1 AM Mountain the next day
-  const next = await draftLocalHeadline(fakeDbFrom(db, tomorrow), { client: claude, now: tomorrow });
+  const next = await draftLocalHeadline(fakeDbFrom(db, tomorrow), { client: ai, now: tomorrow });
   assert.ok(next.drafted, "the next Mountain-time day drafts again");
 });
 
 test("the headline game and the Know Your City quiz do not block each other on the same day", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const headline = await draftLocalHeadline(db, { client: fakeClaude(), now: NOW });
+  const headline = await draftLocalHeadline(db, { client: fakeAI(), now: NOW });
   assert.ok(headline.drafted);
   const quizAnswer = { questions: ["l1", "l2", "l3"].map((g) => ({ question: `About ${g}?`, options: ["A", "B", "C"], answer: 0, explanation: "Because.", story_guid: g })) };
-  const quiz = await draftLocalQuiz(db, { client: fakeClaude(quizAnswer), now: NOW + 36e5 });
+  const quiz = await draftLocalQuiz(db, { client: fakeAI(quizAnswer), now: NOW + 36e5 });
   assert.equal(quiz.already, null, "a headline game is not today's Know Your City quiz");
   assert.ok(quiz.drafted);
-  const again = await draftLocalHeadline(db, { client: fakeClaude(), now: NOW + 2 * 36e5 });
+  const again = await draftLocalHeadline(db, { client: fakeAI(), now: NOW + 2 * 36e5 });
   assert.equal(again.already, headline.drafted.id, "and a Know Your City quiz is not today's headline game");
 });
 
-test("fewer than three local stories: Claude is not asked and nothing is booked", async () => {
+test("fewer than three local stories: OpenAI is not asked and nothing is booked", async () => {
   const db = fakeDb({ stories: [story("l1"), story("l2"), story("t1", { category: "top" })] });
-  const claude = fakeClaude();
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW });
   assert.equal(r.failed, null);
-  assert.equal(claude.requests.length, 0);
+  assert.equal(ai.requests.length, 0);
   assert.equal(db.t.ai_spend.length, 0);
   assert.match(headlineReportLine(r), /only 2 local story/);
 });
 
-test("over the $10 cap: the booking is cancelled, Claude is not called, and it says so", async () => {
+test("over the $10 cap: the booking is cancelled, OpenAI is not called, and it says so", async () => {
   const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 9.99, cost_usd: 9.999, outcome: "written" }] });
-  const claude = fakeClaude();
-  const r = await draftLocalHeadline(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 0);
+  const ai = fakeAI();
+  const r = await draftLocalHeadline(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 0);
   assert.equal(db.t.games.length, 0);
   assert.ok(r.capped);
   assert.equal(db.t.ai_spend[1].outcome, "over_cap");
@@ -394,38 +393,38 @@ test("over the $10 cap: the booking is cancelled, Claude is not called, and it s
   assert.match(headlineReportLine(r), /STOPPED, the monthly cap is reached \(\$10\.00 of \$10\.00/);
 });
 
-test("the booking is written before Claude is asked, at the worst case", async () => {
+test("the booking is written before OpenAI is asked, at the worst case", async () => {
   const db = fakeDb({ stories: localSeed() });
   let bookedFirst = null;
-  const claude = fakeClaude();
-  const stream = claude.messages.stream;
-  claude.messages.stream = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return stream(p, o); };
-  await draftLocalHeadline(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  const create = ai.chat.completions.create;
+  ai.chat.completions.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
+  await draftLocalHeadline(db, { client: ai, now: NOW });
   assert.equal(bookedFirst, true);
-  assert.ok(headlineWorstCaseCost(localSeed()) > costOf({ input_tokens: 600, output_tokens: 500 }));
+  assert.ok(headlineWorstCaseCost(localSeed()) > costOf({ prompt_tokens: 600, completion_tokens: 500 }));
   assert.ok(headlineWorstCaseCost(localSeed()) < MONTHLY_CAP_USD);
 });
 
 test("a refused call is not charged and fails the run; a dropped call keeps its worst case", async () => {
   const refused = fakeDb({ stories: localSeed() });
-  const err = new Anthropic.APIError(529, { type: "error" }, "overloaded", new Headers());
-  const r = await draftLocalHeadline(refused, { client: fakeClaude(GOOD, { throws: err }), now: NOW });
-  assert.equal(r.failed, "ask Claude");
+  const err = new OpenAI.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
+  const r = await draftLocalHeadline(refused, { client: fakeAI(GOOD, { throws: err }), now: NOW });
+  assert.equal(r.failed, "ask OpenAI");
   assert.equal(refused.t.ai_spend[0].outcome, "api_error");
   assert.equal(refused.t.ai_spend[0].cost_usd, 0);
 
   const dropped = fakeDb({ stories: localSeed() });
-  const d = await draftLocalHeadline(dropped, { client: fakeClaude(GOOD, { throws: new Error("socket hang up") }), now: NOW });
-  assert.equal(d.failed, "ask Claude");
+  const d = await draftLocalHeadline(dropped, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
+  assert.equal(d.failed, "ask OpenAI");
   assert.equal(dropped.t.ai_spend[0].outcome, "no_answer");
   assert.equal(dropped.t.ai_spend[0].cost_usd, undefined);
-  assert.match(headlineReportLine(d), /A step FAILED \(ask Claude\)/);
+  assert.match(headlineReportLine(d), /A step FAILED \(ask OpenAI\)/);
 });
 
 test("an answer that is not JSON, or was cut off, saves nothing and fails", async () => {
-  for (const [answer, stop] of [["not json", "end_turn"], [GOOD, "max_tokens"]]) {
+  for (const [answer, stop] of [["not json", "stop"], [GOOD, "length"]]) {
     const db = fakeDb({ stories: localSeed() });
-    const r = await draftLocalHeadline(db, { client: fakeClaude(answer, { stop }), now: NOW });
+    const r = await draftLocalHeadline(db, { client: fakeAI(answer, { stop }), now: NOW });
     assert.equal(r.failed, "read answer");
     assert.equal(db.t.games.length, 0);
     assert.equal(db.t.ai_spend[0].outcome, "invalid");
@@ -435,7 +434,7 @@ test("an answer that is not JSON, or was cut off, saves nothing and fails", asyn
 test("a save that does not stick fails the run, never a success line", async () => {
   for (const fail of [{ "games:insert": true }, { "games:insert-lost": true }]) {
     const db = fakeDb({ stories: localSeed() }, { fail });
-    const r = await draftLocalHeadline(db, { client: fakeClaude(), now: NOW });
+    const r = await draftLocalHeadline(db, { client: fakeAI(), now: NOW });
     assert.equal(r.failed, "save game");
     assert.equal(r.drafted, null);
     assert.equal(db.t.ai_spend[0].outcome, "write_failed");
@@ -443,26 +442,26 @@ test("a save that does not stick fails the run, never a success line", async () 
   }
 });
 
-test("a failed read or booking stops the run before Claude, saying which step", async () => {
+test("a failed read or booking stops the run before OpenAI, saying which step", async () => {
   for (const [fail, step] of [[{ "games:select": true }, "read today's game"], [{ "stories:select": true }, "read stories"], [{ "ai_spend:insert": true }, "book spend"]]) {
-    const claude = fakeClaude();
-    const r = await draftLocalHeadline(fakeDb({ stories: localSeed() }, { fail }), { client: claude, now: NOW });
+    const ai = fakeAI();
+    const r = await draftLocalHeadline(fakeDb({ stories: localSeed() }, { fail }), { client: ai, now: NOW });
     assert.equal(r.failed, step);
-    assert.equal(claude.requests.length, 0);
+    assert.equal(ai.requests.length, 0);
     assert.match(headlineReportLine(r), new RegExp(`A step FAILED \\(${step}\\)`));
   }
 });
 
 test("no key or no database: the step is off and calls nothing", async () => {
-  assert.equal((await draftLocalHeadline(null, { client: fakeClaude() })).off, "no database (no Supabase keys are set)");
+  assert.equal((await draftLocalHeadline(null, { client: fakeAI() })).off, "no database (no Supabase keys are set)");
   const r = await draftLocalHeadline(fakeDb(), { client: null });
-  assert.equal(r.off, "no ANTHROPIC_API_KEY is set");
-  assert.equal(headlineReportLine(r), "Local headline: not run (no ANTHROPIC_API_KEY is set).");
+  assert.equal(r.off, "no OPENAI_API_KEY is set");
+  assert.equal(headlineReportLine(r), "Local headline: not run (no OPENAI_API_KEY is set).");
 });
 
-test("error lines and the summary line never carry story text or Claude's reply", async () => {
+test("error lines and the summary line never carry story text or the AI's reply", async () => {
   const db = fakeDb({ stories: localSeed() }, { fail: { "games:insert": true } });
-  const r = await draftLocalHeadline(db, { client: fakeClaude(), now: NOW });
+  const r = await draftLocalHeadline(db, { client: fakeAI(), now: NOW });
   const out = r.errors.join("\n") + headlineReportLine(r);
   assert.ok(r.errors.length > 0);
   assert.ok(!out.includes(SECRET));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import {
   draftPredictions, storiesToAsk, checkDraft, report, dateIn, dayStartIn, isRealDate, buildPrompt, worstCaseCost,
   SCHEMA, PURPOSE, MAX_BODY_CHARS,
@@ -80,21 +80,19 @@ function seed() {
 const DRAFT = { decision: true, question: "Will the council pass the rent cap on Dec 14?", options: ["Passes", "Fails", "Postponed"], answer_date: "2026-12-14" };
 const NONE = { decision: false, question: "", options: [], answer_date: "" };
 
-/** A stand-in Claude: answers per story (by headline in the prompt), counting requests. */
-function fakeClaude(answerFor = (p) => (p.includes("rent cap") ? DRAFT : NONE), { usage = { input_tokens: 800, output_tokens: 120 }, stop = "end_turn", throws = null } = {}) {
+/** A stand-in OpenAI: answers per story (by headline in the prompt), counting requests. */
+function fakeAI(answerFor = (p) => (p.includes("rent cap") ? DRAFT : NONE), { usage = { prompt_tokens: 800, completion_tokens: 120 }, stop = "stop", throws = null, refusal = null } = {}) {
   const requests = [];
   return {
     requests,
-    messages: {
-      stream: (params) => {
-        requests.push(params);
-        return {
-          finalMessage: async () => {
-            if (throws) throw throws;
-            const a = answerFor(params.messages[0].content);
-            return { stop_reason: stop, usage, content: [{ type: "text", text: typeof a === "string" ? a : JSON.stringify(a) }] };
-          },
-        };
+    chat: {
+      completions: {
+        create: async (params) => {
+          requests.push(params);
+          if (throws) throw throws;
+          const a = answerFor(params.messages[1].content);
+          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof a === "string" ? a : JSON.stringify(a) } }] };
+        },
       },
     },
   };
@@ -118,9 +116,9 @@ test("picking: today starts at midnight Mountain, in winter and in summer", () =
 test("picking: a story with no full copy is sent with its snippet", async () => {
   const s = seed();
   s.story_bodies = [];
-  const claude = fakeClaude();
-  await draftPredictions(fakeDb(s), { client: claude, now: NOW, dryRun: true });
-  assert.ok(claude.requests.some((r) => r.messages[0].content.includes("snippet vote")));
+  const ai = fakeAI();
+  await draftPredictions(fakeDb(s), { client: ai, now: NOW, dryRun: true });
+  assert.ok(ai.requests.some((r) => r.messages[1].content.includes("snippet vote")));
 });
 
 // ── the draft check ──────────────────────────────────────────────────────
@@ -160,8 +158,8 @@ test("check: real dates", () => {
 
 test("a real run saves one predict draft per story with an upcoming decision, with link and source", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  const r = await draftPredictions(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  const r = await draftPredictions(db, { client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.saved, 1);
   assert.equal(r.noDecision, 1);
@@ -174,18 +172,19 @@ test("a real run saves one predict draft per story with an upcoming decision, wi
   assert.deepEqual(g.payload, { question: DRAFT.question, options: DRAFT.options, answer_date: "2026-12-14", url: vote.url, source: "Denverite", story_guid: "vote", model: MODEL });
 
   // The request: the fact sheets' model, the JSON schema.
-  assert.equal(claude.requests[0].model, MODEL);
-  assert.deepEqual(claude.requests[0].output_config.format, { type: "json_schema", schema: SCHEMA });
+  assert.equal(ai.requests[0].model, MODEL);
+  assert.deepEqual(ai.requests[0].response_format.json_schema.schema, SCHEMA);
+  assert.equal(ai.requests[0].response_format.json_schema.strict, true);
 
   // Spend: every call booked under the shared cap, settled at its real cost.
   assert.equal(db.t.ai_spend.length, 2);
-  assert.ok(db.t.ai_spend.every((x) => x.purpose === PURPOSE && x.month === "2026-12" && x.cost_usd === costOf({ input_tokens: 800, output_tokens: 120 })));
+  assert.ok(db.t.ai_spend.every((x) => x.purpose === PURPOSE && x.month === "2026-12" && x.cost_usd === costOf({ prompt_tokens: 800, completion_tokens: 120 })));
   assert.deepEqual(db.t.ai_spend.map((x) => x.outcome).sort(), ["drafted", "no_decision"]);
 });
 
 test("a story with no clear upcoming decision produces no row", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeClaude(() => NONE), now: NOW });
+  const r = await draftPredictions(db, { client: fakeAI(() => NONE), now: NOW });
   assert.equal(r.noDecision, 2);
   assert.equal(r.saved, 0);
   assert.equal(db.t.games.length, 0);
@@ -193,7 +192,7 @@ test("a story with no clear upcoming decision produces no row", async () => {
 
 test("a draft that fails the check is skipped and counted, not saved", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeClaude((p) => (p.includes("rent cap") ? { ...DRAFT, options: ["Yes"] } : NONE)), now: NOW });
+  const r = await draftPredictions(db, { client: fakeAI((p) => (p.includes("rent cap") ? { ...DRAFT, options: ["Yes"] } : NONE)), now: NOW });
   assert.equal(r.invalid, 1);
   assert.equal(r.failed, null);
   assert.equal(db.t.games.length, 0);
@@ -201,15 +200,15 @@ test("a draft that fails the check is skipped and counted, not saved", async () 
 });
 
 test("an unreadable or cut-off reply is invalid, not a decision", async () => {
-  const r1 = await draftPredictions(fakeDb(seed()), { client: fakeClaude(() => "not json"), now: NOW });
+  const r1 = await draftPredictions(fakeDb(seed()), { client: fakeAI(() => "not json"), now: NOW });
   assert.equal(r1.invalid, 2);
-  const r2 = await draftPredictions(fakeDb(seed()), { client: fakeClaude(undefined, { stop: "max_tokens" }), now: NOW });
+  const r2 = await draftPredictions(fakeDb(seed()), { client: fakeAI(undefined, { stop: "length" }), now: NOW });
   assert.equal(r2.invalid, 2);
 });
 
 test("a dry run lists the drafts and saves nothing to games", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeClaude(), now: NOW, dryRun: true });
+  const r = await draftPredictions(db, { client: fakeAI(), now: NOW, dryRun: true });
   assert.equal(db.t.games.length, 0);
   assert.equal(r.drafts.length, 1);
   assert.equal(r.saved, 0);
@@ -225,12 +224,12 @@ test("a dry run lists the drafts and saves nothing to games", async () => {
 
 test("running twice adds no second draft, and makes no second call for the drafted story or the no-decision one", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  const first = await draftPredictions(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  const first = await draftPredictions(db, { client: ai, now: NOW });
   assert.equal(first.saved, 1);
-  const callsBefore = claude.requests.length;
-  const again = await draftPredictions(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, callsBefore, "no Claude call on the second run");
+  const callsBefore = ai.requests.length;
+  const again = await draftPredictions(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, callsBefore, "no OpenAI call on the second run");
   assert.equal(again.saved, 0);
   assert.equal(again.alreadyDrafted, 1);
   assert.equal(again.alreadyNoDecision, 1);
@@ -240,9 +239,9 @@ test("running twice adds no second draft, and makes no second call for the draft
 
 test("a dry run's drafts are asked again on the real run, which saves them", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  await draftPredictions(db, { client: claude, now: NOW, dryRun: true });
-  const real = await draftPredictions(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  await draftPredictions(db, { client: ai, now: NOW, dryRun: true });
+  const real = await draftPredictions(db, { client: ai, now: NOW });
   assert.equal(real.saved, 1);
   assert.equal(real.alreadyNoDecision, 1, "the no-decision answer is not paid for again");
 });
@@ -253,9 +252,9 @@ test("the cap: with $10 already spent this month, no call is made and the run sa
   const s = seed();
   s.ai_spend = [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }];
   const db = fakeDb(s);
-  const claude = fakeClaude();
-  const r = await draftPredictions(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 0);
+  const ai = fakeAI();
+  const r = await draftPredictions(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 0);
   assert.ok(r.capped);
   assert.equal(db.t.games.length, 0);
   assert.equal(db.t.ai_spend.at(-1).outcome, "over_cap");
@@ -268,41 +267,41 @@ test("the cap is shared with fact sheets and checked before every call", async (
   // Just enough room for one call's worst case.
   s.ai_spend = [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 0, cost_usd: MONTHLY_CAP_USD - worstCaseCost(first) * 1.5, outcome: "written" }];
   s.story_bodies = [];
-  const claude = fakeClaude(() => DRAFT, { usage: { input_tokens: 400000, output_tokens: 2000 } }); // first call costs a lot
-  const r = await draftPredictions(fakeDb(s), { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 1);
+  const ai = fakeAI(() => DRAFT, { usage: { prompt_tokens: 400000, completion_tokens: 2000 } }); // first call costs a lot
+  const r = await draftPredictions(fakeDb(s), { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 1);
   assert.ok(r.capped);
 });
 
 // ── failures and privacy ─────────────────────────────────────────────────
 
 test("a failed database step says so", async () => {
-  const r = await draftPredictions(fakeDb(seed(), { fail: { "stories:select": true } }), { client: fakeClaude(), now: NOW });
+  const r = await draftPredictions(fakeDb(seed(), { fail: { "stories:select": true } }), { client: fakeAI(), now: NOW });
   assert.equal(r.failed, "read stories");
   assert.match(report(r).at(-1), /A step FAILED \(read stories\)/);
-  const w = await draftPredictions(fakeDb(seed(), { fail: { "games:insert": true } }), { client: fakeClaude(), now: NOW });
+  const w = await draftPredictions(fakeDb(seed(), { fail: { "games:insert": true } }), { client: fakeAI(), now: NOW });
   assert.equal(w.failed, "save draft");
   assert.equal(w.saved, 0);
 });
 
 test("an API error is not charged; a lost connection keeps its worst-case booking", async () => {
   const db = fakeDb(seed());
-  const err = new Anthropic.APIError(500, { type: "error" }, "server", new Headers());
-  const r = await draftPredictions(db, { client: fakeClaude(undefined, { throws: err }), now: NOW });
-  assert.equal(r.failed, "ask Claude");
+  const err = new OpenAI.APIError(500, { message: "server" }, "server", new Headers());
+  const r = await draftPredictions(db, { client: fakeAI(undefined, { throws: err }), now: NOW });
+  assert.equal(r.failed, "ask OpenAI");
   assert.ok(db.t.ai_spend.every((x) => x.outcome === "api_error" && x.cost_usd === 0));
   const db2 = fakeDb(seed());
-  await draftPredictions(db2, { client: fakeClaude(undefined, { throws: new Error("socket") }), now: NOW });
+  await draftPredictions(db2, { client: fakeAI(undefined, { throws: new Error("socket") }), now: NOW });
   assert.ok(db2.t.ai_spend.every((x) => x.outcome === "no_answer" && x.cost_usd === undefined && x.reserved_usd > 0));
 });
 
 test("without an API key or a database, the step does not run and says why", async () => {
-  assert.match((await draftPredictions(null, { client: fakeClaude() })).off, /no database/);
-  assert.match((await draftPredictions(fakeDb(seed()), { client: null })).off, /ANTHROPIC_API_KEY/);
+  assert.match((await draftPredictions(null, { client: fakeAI() })).off, /no database/);
+  assert.match((await draftPredictions(fakeDb(seed()), { client: null })).off, /OPENAI_API_KEY/);
 });
 
 test("article text never appears in the result, the report or the errors", async () => {
-  const r = await draftPredictions(fakeDb(seed()), { client: fakeClaude(), now: NOW, dryRun: true });
+  const r = await draftPredictions(fakeDb(seed()), { client: fakeAI(), now: NOW, dryRun: true });
   const all = JSON.stringify(r) + report(r).join("\n");
   assert.ok(!all.includes(BODY_SECRET));
 });
@@ -322,22 +321,22 @@ test("storiesToAsk skips a hidden story (PP-56)", async () => {
 // ── the run's time budget (PP-67) ────────────────────────────────────────
 
 test("budget: stops starting calls once a whole one no longer fits, and reports the stories left", async () => {
-  const claude = fakeClaude();
+  const ai = fakeAI();
   let t = 0;
   // Each reading of the clock moves 40 s on; a 60 s call needs 60 s still in hand.
   const clock = () => (t += 40_000);
-  const r = await draftPredictions(fakeDb(seed()), { client: claude, now: NOW, dryRun: true, clock, budgetMs: 120_000, callLimitMs: 60_000 });
+  const r = await draftPredictions(fakeDb(seed()), { client: ai, now: NOW, dryRun: true, clock, budgetMs: 120_000, callLimitMs: 60_000 });
   // started at 40 s; first check reads 80 s (80 s left: fits), second reads 120 s (40 s left: stops).
-  assert.equal(claude.requests.length, 1);
+  assert.equal(ai.requests.length, 1);
   assert.equal(r.outOfTime, 1);
   assert.equal(r.left, 1);
   assert.match(report(r).at(-1), /1 left for the next run/);
 });
 
 test("budget: with no budget given every story is asked", async () => {
-  const claude = fakeClaude();
-  const r = await draftPredictions(fakeDb(seed()), { client: claude, now: NOW, dryRun: true });
-  assert.equal(claude.requests.length, 2);
+  const ai = fakeAI();
+  const r = await draftPredictions(fakeDb(seed()), { client: ai, now: NOW, dryRun: true });
+  assert.equal(ai.requests.length, 2);
   assert.equal(r.outOfTime, 0);
 });
 

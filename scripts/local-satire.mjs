@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Draft today's "Fact, Fiction, or Satire" round from Local stories (PP-31).
- *   node scripts/local-satire.mjs        → ask Claude, save one draft round to `games` (type satire, status draft)
- *   node scripts/local-satire.mjs --dry  → ask Claude and check the round; save nothing to `games`
- * Needs the Supabase keys and ANTHROPIC_API_KEY. The call counts against the
+ *   node scripts/local-satire.mjs        → ask OpenAI, save one draft round to `games` (type satire, status draft)
+ *   node scripts/local-satire.mjs --dry  → ask OpenAI and check the round; save nothing to `games`
+ * Needs the Supabase keys and OPENAI_API_KEY. The call counts against the
  * fact sheets' $10 monthly cap. Prints one line of counts, ids and dollars,
- * never story text or Claude's headlines. Exits 1 when it did not run or a
+ * never story text or the AI's headlines. Exits 1 when it did not run or a
  * step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Draft City Hall Challenge predictions from today's Local stories (PP-29).
- *   node scripts/local-predict.mjs        → ask Claude, save each good draft to `games` (type predict, status draft)
- *   node scripts/local-predict.mjs --dry  → ask Claude and print the drafts; save nothing to `games`
- * Needs the Supabase keys and ANTHROPIC_API_KEY. Calls count against the
+ *   node scripts/local-predict.mjs        → ask OpenAI, save each good draft to `games` (type predict, status draft)
+ *   node scripts/local-predict.mjs --dry  → ask OpenAI and print the drafts; save nothing to `games`
+ * Needs the Supabase keys and OPENAI_API_KEY. Calls count against the
  * fact sheets' $10 monthly cap. Prints the drafted questions, options, answer
  * dates and counts only, never article text.
  */

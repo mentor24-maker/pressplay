@@ -1,26 +1,26 @@
 /**
- * PressPlay Today — a daily "Know Your City" quiz, drafted by Claude from
+ * PressPlay Today — a daily "Know Your City" quiz, drafted by OpenAI from
  * local stories (PP-28).
  *
  * WHAT IT DOES: takes the highest-scoring Local stories (category `loc`) of
- * the last LOOKBACK_HOURS, asks Claude for 3 to 5 multiple-choice questions,
+ * the last LOOKBACK_HOURS, asks OpenAI for 3 to 5 multiple-choice questions,
  * and saves them to `games` as ONE draft quiz (type 'quiz', status 'draft',
  * payload.local = true). Nothing publishes from a draft: an editor approves
  * it first, on a screen that is a later ticket.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed (The Denver Post) has not given
- * full-copy permission (data/feeds.json), so Claude sees each story's
+ * full-copy permission (data/feeds.json), so OpenAI sees each story's
  * headline, snippet, source and guid, and is told to ask only what those
  * themselves answer.
  *
  * REAL LINKS ONLY: every question names the guid of the story it came from.
  * A question naming a guid that was not sent, with a bad answer index or a
  * missing field, is dropped. A kept question's `source` and `url` are copied
- * from that story's row in the database, never from Claude's text. Fewer than
+ * from that story's row in the database, never from the AI's text. Fewer than
  * MIN_QUESTIONS good questions: nothing is saved.
  *
  * ONE A DAY: if a local quiz was already created today, Mountain time
- * (STORY_TIME_ZONE), the step stops before calling Claude.
+ * (STORY_TIME_ZONE), the step stops before calling OpenAI.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend`
@@ -29,19 +29,18 @@
  * cancelled and the step stops. Afterwards the booking settles to the real
  * cost.
  *
- * PRIVACY: nothing here logs or returns story text, questions or Claude's
+ * PRIVACY: nothing here logs or returns story text, questions or the AI's
  * reply. Results and errors carry counts, ids and dollars only.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import {
-  MODEL, MONTHLY_CAP_USD, PRICE_PER_MTOK, LONG_PROMPT_TOKENS, CALL_LIMIT_MS,
-  anthropicClient, costOf, monthOf, spentThisMonth, storySet,
+  MODEL, MONTHLY_CAP_USD, priced, CALL_LIMIT_MS,
+  aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
 
 export const LOCAL_CATEGORY = "loc";
 export const LOOKBACK_HOURS = 48;
-/** Stories sent to Claude at most, highest score first. */
+/** Stories sent to OpenAI at most, highest score first. */
 export const MAX_STORIES = 10;
 export const MIN_QUESTIONS = 3;
 export const MAX_QUESTIONS = 5;
@@ -60,7 +59,7 @@ Write between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions. Each question:
 - is neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
 Use a different story for each question where you can.`;
 
-/** The JSON shape Claude must answer in (structured outputs). */
+/** The JSON shape OpenAI must answer in (structured outputs). */
 export const QUIZ_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -96,11 +95,10 @@ export function buildQuizPrompt(stories) {
   ].join("\n")).join("\n\n");
 }
 
-/** The most this call can cost: input at one token per character plus room, and every output token allowed. */
+/** The most this call can cost: input at one token per character plus room, every input token billed as a cache write (the dearest way), and every output token allowed. */
 export function quizWorstCaseCost(stories) {
   const input = buildQuizPrompt(stories).length + SYSTEM.length + 2000;
-  const p = input > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
-  return (input * p.input + QUIZ_MAX_OUTPUT_TOKENS * p.output) / 1e6;
+  return priced(input, QUIZ_MAX_OUTPUT_TOKENS, input);
 }
 
 /** The calendar day of an instant in STORY_TIME_ZONE, "YYYY-MM-DD". */
@@ -110,7 +108,7 @@ export const dayIn = (value) => DAY.format(new Date(value));
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /**
- * Check Claude's questions against the stories sent. Returns
+ * Check the AI's questions against the stories sent. Returns
  * { questions, dropped }: each kept question carries source and url from the
  * story's database row; at most MAX_QUESTIONS are kept.
  */
@@ -167,21 +165,14 @@ export async function todaysLocalQuiz(supabase, now = Date.now()) {
   return (data || []).find((g) => g.payload?.local === true && !g.payload?.format && dayIn(g.created_at) === today) || null;
 }
 
-async function askClaude(client, stories, signal) {
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: QUIZ_MAX_OUTPUT_TOKENS,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: QUIZ_SCHEMA } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: buildQuizPrompt(stories) }],
-  }, { signal });
-  return stream.finalMessage();
+function askModel(client, stories, signal) {
+  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, name: "local_quiz", maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The local-quiz step. Never throws. `client` is anything with
- * messages.stream(params, { signal }).finalMessage(); null means no
- * ANTHROPIC_API_KEY and the step is off, saying so.
+ * chat.completions.create(params, { signal }); null means no
+ * OPENAI_API_KEY and the step is off, saying so.
  * Returns { off, already, stories, drafted, notDrafted, dropped, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - already: null, or the id of today's local quiz (nothing was asked)
@@ -190,7 +181,7 @@ async function askClaude(client, stories, signal) {
  * - capped: null, or { month, spent, cap } when the cap stopped it
  * - failed: the name of the step that did not work, else null
  */
-export async function draftLocalQuiz(supabase, { client = anthropicClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
+export async function draftLocalQuiz(supabase, { client = aiClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
   const res = { off: null, already: null, stories: 0, drafted: null, notDrafted: null, dropped: 0, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local quiz (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
@@ -198,7 +189,7 @@ export async function draftLocalQuiz(supabase, { client = anthropicClient(), now
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
 
   // 1. One a day.
   try {
@@ -248,30 +239,30 @@ export async function draftLocalQuiz(supabase, { client = anthropicClient(), now
     return res;
   }
 
-  // 4. Ask Claude.
+  // 4. Ask OpenAI.
   let reply;
   try {
-    reply = await askClaude(client, stories, AbortSignal.timeout(callLimitMs));
+    reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
   } catch (err) {
     // A refused request is not charged; a call that timed out or dropped may have been.
-    const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+    const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
-  const cost = costOf(reply.usage);
-  const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+  const usage = usageRow(reply.usage);
+  const cost = usage.cost_usd;
   res.spent = spent - booking.reserved_usd + cost;
 
   // 5. Check the questions.
   let answer = null;
-  if (reply.stop_reason === "end_turn") {
-    const body = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const { text: body, failure } = readReply(reply);
+  if (!failure) {
     try { answer = JSON.parse(body); } catch { answer = null; }
   }
   if (!answer) {
     await settle({ ...usage, outcome: "invalid" });
-    return fail("read answer", `no usable answer (stop reason ${reply.stop_reason})`);
+    return fail("read answer", failure || "the answer is not JSON");
   }
   const { questions, dropped } = readQuiz(answer, stories);
   res.dropped = dropped;
@@ -308,7 +299,7 @@ export function quizReportLine(r) {
   if (r.off) return `Local quiz: not run (${r.off}).`;
   let line;
   if (r.drafted) line = `Local quiz drafted: game ${r.drafted.id}, ${r.drafted.questions} questions`;
-  else if (r.already) line = `Local quiz: today's is already drafted (game ${r.already}); Claude was not asked`;
+  else if (r.already) line = `Local quiz: today's is already drafted (game ${r.already}); OpenAI was not asked`;
   else if (r.capped) line = `Local quiz: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Local quiz: nothing saved, ${r.notDrafted}`;
   else line = "Local quiz: nothing saved";

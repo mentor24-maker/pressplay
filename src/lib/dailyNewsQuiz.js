@@ -2,7 +2,7 @@
  * PressPlay Today — the Daily News Quiz: drafting it and the page's data (PP-43).
  *
  * WHAT IT DOES: takes the highest-ranked NATIONAL stories (every category
- * except Local and Strange but True) of the last LOOKBACK_HOURS, asks Claude
+ * except Local and Strange but True) of the last LOOKBACK_HOURS, asks OpenAI
  * for 5 to 7 multiple-choice questions, and saves them to `games` as ONE draft
  * (type 'quiz', status 'draft', payload.format = 'daily_news'). Nothing
  * publishes from a draft: staff approve it in the admin Games manager
@@ -10,16 +10,15 @@
  * the same player.
  *
  * Same rules as src/lib/localQuiz.js: headline and snippet only, every link
- * copied from the story's database row (never Claude's text), one a day
+ * copied from the story's database row (never the AI's text), one a day
  * (Mountain time), and the $10 monthly cap booked in `ai_spend`
  * (purpose 'daily_news_quiz') BEFORE the call. Nothing here logs story text.
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import {
-  MODEL, MONTHLY_CAP_USD, PRICE_PER_MTOK, LONG_PROMPT_TOKENS, CALL_LIMIT_MS,
-  anthropicClient, costOf, monthOf, spentThisMonth, storySet,
+  MODEL, MONTHLY_CAP_USD, priced, CALL_LIMIT_MS,
+  aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { buildQuizPrompt, dayIn } from "./localQuiz.js";
 
@@ -69,16 +68,15 @@ export const QUIZ_SCHEMA = {
   },
 };
 
-/** The most this call can cost: input at one token per character plus room, and every output token allowed. */
+/** The most this call can cost: input at one token per character plus room, every input token billed as a cache write (the dearest way), and every output token allowed. */
 export function quizWorstCaseCost(stories) {
   const input = buildQuizPrompt(stories).length + SYSTEM.length + 2000;
-  const p = input > LONG_PROMPT_TOKENS ? PRICE_PER_MTOK.long : PRICE_PER_MTOK;
-  return (input * p.input + QUIZ_MAX_OUTPUT_TOKENS * p.output) / 1e6;
+  return priced(input, QUIZ_MAX_OUTPUT_TOKENS, input);
 }
 
 const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
-/** Check Claude's questions against the stories sent: { questions, dropped }. Links come from the story rows. */
+/** Check the AI's questions against the stories sent: { questions, dropped }. Links come from the story rows. */
 export function readQuiz(answer, stories) {
   const byGuid = new Map(stories.map((s) => [s.guid, s]));
   const list = answer && Array.isArray(answer.questions) ? answer.questions : [];
@@ -134,15 +132,8 @@ export async function todaysDailyNewsQuiz(supabase, now = Date.now()) {
   return (data || []).find((g) => g.payload?.format === FORMAT && dayIn(g.created_at) === today) || null;
 }
 
-async function askClaude(client, stories, signal) {
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: QUIZ_MAX_OUTPUT_TOKENS,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: QUIZ_SCHEMA } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: buildQuizPrompt(stories) }],
-  }, { signal });
-  return stream.finalMessage();
+function askModel(client, stories, signal) {
+  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, name: "daily_news_quiz", maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
@@ -150,7 +141,7 @@ async function askClaude(client, stories, signal) {
  * { off, already, stories, drafted, notDrafted, dropped, spent, capped, errors, failed }
  * (the same shape as draftLocalQuiz).
  */
-export async function draftDailyNewsQuiz(supabase, { client = anthropicClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
+export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = Date.now(), callLimitMs = CALL_LIMIT_MS } = {}) {
   const res = { off: null, already: null, stories: 0, drafted: null, notDrafted: null, dropped: 0, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`daily news quiz (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
@@ -158,7 +149,7 @@ export async function draftDailyNewsQuiz(supabase, { client = anthropicClient(),
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
 
   try {
     const today = await todaysDailyNewsQuiz(supabase, now);
@@ -199,25 +190,25 @@ export async function draftDailyNewsQuiz(supabase, { client = anthropicClient(),
 
   let reply;
   try {
-    reply = await askClaude(client, stories, AbortSignal.timeout(callLimitMs));
+    reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
   } catch (err) {
-    const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+    const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
+    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
-  const cost = costOf(reply.usage);
-  const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+  const usage = usageRow(reply.usage);
+  const cost = usage.cost_usd;
   res.spent = spent - booking.reserved_usd + cost;
 
   let answer = null;
-  if (reply.stop_reason === "end_turn") {
-    const body = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const { text: body, failure } = readReply(reply);
+  if (!failure) {
     try { answer = JSON.parse(body); } catch { answer = null; }
   }
   if (!answer) {
     await settle({ ...usage, outcome: "invalid" });
-    return fail("read answer", `no usable answer (stop reason ${reply.stop_reason})`);
+    return fail("read answer", failure || "the answer is not JSON");
   }
   const { questions, dropped } = readQuiz(answer, stories);
   res.dropped = dropped;
@@ -253,7 +244,7 @@ export function quizReportLine(r) {
   if (r.off) return `Daily news quiz: not run (${r.off}).`;
   let line;
   if (r.drafted) line = `Daily news quiz drafted: game ${r.drafted.id}, ${r.drafted.questions} questions`;
-  else if (r.already) line = `Daily news quiz: today's is already drafted (game ${r.already}); Claude was not asked`;
+  else if (r.already) line = `Daily news quiz: today's is already drafted (game ${r.already}); OpenAI was not asked`;
   else if (r.capped) line = `Daily news quiz: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Daily news quiz: nothing saved, ${r.notDrafted}`;
   else line = "Daily news quiz: nothing saved";

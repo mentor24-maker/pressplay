@@ -5,7 +5,7 @@
  * each run has its own time limit and one failing drafter never stops the
  * others. Each entry runs the same function the command line does and turns
  * its result into { ok, report, errors }: counts, ids and dollars only, never
- * story text. A drafter that did not run at all (`off`, e.g. no Claude key)
+ * story text. A drafter that did not run at all (`off`, e.g. no OpenAI key)
  * counts as failed here, so the timer's log shows it instead of a quiet pass.
  * A drafter that already drafted today makes no new game and no call (its own
  * "one a day" check), so running twice in a day is harmless.

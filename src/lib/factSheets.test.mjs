@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import {
   writeFactSheets, eventsDue, readAnswer, spentThisMonth, costOf, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
   MONTHLY_CAP_USD, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LONG_PROMPT_TOKENS, MODEL, SCHEMA, MAX_UNFINISHED_TRIES, CALL_LIMIT_MS, RUN_BUDGET_MS,
@@ -100,32 +100,30 @@ const GOOD = {
 };
 
 /**
- * A stand-in for the Anthropic client's streamed call: answers with `answer`,
+ * A stand-in for the OpenAI client's chat call: answers with `answer`,
  * counts and keeps each request and its signal. `hang` never answers until
  * the call's signal stops it, like a reply that takes too long.
  */
-function fakeClaude(answer = GOOD, { usage = { input_tokens: 5000, output_tokens: 2000 }, stop = "end_turn", throws = null, hang = false } = {}) {
+function fakeAI(answer = GOOD, { usage = { prompt_tokens: 5000, completion_tokens: 2000 }, stop = "stop", throws = null, refusal = null, hang = false } = {}) {
   const requests = [];
   const signals = [];
   return {
     requests,
     signals,
-    messages: {
-      stream: (params, opts = {}) => {
-        requests.push(params);
-        signals.push(opts.signal);
-        return {
-          finalMessage: async () => {
-            // A real call holds a connection open; the stand-in holds a timer, so the test waits for the signal.
-            if (hang) {
-              const hold = setInterval(() => {}, 1000);
-              await new Promise((_, no) => opts.signal.addEventListener("abort", () => { clearInterval(hold); no(new Anthropic.APIUserAbortError()); }, { once: true }));
-            }
-            if (throws) throw throws;
-            const a = typeof answer === "function" ? answer(params) : answer;
-            return { stop_reason: stop, usage, content: [{ type: "text", text: typeof a === "string" ? a : JSON.stringify(a) }] };
-          },
-        };
+    chat: {
+      completions: {
+        create: async (params, opts = {}) => {
+          requests.push(params);
+          signals.push(opts.signal);
+          // A real call holds a connection open; the stand-in holds a timer, so the test waits for the signal.
+          if (hang) {
+            const hold = setInterval(() => {}, 1000);
+            await new Promise((_, no) => opts.signal.addEventListener("abort", () => { clearInterval(hold); no(new OpenAI.APIUserAbortError()); }, { once: true }));
+          }
+          if (throws) throw throws;
+          const a = typeof answer === "function" ? answer(params) : answer;
+          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof a === "string" ? a : JSON.stringify(a) } }] };
+        },
       },
     },
   };
@@ -140,8 +138,8 @@ function addStory(db, s, eventKey = "a") {
 
 test("an event with three outlets gets a fact sheet whose every fact names its outlets, with the disagreements", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  const r = await writeFactSheets(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  const r = await writeFactSheets(db, { client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.written, 1);
   const [sheet] = db.t.fact_sheets;
@@ -155,32 +153,33 @@ test("an event with three outlets gets a fact sheet whose every fact names its o
   assert.deepEqual(sheet.story_guids, ["a", "b", "c"]);
 
   // The request: the right model, the JSON schema, every outlet's full copy.
-  const [req] = claude.requests;
+  const [req] = ai.requests;
   assert.equal(req.model, MODEL);
-  assert.ok(claude.signals[0] instanceof AbortSignal, "the streamed call carries its time limit");
-  assert.deepEqual(req.output_config.format, { type: "json_schema", schema: SCHEMA });
-  for (const s of ["NPR", "BBC", "AP"]) assert.ok(req.messages[0].content.includes(`Outlet: ${s}`));
-  assert.ok(req.messages[0].content.includes(BODY_SECRET));
+  assert.ok(ai.signals[0] instanceof AbortSignal, "the streamed call carries its time limit");
+  assert.deepEqual(req.response_format.json_schema.schema, SCHEMA);
+  assert.equal(req.response_format.json_schema.strict, true);
+  for (const s of ["NPR", "BBC", "AP"]) assert.ok(req.messages[1].content.includes(`Outlet: ${s}`));
+  assert.ok(req.messages[1].content.includes(BODY_SECRET));
 
   // Spend: booked, then settled at the real cost.
   const [spend] = db.t.ai_spend;
   assert.equal(spend.outcome, "written");
-  assert.equal(spend.cost_usd, costOf({ input_tokens: 5000, output_tokens: 2000 }));
+  assert.equal(spend.cost_usd, costOf({ prompt_tokens: 5000, completion_tokens: 2000 }));
   assert.equal(spend.month, "2026-11");
 });
 
 test("running again does not send the same event twice", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  await writeFactSheets(db, { client: claude, now: NOW });
-  const again = await writeFactSheets(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  await writeFactSheets(db, { client: ai, now: NOW });
+  const again = await writeFactSheets(db, { client: ai, now: NOW });
   assert.equal(again.due, 0);
-  assert.equal(claude.requests.length, 1);
+  assert.equal(ai.requests.length, 1);
 });
 
 test("a new story joining the event makes it due again", async () => {
   const db = fakeDb(seed());
-  await writeFactSheets(db, { client: fakeClaude(), now: NOW });
+  await writeFactSheets(db, { client: fakeAI(), now: NOW });
   const d = story("d", "Reuters", "Denver passes budget", 0.5);
   db.t.stories.push(d);
   db.t.story_bodies.push({ story_guid: "d", source: "Reuters", body: "text", method: "feed", fetched_at: d.published_at });
@@ -209,12 +208,12 @@ test("an event left with no stories is skipped", async () => {
 test("the check splits off a story about a different event, and the sheet is written from the rest", async () => {
   const db = fakeDb(seed({ extra: [story("z", "CNN", "Denver Broncos win in overtime", 1)] }));
   const answer = (params) => {
-    const ids = [...params.messages[0].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)];
+    const ids = [...params.messages[1].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)];
     const cnn = ids.find(([, , o]) => o === "CNN")[1];
     const rest = ids.filter(([, id]) => id !== cnn).map(([, id]) => id);
     return { ...GOOD, belongs: rest, outsiders: [{ ids: [cnn], reason: "a football game" }], facts: [{ fact: "The council approved a budget.", sources: rest }], disagreements: [] };
   };
-  const r = await writeFactSheets(db, { client: fakeClaude(answer), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI(answer), now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.split, 1);
   const z = db.t.story_events.find((l) => l.story_guid === "z");
@@ -232,24 +231,24 @@ test("when the check leaves only one outlet, no sheet is written and the event i
   const s = seed();
   s.stories = s.stories.slice(0, 2); s.story_bodies = s.story_bodies.slice(0, 2); s.story_events = s.story_events.slice(0, 2);
   const db = fakeDb(s);
-  const claude = fakeClaude({ ...GOOD, belongs: ["S1"], outsiders: [{ ids: ["S2"], reason: "different" }], facts: [], disagreements: [] });
-  const r = await writeFactSheets(db, { client: claude, now: NOW });
+  const ai = fakeAI({ ...GOOD, belongs: ["S1"], outsiders: [{ ids: ["S2"], reason: "different" }], facts: [], disagreements: [] });
+  const r = await writeFactSheets(db, { client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.noSheet, 1);
   assert.equal(r.written, 0);
   assert.equal(db.t.fact_sheets.length, 0);
   assert.equal(db.t.ai_spend[0].outcome, "no_sheet");
-  await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 1);
+  await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 1);
 });
 
 test("the cap: no call is made once the month's spend has reached $10, and the step says so", async () => {
   const s = seed();
   s.ai_spend = [{ id: 900, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "10.000000", outcome: "written" }];
   const db = fakeDb(s);
-  const claude = fakeClaude();
-  const r = await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 0, "Claude was not called");
+  const ai = fakeAI();
+  const r = await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 0, "OpenAI was not called");
   assert.deepEqual(r.capped, { month: "2026-11", spent: 10, cap: MONTHLY_CAP_USD });
   assert.equal(db.t.ai_spend.at(-1).outcome, "over_cap");
   assert.equal(db.t.ai_spend.at(-1).cost_usd, 0, "the cancelled booking no longer counts");
@@ -260,9 +259,9 @@ test("the cap: with $9.99 spent, a call whose worst case still fits under $10 is
   const s = seed();
   s.ai_spend = [{ id: 900, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "9.990000", outcome: "written" }];
   const db = fakeDb(s);
-  const claude = fakeClaude();
-  const r = await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 1, "a call under a cent fits in the cent that is left");
+  const ai = fakeAI();
+  const r = await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 1, "a call under a cent fits in the cent that is left");
   assert.equal(r.written, 1);
   assert.ok(await spentThisMonth(db, NOW) <= MONTHLY_CAP_USD);
 });
@@ -275,7 +274,7 @@ test("the cap counts last month's spend separately, and a booking that never set
     { id: 3, month: "2026-11", reserved_usd: "0.7", cost_usd: "0.2", outcome: "written" },
   ];
   assert.equal(Math.round((await spentThisMonth(fakeDb(s), NOW)) * 100) / 100, 0.9);
-  const r = await writeFactSheets(fakeDb(s), { client: fakeClaude(), now: NOW });
+  const r = await writeFactSheets(fakeDb(s), { client: fakeAI(), now: NOW });
   assert.equal(r.written, 1, "October's $60 does not stop November");
 });
 
@@ -289,11 +288,11 @@ test("the cap is checked before every call, so a run stops partway through when 
   // Room for one call's worst case, not two.
   s.ai_spend = [{ id: 900, month: "2026-11", reserved_usd: "0", cost_usd: String(MONTHLY_CAP_USD - worstCaseCost(5000)), outcome: "written" }];
   const db = fakeDb(s);
-  const claude = fakeClaude((p) => (p.messages[0].content.includes("Storm")
+  const ai = fakeAI((p) => (p.messages[1].content.includes("Storm")
     ? { ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] }
-    : GOOD), { usage: { input_tokens: 1000, output_tokens: 15000 } });
-  const r = await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 1);
+    : GOOD), { usage: { prompt_tokens: 1000, completion_tokens: 15000 } });
+  const r = await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 1);
   assert.equal(r.written, 1);
   assert.ok(r.capped, "stopped at the cap");
   assert.ok(await spentThisMonth(db, NOW) <= MONTHLY_CAP_USD);
@@ -301,24 +300,26 @@ test("the cap is checked before every call, so a run stops partway through when 
 
 test("every booking is the worst case, so a call can never cost more than it booked", () => {
   const chars = 40000;
-  const realistic = costOf({ input_tokens: Math.ceil(chars / 4) + 1500, output_tokens: 16000 });
+  const realistic = costOf({ prompt_tokens: Math.ceil(chars / 4) + 1500, completion_tokens: 16000 });
   assert.ok(worstCaseCost(chars) >= realistic);
 });
 
-test("the worst case of the longest event allowed covers a prompt billed at the higher price (over 100,000 tokens)", () => {
-  const realistic = costOf({ input_tokens: Math.ceil(MAX_INPUT_CHARS / 2.5) + 1500, output_tokens: MAX_OUTPUT_TOKENS });
-  assert.ok(Math.ceil(MAX_INPUT_CHARS / 2.5) + 1500 > LONG_PROMPT_TOKENS, "this prompt is over the line");
+test("the worst case of the longest event allowed covers a prompt billed at the higher price (over 272,000 tokens)", () => {
+  // The booking counts one token per character; the real count is lower, so it is never below the bill.
+  const realistic = costOf({ prompt_tokens: Math.ceil(MAX_INPUT_CHARS / 2.5) + 1500, completion_tokens: MAX_OUTPUT_TOKENS });
+  assert.ok(MAX_INPUT_CHARS + 2000 > LONG_PROMPT_TOKENS, "the booking for the longest event is at the long-prompt price");
   assert.ok(worstCaseCost(MAX_INPUT_CHARS) >= realistic);
 });
 
-test("an event estimated just under 100,000 tokens is booked at the higher price, so a bill just over the line is still covered", () => {
-  const chars = 196_000; // at an average 2 characters per token this is 100,000 tokens: under the line
-  const billed = costOf({ input_tokens: LONG_PROMPT_TOKENS + 1, output_tokens: MAX_OUTPUT_TOKENS });
-  assert.ok(worstCaseCost(chars) >= billed, `booked ${worstCaseCost(chars)}, billed ${billed}`);
+test("an event whose prompt could be over the line is booked at the long-prompt price, one just under at the short price", () => {
+  const over = LONG_PROMPT_TOKENS - 2000 + 1; // characters; the booking adds 2,000 for the instructions
+  assert.equal(worstCaseCost(over), costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.ok(worstCaseCost(over) > worstCaseCost(over - 1) * 1.5, "crossing the line doubles the input price and raises the output price");
+  assert.equal(worstCaseCost(over - 1), costOf({ prompt_tokens: LONG_PROMPT_TOKENS, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS }, completion_tokens: MAX_OUTPUT_TOKENS }));
 });
 
 test("a small event is still booked at the cheap rate", () => {
-  assert.equal(worstCaseCost(5000), costOf({ input_tokens: 5000 + 2000, output_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(5000), costOf({ prompt_tokens: 5000 + 2000, prompt_tokens_details: { cache_write_tokens: 5000 + 2000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
   assert.ok(worstCaseCost(5000) < 0.01);
 });
 
@@ -334,7 +335,7 @@ test("an answer that names a story outside the event, or misses one, is refused 
   ];
   for (const answer of cases) {
     const db = fakeDb(seed());
-    const r = await writeFactSheets(db, { client: fakeClaude(answer), now: NOW });
+    const r = await writeFactSheets(db, { client: fakeAI(answer), now: NOW });
     assert.equal(r.failed, "read answer", JSON.stringify(answer));
     assert.equal(db.t.fact_sheets.length, 0);
     assert.equal(db.t.ai_spend[0].outcome, "invalid", "the money spent is still counted");
@@ -343,25 +344,37 @@ test("an answer that names a story outside the event, or misses one, is refused 
   }
 });
 
+test("a refusal is a failure with its reason, settled invalid, and nothing is stored", async () => {
+  const db = fakeDb(seed());
+  const r = await writeFactSheets(db, { client: fakeAI(GOOD, { refusal: "I cannot help with that." }), now: NOW });
+  assert.equal(r.failed, "read answer");
+  assert.match(r.errors.join(" "), /refused/);
+  assert.ok(!r.errors.join(" ").includes("cannot help"), "the AI's words are never logged");
+  assert.equal(db.t.fact_sheets.length, 0);
+  assert.equal(db.t.ai_spend[0].outcome, "invalid");
+});
+
 test("a reply cut off at the token limit is refused", async () => {
   const db = fakeDb(seed());
-  const r = await writeFactSheets(db, { client: fakeClaude(GOOD, { stop: "max_tokens" }), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI(GOOD, { stop: "length" }), now: NOW });
   assert.equal(r.failed, "read answer");
+  assert.match(r.errors.join(" "), /cut off at the output limit/);
+  assert.equal(db.t.ai_spend[0].outcome, "invalid");
   assert.equal(db.t.fact_sheets.length, 0);
 });
 
 test("an API error is not charged and is tried again; a lost connection keeps its worst-case booking", async () => {
   const s = seed();
   const db = fakeDb(s);
-  const apiErr = new Anthropic.APIError(529, { type: "error" }, "overloaded", new Headers());
-  const r = await writeFactSheets(db, { client: fakeClaude(GOOD, { throws: apiErr }), now: NOW });
-  assert.equal(r.failed, "ask Claude");
+  const apiErr = new OpenAI.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
+  const r = await writeFactSheets(db, { client: fakeAI(GOOD, { throws: apiErr }), now: NOW });
+  assert.equal(r.failed, "ask OpenAI");
   assert.equal(db.t.ai_spend[0].outcome, "api_error");
   assert.equal(db.t.ai_spend[0].cost_usd, 0);
   assert.equal((await eventsDue(db)).length, 1, "tried again next run");
 
   const db2 = fakeDb(seed());
-  await writeFactSheets(db2, { client: fakeClaude(GOOD, { throws: new Error("socket hang up") }), now: NOW });
+  await writeFactSheets(db2, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
   assert.equal(db2.t.ai_spend[0].outcome, "no_answer");
   assert.equal(db2.t.ai_spend[0].cost_usd, undefined, "no real cost is known, so the worst case counts");
   assert.equal(await spentThisMonth(db2, NOW), db2.t.ai_spend[0].reserved_usd);
@@ -369,17 +382,17 @@ test("an API error is not charged and is tried again; a lost connection keeps it
 
 test("without an API key or a database, the step does not run and says why", async () => {
   const noKey = await writeFactSheets(fakeDb(seed()), { client: null, now: NOW });
-  assert.equal(reportLine(noKey), "Fact sheets: not run (no ANTHROPIC_API_KEY is set).");
-  const noDb = await writeFactSheets(null, { client: fakeClaude(), now: NOW });
+  assert.equal(reportLine(noKey), "Fact sheets: not run (no OPENAI_API_KEY is set).");
+  const noDb = await writeFactSheets(null, { client: fakeAI(), now: NOW });
   assert.equal(noDb.off, "no database (dry run)");
 });
 
 test("an event with too much text is skipped, never cut short, and does not take a run's slot", async () => {
   const s = seed();
   s.story_bodies[0].body = "x".repeat(MAX_INPUT_CHARS);
-  const claude = fakeClaude();
-  const r = await writeFactSheets(fakeDb(s), { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 0);
+  const ai = fakeAI();
+  const r = await writeFactSheets(fakeDb(s), { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 0);
   assert.equal(r.skipped.length, 1);
 
   // The big event is the newest, yet the one slot goes to the event that fits.
@@ -389,7 +402,7 @@ test("an event with too much text is skipped, never cut short, and does not take
   const more = [story("p", "NPR", "Storm hits coast", 5), story("q", "BBC", "Storm batters coast", 5)];
   db.t.events.push({ key: "p", first_published_at: more[0].published_at });
   more.forEach((m) => addStory(db, m, "p"));
-  const storm = fakeClaude({ ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] });
+  const storm = fakeAI({ ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] });
   const r2 = await writeFactSheets(db, { client: storm, now: NOW, maxEvents: 1 });
   assert.equal(r2.skipped.length, 1);
   assert.equal(r2.written, 1);
@@ -398,10 +411,10 @@ test("an event with too much text is skipped, never cut short, and does not take
 
 test("a reply that takes too long is stopped at the call's limit, counts at its worst case, and is tried at most twice", async () => {
   const db = fakeDb(seed());
-  const slow = fakeClaude(GOOD, { hang: true });
+  const slow = fakeAI(GOOD, { hang: true });
   for (let run = 0; run < MAX_UNFINISHED_TRIES + 2; run++) {
     const r = await writeFactSheets(db, { client: slow, now: NOW, callLimitMs: 20 });
-    if (run < MAX_UNFINISHED_TRIES) assert.equal(r.failed, "ask Claude");
+    if (run < MAX_UNFINISHED_TRIES) assert.equal(r.failed, "ask OpenAI");
     else assert.equal(r.due, 0, "it waits for a new story instead of paying again");
   }
   assert.equal(slow.requests.length, MAX_UNFINISHED_TRIES);
@@ -415,9 +428,9 @@ test("a reply that takes too long is stopped at the call's limit, counts at its 
 
 test("a sheet that could not be stored is not paid for again and again", async () => {
   const db = fakeDb(seed(), { fail: { "fact_sheets:upsert": true } });
-  const claude = fakeClaude();
-  for (let run = 0; run < MAX_UNFINISHED_TRIES + 2; run++) await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, MAX_UNFINISHED_TRIES);
+  const ai = fakeAI();
+  for (let run = 0; run < MAX_UNFINISHED_TRIES + 2; run++) await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, MAX_UNFINISHED_TRIES);
 });
 
 test("a new call starts only if a whole one still fits in the run, so the run is never cut off mid-call", async () => {
@@ -429,14 +442,14 @@ test("a new call starts only if a whole one still fits in the run, so the run is
   more.forEach((m) => addStory(db, m, "p"));
   let t = 0;
   const clock = () => t;
-  const claude = fakeClaude((p) => {
+  const ai = fakeAI((p) => {
     t += 100_000; // each call takes 100 s
-    return p.messages[0].content.includes("Storm")
+    return p.messages[1].content.includes("Storm")
       ? { ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] }
       : GOOD;
   });
-  const r = await writeFactSheets(db, { client: claude, now: NOW, clock, budgetMs: 270_000, callLimitMs: 200_000 });
-  assert.equal(claude.requests.length, 1, "after 100 s, a 200 s call no longer fits in 270 s");
+  const r = await writeFactSheets(db, { client: ai, now: NOW, clock, budgetMs: 270_000, callLimitMs: 200_000 });
+  assert.equal(ai.requests.length, 1, "after 100 s, a 200 s call no longer fits in 270 s");
   assert.equal(r.written, 1);
   assert.equal(r.outOfTime, 1);
   assert.match(reportLine(r), /1 left for the next run \(out of time\)/);
@@ -445,12 +458,12 @@ test("a new call starts only if a whole one still fits in the run, so the run is
 
 test("copy expiring is not a change: the event is not sent again and its sheet is kept", async () => {
   const db = fakeDb(seed());
-  const claude = fakeClaude();
-  await writeFactSheets(db, { client: claude, now: NOW });
+  const ai = fakeAI();
+  await writeFactSheets(db, { client: ai, now: NOW });
   db.t.story_bodies = db.t.story_bodies.filter((b) => b.story_guid !== "c"); // AP's copy is deleted after 30 days
   assert.deepEqual(await eventsDue(db), []);
-  await writeFactSheets(db, { client: claude, now: NOW });
-  assert.equal(claude.requests.length, 1);
+  await writeFactSheets(db, { client: ai, now: NOW });
+  assert.equal(ai.requests.length, 1);
   assert.deepEqual(db.t.fact_sheets[0].story_guids, ["a", "b", "c"]);
 
   // Two stories gone and one new: still fewer than the sheet has, so not sent.
@@ -464,12 +477,12 @@ test("copy expiring is not a change: the event is not sent again and its sheet i
 
 test("a sheet is never replaced by one written from fewer stories", async () => {
   const db = fakeDb(seed());
-  await writeFactSheets(db, { client: fakeClaude(), now: NOW });
+  await writeFactSheets(db, { client: fakeAI(), now: NOW });
   db.t.story_bodies = db.t.story_bodies.filter((b) => b.story_guid !== "a"); // NPR's copy expired
   addStory(db, story("d", "Reuters", "Putin to host Xi", 0.5));
   addStory(db, story("e", "CNN", "Xi to visit Moscow", 0.4));
   // The check says the two new ones are a different event: the new sheet would have two stories, the old has three.
-  const r = await writeFactSheets(db, { client: fakeClaude({ ...GOOD, belongs: ["S1", "S2"], outsiders: [{ ids: ["S3", "S4"], reason: "other" }], facts: [{ fact: "x", sources: ["S1", "S2"] }], disagreements: [] }), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI({ ...GOOD, belongs: ["S1", "S2"], outsiders: [{ ids: ["S3", "S4"], reason: "other" }], facts: [{ fact: "x", sources: ["S1", "S2"] }], disagreements: [] }), now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.keptFuller, 1);
   assert.equal(r.written, 0);
@@ -480,10 +493,10 @@ test("a sheet is never replaced by one written from fewer stories", async () => 
 
 test("old sheet stories the check moves to another event do not count for the old sheet", async () => {
   const db = fakeDb(seed());
-  await writeFactSheets(db, { client: fakeClaude(), now: NOW });
+  await writeFactSheets(db, { client: fakeAI(), now: NOW });
   addStory(db, story("d", "Reuters", "Denver passes budget", 0.5));
   // Now the check says AP's story (in the old sheet) and the new one are a different event.
-  const r = await writeFactSheets(db, { client: fakeClaude({ ...GOOD, belongs: ["S1", "S2"], outsiders: [{ ids: ["S3", "S4"], reason: "other" }], facts: [{ fact: "x", sources: ["S1", "S2"] }], disagreements: [] }), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI({ ...GOOD, belongs: ["S1", "S2"], outsiders: [{ ids: ["S3", "S4"], reason: "other" }], facts: [{ fact: "x", sources: ["S1", "S2"] }], disagreements: [] }), now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.written, 1, "the old sheet held a story that is not this event");
   assert.deepEqual(db.t.fact_sheets.find((f) => f.event_key === "a").story_guids, ["a", "b"]);
@@ -492,10 +505,10 @@ test("old sheet stories the check moves to another event do not count for the ol
 test("outsiders that report the same other event are moved together into one event", async () => {
   const db = fakeDb(seed({ extra: [story("y", "CNN", "Putin to host Xi", 1), story("z", "Fox", "Xi to visit Moscow", 1)] }));
   const answer = (params) => {
-    const ids = Object.fromEntries([...params.messages[0].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)].map(([, id, o]) => [o, id]));
+    const ids = Object.fromEntries([...params.messages[1].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)].map(([, id, o]) => [o, id]));
     return { ...GOOD, belongs: [ids.NPR, ids.BBC, ids.AP], outsiders: [{ ids: [ids.CNN, ids.Fox], reason: "a visit, not sanctions" }], facts: [{ fact: "x", sources: [ids.NPR, ids.BBC] }], disagreements: [] };
   };
-  const r = await writeFactSheets(db, { client: fakeClaude(answer), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI(answer), now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.split, 2);
   const keyOf = (g) => db.t.story_events.find((l) => l.story_guid === g).event_key;
@@ -507,7 +520,7 @@ test("outsiders that report the same other event are moved together into one eve
 
 test("a failed database step says so", async () => {
   for (const [k, step] of [["story_bodies:select", "read events"], ["ai_spend:insert", "book spend"], ["fact_sheets:upsert", "write sheet"], ["ai_spend:update-lost", "settle spend"]]) {
-    const r = await writeFactSheets(fakeDb(seed(), { fail: { [k]: true } }), { client: fakeClaude(), now: NOW });
+    const r = await writeFactSheets(fakeDb(seed(), { fail: { [k]: true } }), { client: fakeAI(), now: NOW });
     assert.equal(r.failed, step, k);
     assert.match(reportLine(r), /FAILED/);
   }
@@ -515,9 +528,9 @@ test("a failed database step says so", async () => {
 
 test("article text and the facts never appear in the result, the report or the errors", async () => {
   const outcomes = [
-    await writeFactSheets(fakeDb(seed()), { client: fakeClaude(), now: NOW }),
-    await writeFactSheets(fakeDb(seed()), { client: fakeClaude({ ...GOOD, facts: [{ fact: BODY_SECRET, sources: ["S7"] }] }), now: NOW }),
-    await writeFactSheets(fakeDb(seed(), { fail: { "fact_sheets:upsert": true } }), { client: fakeClaude(), now: NOW }),
+    await writeFactSheets(fakeDb(seed()), { client: fakeAI(), now: NOW }),
+    await writeFactSheets(fakeDb(seed()), { client: fakeAI({ ...GOOD, facts: [{ fact: BODY_SECRET, sources: ["S7"] }] }), now: NOW }),
+    await writeFactSheets(fakeDb(seed(), { fail: { "fact_sheets:upsert": true } }), { client: fakeAI(), now: NOW }),
   ];
   for (const r of outcomes) {
     const out = JSON.stringify(r) + reportLine(r);
@@ -528,12 +541,23 @@ test("article text and the facts never appear in the result, the report or the e
 
 test("helpers: month, cost, fingerprint, prompt", () => {
   assert.equal(monthOf(Date.parse("2026-12-01T03:00:00Z")), "2026-12");
-  assert.equal(MODEL, "claude-haiku-5-5");
+  assert.equal(MODEL, "gpt-6-luna");
   assert.equal(MONTHLY_CAP_USD, 10);
-  assert.equal(costOf({ input_tokens: 100000, output_tokens: 100000 }), 0.06, "at or under 100,000 prompt tokens: $0.10 / $0.50");
-  assert.equal(costOf({ input_tokens: 1e6, output_tokens: 1e6 }), 3, "over 100,000 prompt tokens: $0.50 / $2.50 for the whole request");
-  assert.equal(costOf({ input_tokens: 60000, cache_read_input_tokens: 50000, output_tokens: 0 }), 0.055, "cache reads count toward the prompt's length");
+  assert.equal(costOf({ prompt_tokens: 100000, completion_tokens: 100000 }), 0.06, "at or under 272,000 prompt tokens: $0.10 / $0.50");
+  assert.equal(costOf({ prompt_tokens: 272000, completion_tokens: 0 }), 0.0272, "272,000 is still the short price");
+  assert.equal(costOf({ prompt_tokens: 1e6, completion_tokens: 1e6 }), 0.95, "over 272,000 prompt tokens: $0.20 / $0.75 for the whole request");
+  assert.equal(costOf({ prompt_tokens: 60000, prompt_tokens_details: { cached_tokens: 50000 }, completion_tokens: 1000, completion_tokens_details: { reasoning_tokens: 800 } }), 0.0065, "cached input is never priced below the input price, and reasoning tokens are part of the output count");
   assert.equal(storySet(["b", "a"]), storySet(["a", "b"]));
   assert.match(buildPrompt([{ source: "NPR", title: "T", published_at: "p", body: "B" }]), /<article id="S1">\nOutlet: NPR\nHeadline: T/);
   assert.equal(readAnswer(GOOD, seed().stories.map((s) => ({ ...s, body: "" }))).ok, true);
+});
+
+test("tokens written to OpenAI's cache cost more than plain input, and the worst case covers them", () => {
+  const plain = costOf({ prompt_tokens: 10000, completion_tokens: 1000 });
+  const written = costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: 1000 });
+  assert.ok(written > plain);
+  assert.equal(written, (10000 * 0.25 + 1000 * 0.5) / 1e6);
+  assert.equal(costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 4000 }, completion_tokens: 0 }), (6000 * 0.1 + 4000 * 0.25) / 1e6);
+  assert.ok(worstCaseCost(8000) >= costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: 0 }), ((LONG_PROMPT_TOKENS + 1) * 0.5) / 1e6);
 });

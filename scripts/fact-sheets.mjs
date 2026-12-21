@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Write fact sheets from the command line (PP-5).
- *   node scripts/fact-sheets.mjs        → write up to 3 due fact sheets with Claude (needs ANTHROPIC_API_KEY)
+ *   node scripts/fact-sheets.mjs        → write up to 3 due fact sheets with OpenAI (needs OPENAI_API_KEY)
  *   node scripts/fact-sheets.mjs --due  → only list which events are due, and this month's spend; calls nothing
  * Prints counts, event keys and dollars only, never article text or facts.
  */

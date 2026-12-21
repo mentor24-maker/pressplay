@@ -3,20 +3,20 @@
  * stories (PP-29).
  *
  * WHAT IT DOES: reads today's stories with category `loc` (today is the
- * calendar day in Mountain time, STORY_TIME_ZONE), and for each asks Claude
+ * calendar day in Mountain time, STORY_TIME_ZONE), and for each asks OpenAI
  * whether it is about a decision that has not happened yet (a council vote, a
- * budget, a ballot measure). If it is, Claude drafts one "what happens next?"
+ * budget, a ballot measure). If it is, OpenAI drafts one "what happens next?"
  * question, two to four options, and the date the answer will be known. A
  * draft that passes the check (checkDraft) is saved to `games` as a
  * `predict` game with status `draft`, for an editor to approve. Nothing here
  * is shown to readers.
  *
- * SKIPPED, NEVER FORCED: a story Claude says has no clear upcoming decision
+ * SKIPPED, NEVER FORCED: a story OpenAI says has no clear upcoming decision
  * gets no question. That answer is remembered (ai_spend outcome
  * `no_decision`), so the story is not paid for again on the next run.
  *
  * NO REPEAT SPENDING: a story that already has a `predict` game is not sent
- * to Claude at all. A dry run saves no game, so its drafts are asked again on
+ * to OpenAI at all. A dry run saves no game, so its drafts are asked again on
  * the real run (on purpose: the real run is what saves them).
  *
  * THE $10 CAP: every call is booked against the SAME monthly cap as fact
@@ -24,11 +24,10 @@
  * first, the month read back, the booking cancelled and the run stopped if
  * that is over the cap, then settled to the real cost.
  *
- * PRIVACY: nothing here logs or returns article text or Claude's reply. The
+ * PRIVACY: nothing here logs or returns article text or the AI's reply. The
  * result carries the drafted question, options and date, and counts.
  */
-import Anthropic from "@anthropic-ai/sdk";
-import { MODEL, MONTHLY_CAP_USD, anthropicClient, costOf, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
+import { MODEL, MONTHLY_CAP_USD, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
 
 /** Most output tokens one draft may use; part of every booking. */
@@ -37,7 +36,7 @@ export const MAX_OUTPUT_TOKENS = 2000;
 export const MAX_BODY_CHARS = 20000;
 /** The longest one call may run before it is stopped. */
 export const CALL_LIMIT_MS = 60_000;
-/** How long one cron run may spend calling Claude: inside the route's 300 s, with room to save the last draft. */
+/** How long one cron run may spend calling OpenAI: inside the route's 300 s, with room to save the last draft. */
 export const RUN_BUDGET_MS = 270_000;
 /** Stories sent per run at most. */
 export const MAX_STORIES_PER_RUN = 25;
@@ -60,7 +59,7 @@ If it is one, write:
 - "answer_date": the date the answer will be known, as YYYY-MM-DD. Use the date the article gives; do not invent one.
 - "decision": true.`;
 
-/** The JSON shape Claude must answer in (structured outputs). */
+/** The JSON shape OpenAI must answer in (structured outputs). */
 export const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -139,7 +138,7 @@ export function buildPrompt(s) {
 }
 
 /** The most one story's call can cost (same rule as fact sheets: a token per character, plus every output token allowed). */
-export const worstCaseCost = (s) => priced(buildPrompt(s).length + SYSTEM.length + 2000, MAX_OUTPUT_TOKENS);
+export const worstCaseCost = (s) => { const input = buildPrompt(s).length + SYSTEM.length + 2000; return priced(input, MAX_OUTPUT_TOKENS, input); };
 
 /**
  * Today's Local stories, newest first, each with its full copy if stored,
@@ -183,36 +182,29 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null 
   return { stories: left, alreadyDrafted, alreadyNoDecision };
 }
 
-async function askClaude(client, prompt, signal) {
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: MAX_OUTPUT_TOKENS,
-    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: prompt }],
-  }, { signal });
-  return stream.finalMessage();
+function askModel(client, prompt, signal) {
+  return askAI(client, { system: SYSTEM, user: prompt, schema: SCHEMA, name: "local_predict", maxTokens: MAX_OUTPUT_TOKENS, signal, effort: "low" });
 }
 
 /**
- * The step. Never throws. `dryRun` asks Claude and books the spend but saves
+ * The step. Never throws. `dryRun` asks OpenAI and books the spend but saves
  * no game. Returns { off, found, drafts, saved, noDecision, invalid,
  * alreadyDrafted, capped, spent, errors, failed }:
  * - drafts: [{ guid, source, url, question, options, answer_date, gameId }]
  * - invalid: drafts that failed the check (or an unreadable answer)
  * - alreadyDrafted: stories with a predict game already (no call made);
- *   alreadyNoDecision: stories Claude already said have no decision (no call)
+ *   alreadyNoDecision: stories OpenAI already said have no decision (no call)
  * - outOfTime: stories left because a whole call no longer fitted in `budgetMs` (also counted in `left`)
  * - capped: null, or { month, spent, cap } when the cap stopped the run
  * - failed: the name of the step that did not work, else null
  */
 export async function draftPredictions(supabase, {
-  client = anthropicClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
+  client = aiClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
   clock = Date.now, budgetMs = Infinity, sinceMs = null,
 } = {}) {
   const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
-  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
+  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
   const today = dateIn(now);
   const started = clock();
 
@@ -270,25 +262,25 @@ export async function draftPredictions(supabase, {
     }
     res.spent = spent;
 
-    // 2. Ask Claude.
+    // 2. Ask OpenAI.
     let reply;
     try {
-      reply = await askClaude(client, prompt, AbortSignal.timeout(callLimitMs));
+      reply = await askModel(client, prompt, AbortSignal.timeout(callLimitMs));
     } catch (err) {
-      const answered = err instanceof Anthropic.APIError && typeof err.status === "number";
+      const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask Claude): ${answered ? `API error ${err.status}` : "no answer"} — ${err.name}`);
-      res.failed = res.failed || "ask Claude";
+      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+      res.failed = res.failed || "ask OpenAI";
       continue;
     }
-    const cost = costOf(reply.usage);
-    const usage = { cost_usd: cost, input_tokens: reply.usage?.input_tokens ?? null, output_tokens: reply.usage?.output_tokens ?? null };
+    const usage = usageRow(reply.usage);
+    const cost = usage.cost_usd;
     res.spent = spent - booking.reserved_usd + cost;
 
     // 3. Read the answer: no decision is skipped; a draft must pass the check.
     let answer = null;
-    if (reply.stop_reason === "end_turn") {
-      const text = (reply.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const { text, failure } = readReply(reply);
+    if (!failure) {
       try { answer = JSON.parse(text); } catch { answer = null; }
     }
     if (answer && answer.decision === false) {
@@ -296,7 +288,7 @@ export async function draftPredictions(supabase, {
       res.noDecision++;
       continue;
     }
-    const check = answer && answer.decision === true ? checkDraft(answer, today) : { ok: false, error: `no usable answer (stop reason ${reply.stop_reason})` };
+    const check = answer && answer.decision === true ? checkDraft(answer, today) : { ok: false, error: failure || "the answer is not JSON" };
     if (!check.ok) {
       await settle({ ...usage, outcome: "invalid" });
       res.errors.push(`${label} (check draft): ${check.error}`);
@@ -329,7 +321,7 @@ export async function draftPredictions(supabase, {
   return res;
 }
 
-/** The run's printout: one block per draft, then a counts line. Never article text or Claude's raw reply. */
+/** The run's printout: one block per draft, then a counts line. Never article text or the AI's raw reply. */
 export function report(r) {
   const money = (n) => `$${(n ?? 0).toFixed(2)}`;
   if (r.off) return [`Local predictions: not run (${r.off}).`];
