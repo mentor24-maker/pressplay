@@ -1,0 +1,3 @@
+## 2026-12-22 — Turn on the usage check so lanes switch Claude accounts (#75)
+
+PressPlay's build and review lanes now have the "usage check" switched on in the project's loop settings file. Once the project moves to Spirality release-5 or later, the lanes will watch how much of the Claude account has been used, stop at the cutoff Dane sets (97%), and move to the other stored account instead of running one until it runs dry. On release-4, which the lanes run today, the switch only makes a pass that hits a limit wait until the limit resets. It is one added line; no PressPlay product code changed.
