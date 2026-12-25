@@ -20,3 +20,18 @@ were found for 9NEWS and Westword. The Denver Post's own switch stays off.
 The written rule in the code, README and overview now says "outlets Dane has
 switched on", not "outlets that said yes". A test now pins the exact three, so
 turning on another outlet is a deliberate change.
+
+### Rework: stored articles are not sent to OpenAI
+
+A reviewer found that fact sheets and local predictions send stored article
+text to OpenAI, and that the Colorado Sun, KDVR and Colorado Public Radio all
+tell OpenAI's crawler (GPTBot) to stay out in their robots.txt. Dane chose
+option A on 25 December 2026: keep the full articles as private samples, but
+never send them to OpenAI. OpenAI still sees only headlines and snippets.
+
+In the code, stored text now goes to OpenAI only for an outlet whose entry in
+`data/feeds.json` says `"sendToAI": true` inside `fullCopy`. None does. So fact
+sheets, which need full text from two outlets, stay idle for now, and local
+predictions use snippets. The overview now says this plainly, and its old
+"once that outlet agrees" wording and "12 feeds" counts are corrected (there
+are 18 feeds, 3 with full copy on).

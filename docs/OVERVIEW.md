@@ -176,13 +176,19 @@ anywhere. The rules, in `src/lib/fullCopy.js`:
   public `stories` table. Text shorter than 200 characters is a teaser, not
   the article, and is not stored.
 - **Never in a log.** Errors name the feed and the link, never the text; the
-  run reports only counts ("Full copy: off for all 12 feeds").
+  run reports only counts ("Full copy: on for 3 of 18 feeds").
 - **Kept 30 days**, then deleted on the next run.
 - **Not safe to switch on yet: nothing left on that list.** The PP-3 review
   (9 November 2026) named six fixes needed before any outlet's `allowed` is
   turned on. All six are done (pull requests #14, #15, #16, #18, #19 and #20,
   on 28 and 29 November 2026) and are described above. Turning an outlet on
-  is still Dane's decision, made once that outlet agrees.
+  is Dane's decision alone: on 25 December 2026 (PP-79) he switched on three
+  Denver outlets (Colorado Sun, Colorado Public Radio, KDVR FOX31) without
+  asking them first. **That stored text is never sent to OpenAI.** All three
+  block OpenAI's crawler (GPTBot) in robots.txt, so it is kept for us as sample
+  data only. Text goes to OpenAI (fact sheets, local predictions) only for a
+  feed that also has `"sendToAI": true` in its `fullCopy`; none does, so fact
+  sheets stay idle and predictions work from headlines and snippets.
 
 A dry run never opens an article page and stores nothing.
 
@@ -193,8 +199,8 @@ shortcuts:
 
 | Command | What it does |
 |---|---|
-| `npm run ingest` | Fetches all 12 feeds and saves the results to the database. If the database settings are missing, it says so and falls back to a dry run. |
-| `npm run ingest:dry` | Fetches all 12 feeds, prints how many fresh stories each category got (`By category: top 49, pol 17, …`) and the top 10 by attention score, **writes nothing**. |
+| `npm run ingest` | Fetches all 18 feeds and saves the results to the database. If the database settings are missing, it says so and falls back to a dry run. |
+| `npm run ingest:dry` | Fetches all 18 feeds, prints how many fresh stories each category got (`By category: top 49, pol 17, …`) and the top 10 by attention score, **writes nothing**. |
 | `npm run ingest:local` | Needs no internet: reads a sample feed file kept in the repository (`scripts/sample/sample-feed.xml`) and prints what it found. Writes nothing. Each run slides the sample's dates forward together so the newest story is three hours old, so it finds stories on any day (the one story meant to be too old is still dropped). |
 
 All three read the settings file `.env.local` if one exists (see section 5).

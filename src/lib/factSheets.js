@@ -8,8 +8,9 @@
  * outlets disagree. No opinion, no loaded wording. The site never reads it;
  * it is the input for drafting games later.
  *
- * ONLY FULL COPY: a story with no stored body (its outlet has not said yes,
- * data/feeds.json fullCopy) is left out entirely. Headlines and snippets are
+ * ONLY FULL COPY THAT MAY GO TO OPENAI: a story with no stored body, or whose
+ * outlet is not marked sendToAI (data/feeds.json fullCopy; PP-79: the Colorado
+ * Sun, KDVR and CPR block OpenAI's crawler, so none is marked) is left out entirely. Headlines and snippets are
  * not enough to write facts from, and they are not what Dane asked for.
  *
  * THE CHECK FIRST (Dane's choice "A" on PP-4): events.js groups stories by a
@@ -50,6 +51,7 @@ import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { moveStory } from "./events.js";
 import { GUID_BATCH } from "./ingest.js";
+import { loadAiAllowedSources } from "./fullCopy.js";
 
 /**
  * The cheapest current OpenAI model with fixed JSON answers (Structured
@@ -347,8 +349,10 @@ export async function spentThisMonth(supabase, now = Date.now()) {
  * Only a story joining the event makes it due again; a story leaving does not.
  * Returns [{ key, stories: [{guid, title, source, published_at, body}], set }].
  */
-export async function eventsDue(supabase) {
-  const bodies = await readAll(() => supabase.from("story_bodies").select("story_guid,body,source,fetched_at").order("story_guid", { ascending: true }));
+export async function eventsDue(supabase, aiOk = loadAiAllowedSources()) {
+  // Stored text goes to OpenAI only for outlets marked sendToAI (PP-79); the others are left out.
+  const bodies = (await readAll(() => supabase.from("story_bodies").select("story_guid,body,source,fetched_at").order("story_guid", { ascending: true })))
+    .filter((b) => aiOk.has(b.source));
   if (!bodies.length) return [];
   const guids = bodies.map((b) => b.story_guid);
   const links = await readIn(supabase, "story_events", "story_guid,event_key", "story_guid", guids);
@@ -410,7 +414,7 @@ export async function eventsDue(supabase) {
  */
 export async function writeFactSheets(supabase, {
   client = aiClient(), now = Date.now(), maxEvents = MAX_EVENTS_PER_RUN,
-  clock = Date.now, budgetMs = RUN_BUDGET_MS, callLimitMs = CALL_LIMIT_MS,
+  clock = Date.now, budgetMs = RUN_BUDGET_MS, callLimitMs = CALL_LIMIT_MS, aiOk = undefined,
 } = {}) {
   const res = { off: null, due: 0, written: 0, noSheet: 0, keptFuller: 0, split: 0, skipped: [], capped: null, outOfTime: 0, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
@@ -419,7 +423,7 @@ export async function writeFactSheets(supabase, {
 
   let due;
   try {
-    due = await eventsDue(supabase);
+    due = await eventsDue(supabase, aiOk);
   } catch (err) {
     res.errors.push(`fact sheets (read events): ${err.message}`);
     res.failed = "read events";

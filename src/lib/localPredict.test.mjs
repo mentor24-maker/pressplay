@@ -2,9 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
 import {
-  draftPredictions, storiesToAsk, checkDraft, report, dateIn, dayStartIn, isRealDate, buildPrompt, worstCaseCost,
+  draftPredictions as draftPredictionsReal, storiesToAsk as storiesToAskReal, checkDraft, report, dateIn, dayStartIn, isRealDate, buildPrompt, worstCaseCost,
   SCHEMA, PURPOSE, MAX_BODY_CHARS,
 } from "./localPredict.js";
+
+// Existing tests assume every outlet may be sent to OpenAI; the sendToAI filter (PP-79) is tested on its own below.
+const everyOutlet = { has: () => true };
+const draftPredictions = (db, opts = {}) => draftPredictionsReal(db, { aiOk: everyOutlet, ...opts });
+const storiesToAsk = (db, now, opts = {}) => storiesToAskReal(db, now, { aiOk: everyOutlet, ...opts });
 import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
 
 // 11 AM Mountain (MST, UTC-7) on 2026-12-08.
@@ -71,7 +76,7 @@ function seed() {
   ];
   return {
     stories,
-    story_bodies: stories.map((s) => ({ story_guid: s.guid, body: `${BODY_SECRET} ${s.title}` })),
+    story_bodies: stories.map((s) => ({ story_guid: s.guid, source: s.source, body: `${BODY_SECRET} ${s.title}` })),
     games: [],
     ai_spend: [],
   };
@@ -104,6 +109,15 @@ test("picking: only today's Local stories (Mountain day), none from yesterday, o
   const { stories } = await storiesToAsk(fakeDb(seed()), NOW);
   assert.deepEqual(stories.map((s) => s.guid).sort(), ["parade", "vote"]);
   assert.ok(stories.every((s) => s.body.includes(BODY_SECRET)), "full copy is attached when stored");
+});
+
+test("picking: stored text from an outlet not marked sendToAI never reaches OpenAI (PP-79)", async () => {
+  const db = seed();
+  const none = await storiesToAskReal(fakeDb(db), NOW, { aiOk: new Set() });
+  assert.ok(none.stories.length > 0);
+  assert.ok(none.stories.every((s) => s.body === ""), "no stored text is attached");
+  const only = await storiesToAskReal(fakeDb(db), NOW, { aiOk: new Set([db.stories[0].source]) });
+  assert.ok(only.stories.every((s) => s.body.includes(BODY_SECRET)));
 });
 
 test("picking: today starts at midnight Mountain, in winter and in summer", () => {

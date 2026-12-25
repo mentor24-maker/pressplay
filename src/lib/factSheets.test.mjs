@@ -2,9 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
 import {
-  writeFactSheets, eventsDue, readAnswer, spentThisMonth, costOf, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
+  writeFactSheets as writeFactSheetsReal, eventsDue as eventsDueReal, readAnswer, spentThisMonth, costOf, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
   MONTHLY_CAP_USD, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LONG_PROMPT_TOKENS, MODEL, SCHEMA, MAX_UNFINISHED_TRIES, CALL_LIMIT_MS, RUN_BUDGET_MS,
 } from "./factSheets.js";
+
+// Existing tests assume every outlet may be sent to OpenAI; the sendToAI filter (PP-79) is tested on its own below.
+const everyOutlet = { has: () => true };
+const writeFactSheets = (db, opts = {}) => writeFactSheetsReal(db, { aiOk: everyOutlet, ...opts });
+const eventsDue = (db, aiOk = everyOutlet) => eventsDueReal(db, aiOk);
 
 const NOW = Date.parse("2026-11-09T18:00:00Z");
 const BODY_SECRET = "FULL-COPY-TEXT-THAT-MUST-NEVER-BE-LOGGED";
@@ -187,6 +192,13 @@ test("a new story joining the event makes it due again", async () => {
   const due = await eventsDue(db);
   assert.deepEqual(due.map((e) => e.key), ["a"]);
   assert.equal(due[0].stories.length, 4);
+});
+
+test("an outlet not marked sendToAI is left out of what OpenAI is sent, so its event is not due (PP-79)", async () => {
+  const s = seed();
+  assert.ok((await eventsDueReal(fakeDb(s), everyOutlet)).length > 0, "due when every outlet may be sent");
+  assert.deepEqual(await eventsDueReal(fakeDb(s), new Set()), []);
+  assert.deepEqual(await eventsDueReal(fakeDb(s), new Set(["NPR"])), [], "one allowed outlet is not two");
 });
 
 test("an event with only one outlet, or stories without full copy, is not due", async () => {
