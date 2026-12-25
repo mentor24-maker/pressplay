@@ -63,7 +63,7 @@ export default async function AdminPlayers({ searchParams }) {
         {q && <a href="/admin/players">Clear</a>}
       </form>
       <table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last sign-in</th><th align="left">Actions</th></tr></thead>
+        <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last Sign-In</th><th align="left">Actions</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} style={{ borderTop: "1px solid var(--border-light)" }}>

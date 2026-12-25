@@ -57,10 +57,12 @@ export default async function AdminGame({ params }) {
       {shape && editable && <EditGameForm id={g.id} status={g.status} shape={shape} payload={g.payload} />}
       <h3>Preview as a Player</h3>
       <p className="sub">This is the saved game, played the way a reader sees it. Nothing you do here is saved.{shape && editable ? " Save your changes to see them here." : ""}</p>
-      {preview.player === null && <p>{preview.reason}</p>}
-      {preview.player === "quiz" && <KnowYourCityGame key={JSON.stringify(g.payload)} {...preview.props} />}
-      {preview.player === "round" && <FactFictionSatireGame key={JSON.stringify(g.payload)} {...preview.props} />}
-      {preview.player === "predict" && <WhatHappensNextGame key={JSON.stringify(g.payload)} {...preview.props} />}
+      <div className="public-look">
+        {preview.player === null && <p>{preview.reason}</p>}
+        {preview.player === "quiz" && <KnowYourCityGame key={JSON.stringify(g.payload)} {...preview.props} />}
+        {preview.player === "round" && <FactFictionSatireGame key={JSON.stringify(g.payload)} {...preview.props} />}
+        {preview.player === "predict" && <WhatHappensNextGame key={JSON.stringify(g.payload)} {...preview.props} />}
+      </div>
       <h3>Publish</h3>
       <GameButtons id={g.id} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
     </>

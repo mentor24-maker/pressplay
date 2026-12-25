@@ -12,7 +12,7 @@ export default function PicksForm({ stories, initial }) {
         <label key={i} style={{ display: "grid", gap: 4 }}>
           <strong>Slot {i + 1}</strong>
           <select name={`slot${i + 1}`} defaultValue={guid}>
-            <option value="">Choose a story…</option>
+            <option value="">Choose a Story…</option>
             {stories.map((s) => (
               <option key={s.guid} value={s.guid}>{s.title} — {s.source}, {s.ago}</option>
             ))}

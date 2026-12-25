@@ -72,15 +72,11 @@ export default async function AdminSources() {
   const rows = sourceRows(feeds, countBySource(recent.rows), newest.newest);
   return (
     <>
-      <TitleRow title="Sources" note="Every feed we read. A feed with no new story lately is marked quiet. Read-only." />
-      <p className="sub">
-        Every feed in <code>data/feeds.json</code>. A feed with no story added in the last {QUIET_HOURS} hours is
-        marked quiet. Read-only: nothing in this list changes anything.
-      </p>
+      <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet. Nothing here changes anything.`} />
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ textAlign: "left" }}>
-            <th>Outlet</th><th>Category</th><th>Full copy</th><th>Added in 24h</th><th>Newest story published</th><th>Status</th>
+            <th>Outlet</th><th>Category</th><th>Full Copy</th><th>Added in 24h</th><th>Newest Story Published</th><th>Status</th>
           </tr>
         </thead>
         <tbody>

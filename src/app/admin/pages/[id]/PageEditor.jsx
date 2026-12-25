@@ -48,7 +48,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
         <input type="hidden" name="updated_at" value={updatedAt} />
         <input type="hidden" name="blocks" value={JSON.stringify(blocks)} />
         <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Title<input type="text" name="title" value={title} onChange={(e) => setTitle(e.target.value)} style={wide} /></label>
-        <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Address (slug)<input type="text" name="slug" value={slug} onChange={(e) => setSlug(e.target.value)} style={wide} /></label>
+        <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Address (Slug)<input type="text" name="slug" value={slug} onChange={(e) => setSlug(e.target.value)} style={wide} /></label>
 
         <h3>Blocks</h3>
         {blocks.length === 0 && <p className="sub">No blocks yet. Add one below.</p>}
@@ -56,27 +56,27 @@ export default function PageEditor({ page, gameOptions = [] }) {
           <fieldset key={i} style={{ margin: "12px 0" }}>
             <legend>{i + 1}. {BLOCK_LABELS[b.type] || b.type}</legend>
             {b.type === "heading" && (
-              <input type="text" aria-label="Heading text" value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
+              <input type="text" aria-label="Heading Text" value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
             )}
             {b.type === "text" && (
-              <textarea aria-label="Text (a blank line starts a new paragraph)" rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
+              <textarea aria-label="Text (a Blank Line Starts a New Paragraph)" rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
             )}
             {b.type === "button" && (
               <div style={{ display: "grid", gap: 4 }}>
-                <input type="text" aria-label="Button label" placeholder="Label" value={b.label || ""} onChange={(e) => edit(i, { label: e.target.value })} style={wide} />
-                <input type="text" aria-label="Button address" placeholder="/know-your-city or https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} style={wide} />
+                <input type="text" aria-label="Button Label" placeholder="Label" value={b.label || ""} onChange={(e) => edit(i, { label: e.target.value })} style={wide} />
+                <input type="text" aria-label="Button Address" placeholder="/know-your-city or https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} style={wide} />
               </div>
             )}
             {b.type === "game" && (
-              <select aria-label="Game (published games only)" value={String(b.gameId ?? "")} onChange={(e) => edit(i, { gameId: e.target.value })} style={wide}>
-                <option value="">Pick a published game…</option>
+              <select aria-label="Game (Published Games Only)" value={String(b.gameId ?? "")} onChange={(e) => edit(i, { gameId: e.target.value })} style={wide}>
+                <option value="">Pick a Published Game…</option>
                 {gameOptions.map((g) => <option key={g.id} value={String(g.id)}>{g.label}</option>)}
                 {b.gameId && !gameOptions.some((g) => String(g.id) === String(b.gameId)) && <option value={String(b.gameId)}>Game #{b.gameId} (no longer published)</option>}
               </select>
             )}
             {b.type === "headlines" && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <label>How many (1 to {HEADLINES_MAX}){" "}
+                <label>How Many (1 to {HEADLINES_MAX}){" "}
                   <input type="number" min={1} max={HEADLINES_MAX} value={b.count ?? ""} onChange={(e) => edit(i, { count: e.target.value === "" ? "" : Number(e.target.value) })} style={{ width: 70 }} />
                 </label>
                 <label>Category{" "}
@@ -88,8 +88,8 @@ export default function PageEditor({ page, gameOptions = [] }) {
               </div>
             )}
             <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-              <button type="button" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move up</button>
-              <button type="button" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move down</button>
+              <button type="button" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move Up</button>
+              <button type="button" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move Down</button>
               <button type="button" onClick={() => apply(removeBlock(blocks, i))}>Remove</button>
             </div>
           </fieldset>

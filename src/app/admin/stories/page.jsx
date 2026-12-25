@@ -95,7 +95,7 @@ export default async function AdminStories() {
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ textAlign: "left" }}>
-              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on its event</th><th>Public site</th>
+              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on Its Event</th><th>Public Site</th>
             </tr>
           </thead>
           <tbody>

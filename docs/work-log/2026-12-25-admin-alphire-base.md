@@ -14,3 +14,6 @@ A new test in `npm run verify` fails, naming the value, if an admin colour or
 size drifts from the recorded Alphire values, if a style rule could reach the
 public pages, or if a colour is typed straight into an admin file. The new
 `docs/ALPHIRE_UX.md` explains how it works and how to take newer values.
+
+### Review fixes (same day)
+The first review found four things, and all four are fixed. The three game players on a game's "Preview as a Player" section now keep the public look. Side menu links are the shared grey again (a general link rule had been winning over them). Headings, buttons, labels and column names across the admin screens are in the capital letters the rulebook asks for. The Sources page says its one line once instead of twice. This time every admin screen was also opened in a real browser, signed in as an admin and as an editor, against a small local stand-in that answers with made-up data; nothing real was touched.

@@ -21,7 +21,7 @@ export default async function AdminPages() {
       {res.rows && res.rows.length > 0 && (
         <table style={{ borderCollapse: "collapse" }}>
           <thead>
-            <tr><th align="left">Title</th><th align="left">Address</th><th align="left">Status</th><th align="left">Last changed</th></tr>
+            <tr><th align="left">Title</th><th align="left">Address</th><th align="left">Status</th><th align="left">Last Changed</th></tr>
           </thead>
           <tbody>
             {res.rows.map((p) => (

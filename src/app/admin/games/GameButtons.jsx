@@ -35,16 +35,16 @@ function OutcomeForm({ id, status, options, outcome, note }) {
     <form action={run} style={{ display: "grid", gap: 6, marginTop: 8 }}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
-      <label>What happened:{" "}
+      <label>What Happened:{" "}
         <select name="outcome" defaultValue={Number.isInteger(outcome) ? String(outcome) : ""} required>
           <option value="" disabled>Choose…</option>
           {options.map((o, i) => <option key={i} value={i}>{o}</option>)}
         </select>
       </label>
-      <label>One-line note (optional):{" "}
+      <label>One-Line Note (optional):{" "}
         <input type="text" name="note" maxLength={300} defaultValue={note || ""} size={50} />
       </label>
-      <div><button type="submit" className="btn" disabled={pending}>{pending ? "Working…" : Number.isInteger(outcome) ? "Correct the result" : "Record the result"}</button></div>
+      <div><button type="submit" className="btn" disabled={pending}>{pending ? "Working…" : Number.isInteger(outcome) ? "Correct the Result" : "Record the Result"}</button></div>
       <Result state={state} />
     </form>
   );

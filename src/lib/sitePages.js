@@ -27,7 +27,7 @@ export const MAX_SLUG = 60;
 export const MAX_TITLE = 120;
 export const MAX_BLOCKS = 100;
 export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines"];
-export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button link", game: "Game card", headlines: "Latest headlines" };
+export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines" };
 export const HEADLINES_DEFAULT = 5;
 export const HEADLINES_MAX = 10;
 

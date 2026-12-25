@@ -146,7 +146,7 @@
   display: grid;
   gap: var(--space-1);
 }
-.alphire-admin .admin-menu a {
+.alphire-admin .admin-menu a:not(.public-look *) {
   display: block;
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid transparent;
@@ -156,11 +156,11 @@
   font-weight: 400;
   text-decoration: none;
 }
-.alphire-admin .admin-menu a:hover {
+.alphire-admin .admin-menu a:hover:not(.public-look *) {
   background: var(--bg-hover);
   color: var(--ink-primary);
 }
-.alphire-admin .admin-menu a[aria-current="page"] {
+.alphire-admin .admin-menu a[aria-current="page"]:not(.public-look *) {
   background: var(--bg-hover);
   border-left-color: var(--tab-selected);
   color: var(--ink-primary);

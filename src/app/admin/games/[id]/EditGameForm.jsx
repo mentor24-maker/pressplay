@@ -44,8 +44,8 @@ function Fields({ shape, payload, values }) {
       <fieldset key={i} style={{ margin: "12px 0" }}>
         <legend>Headline {i + 1}</legend>
         <p className="sub" style={{ margin: "4px 0" }}>Real headline (not editable): {it.headline}</p>
-        <Text name={`i${i}.blanked`} label="Headline with the blank (keep _____ where the word goes)" defaultValue={it.blanked} values={values} />
-        <Text name={`i${i}.answer`} label="Right answer" defaultValue={it.answer} values={values} />
+        <Text name={`i${i}.blanked`} label="Headline with the Blank (Keep _____ Where the Word Goes)" defaultValue={it.blanked} values={values} />
+        <Text name={`i${i}.answer`} label="Right Answer" defaultValue={it.answer} values={values} />
         <p className="sub" style={{ margin: "4px 0" }}>Wrong options:</p>
         <Options prefix={`i${i}.wrong`} options={it.wrong || []} values={values} />
       </fieldset>
@@ -57,7 +57,7 @@ function Fields({ shape, payload, values }) {
         <Text name="question" label="Question" defaultValue={payload.question} values={values} />
         <p className="sub" style={{ margin: "4px 0" }}>Options:</p>
         <Options prefix="opt" options={payload.options} values={values} />
-        <Text name="answer_date" label="Answer date (YYYY-MM-DD)" defaultValue={payload.answer_date} values={values} />
+        <Text name="answer_date" label="Answer Date (YYYY-MM-DD)" defaultValue={payload.answer_date} values={values} />
       </>
     );
   }

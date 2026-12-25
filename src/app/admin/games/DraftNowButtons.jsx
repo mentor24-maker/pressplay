@@ -18,7 +18,7 @@ function DraftForm({ name, label }) {
 export default function DraftNowButtons({ drafters }) {
   return (
     <section>
-      <p><strong>Draft now:</strong> make a fresh draft by hand. The $10 monthly cap still applies. Daily News Quiz, Know Your City and Fact, Fiction, or Satire make at most one draft a day; What Happens Next? only skips stories it has already asked about, so each press can spend more.</p>
+      <p><strong>Draft Now:</strong> make a fresh draft by hand. The $10 monthly cap still applies. Daily News Quiz, Know Your City and Fact, Fiction, or Satire make at most one draft a day; What Happens Next? only skips stories it has already asked about, so each press can spend more.</p>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
         {drafters.map((d) => <DraftForm key={d.name} name={d.name} label={d.label} />)}
       </div>
