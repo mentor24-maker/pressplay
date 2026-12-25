@@ -76,7 +76,8 @@ export const BODY_WRITE_BATCH = 5;
 
 /** Truncate at a word boundary. */
 export function snippet(text, max = SNIPPET_MAX) {
-  const t = cleanText(text);
+  // WordPress feeds end the excerpt with "The post <title> appeared first on <site>." (PP-79): drop it.
+  const t = cleanText(text).replace(/\s*The post\b.*?\bappeared first on\b[^.]*\.?\s*$/is, "").trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
   return cut.slice(0, cut.lastIndexOf(" ")) + "…";

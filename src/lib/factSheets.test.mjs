@@ -201,6 +201,15 @@ test("an outlet not marked sendToAI is left out of what OpenAI is sent, so its e
   assert.deepEqual(await eventsDueReal(fakeDb(s), new Set(["NPR"])), [], "one allowed outlet is not two");
 });
 
+test("with no outlet allowed, nothing is read from story_bodies; otherwise only allowed outlets are asked for (PP-79)", async () => {
+  const db = fakeDb(seed());
+  assert.deepEqual(await eventsDueReal(db, new Set()), []);
+  assert.equal(db.calls.filter((c) => c.table === "story_bodies").length, 0, "story_bodies is not touched");
+  const db2 = fakeDb(seed());
+  await eventsDueReal(db2, new Set(["NPR", "BBC", "AP"]));
+  assert.ok(db2.calls.some((c) => c.table === "story_bodies"), "bodies are read when outlets are allowed");
+});
+
 test("an event with only one outlet, or stories without full copy, is not due", async () => {
   const s = seed();
   s.story_bodies = s.story_bodies.filter((b) => b.story_guid === "a"); // only NPR has full copy

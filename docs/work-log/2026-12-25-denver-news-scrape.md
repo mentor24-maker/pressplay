@@ -35,3 +35,13 @@ sheets, which need full text from two outlets, stay idle for now, and local
 predictions use snippets. The overview now says this plainly, and its old
 "once that outlet agrees" wording and "12 feeds" counts are corrected (there
 are 18 feeds, 3 with full copy on).
+
+### Rework: clean Westword blurbs, and stop reading every stored article
+
+Two fixes from the second review. Westword's feed ends each blurb with a
+filler line ("The post ... appeared first on Denver Westword."), which showed
+on the home page; that line is now cut off before the blurb is shortened.
+Also, the fact-sheet job used to download every stored article and then throw
+away the ones it was not allowed to send. It now stops at once when no outlet
+is allowed, and otherwise asks the database only for the allowed outlets, so
+it no longer pulls gigabytes of text a month for nothing.

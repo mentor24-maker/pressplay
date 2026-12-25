@@ -351,8 +351,14 @@ export async function spentThisMonth(supabase, now = Date.now()) {
  */
 export async function eventsDue(supabase, aiOk = loadAiAllowedSources()) {
   // Stored text goes to OpenAI only for outlets marked sendToAI (PP-79); the others are left out.
-  const bodies = (await readAll(() => supabase.from("story_bodies").select("story_guid,body,source,fetched_at").order("story_guid", { ascending: true })))
-    .filter((b) => aiOk.has(b.source));
+  // With no outlet allowed, nothing is read at all; otherwise only the allowed outlets' rows are fetched,
+  // not every stored article (the full text is large and this runs many times a day).
+  const names = typeof aiOk[Symbol.iterator] === "function" ? [...aiOk] : null;
+  if (names && !names.length) return [];
+  const bodies = (await readAll(() => {
+    const q = supabase.from("story_bodies").select("story_guid,body,source,fetched_at");
+    return (names ? q.in("source", names) : q).order("story_guid", { ascending: true });
+  })).filter((b) => aiOk.has(b.source));
   if (!bodies.length) return [];
   const guids = bodies.map((b) => b.story_guid);
   const links = await readIn(supabase, "story_events", "story_guid,event_key", "story_guid", guids);
