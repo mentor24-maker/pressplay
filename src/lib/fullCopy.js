@@ -4,7 +4,9 @@
  * THE RULE (PP-3, decided by Dane on 2026-11-09; do not weaken casually):
  * - Full article text is stored ONLY for a feed whose entry in data/feeds.json
  *   says `"fullCopy": { "allowed": true, ... }`. Missing or anything else = off.
- *   A feed is turned on only once that outlet has said yes.
+ *   A feed is turned on only by Dane's choice. Since PP-79 (2026-12-25) he has
+ *   chosen to copy a few Denver outlets without asking them first, as sample
+ *   data; they stay private and robots.txt is still honoured.
  * - It goes in the private `story_bodies` table, which only the server's
  *   service-role key can read. Never the public `stories` table, never the
  *   site, never the public API, never game text shown to players.

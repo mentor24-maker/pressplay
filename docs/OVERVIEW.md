@@ -34,7 +34,7 @@ Most news sites publish an **RSS feed**: a machine-readable list of their
 latest headlines, each with a short summary, a date and a link. PressPlay
 reads those feeds instead of the websites themselves.
 
-The list of feeds lives in one file, `data/feeds.json`. It holds **12 feeds**
+The list of feeds lives in one file, `data/feeds.json`. It holds **18 feeds**
 today, each tagged with a **category** (a short code such as `top` or `tec`):
 
 | Feed | Category |
@@ -49,6 +49,12 @@ today, each tagged with a **category** (a short code such as `top` or `tec`):
 | Variety | Entertainment |
 | ScienceDaily | Science |
 | The Denver Post | Local |
+| Denverite | Local |
+| Colorado Sun | Local |
+| Colorado Public Radio | Local |
+| 9NEWS Denver | Local |
+| KDVR FOX31 Denver | Local |
+| Westword | Local |
 | BBC News Politics | Politics |
 | UPI Odd News | Strange but True |
 
@@ -123,9 +129,13 @@ Since PP-3 (9 November 2026), PressPlay can also keep the **full text** of a
 story, to build neutral fact lists from all sources later. It is never shown
 anywhere. The rules, in `src/lib/fullCopy.js`:
 
-- **Only for outlets that said yes.** Each feed in `data/feeds.json` has a
-  `fullCopy` setting. `allowed` is **off** for all twelve feeds today; it is
-  turned on for an outlet once that outlet agrees.
+- **Only for outlets Dane has switched on.** Each feed in `data/feeds.json`
+  has a `fullCopy` setting, off unless set. Since PP-79 (25 December 2026)
+  Dane chose to copy a few Denver outlets privately **without asking them
+  first**, as sample data while PressPlay has no feed agreements: today
+  Colorado Sun and KDVR FOX31 (page method) and Colorado Public Radio (feed
+  method). The other fifteen feeds are off. Still private, still never
+  published, and robots.txt is still honoured.
 - **Two ways to get it**, chosen per feed by `method`: `"feed"` reads the full
   text the feed itself carries in its `content:encoded` field (some publishers
   offer a full-text feed; the ordinary description is a teaser and is never
