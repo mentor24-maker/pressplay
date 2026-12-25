@@ -5,6 +5,7 @@ import { adminRefusal, LOGIN_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { pageRefusal } from "@/lib/staffRole";
+import TitleRow from "./TitleRow";
 
 /** Returns { refused: <page> } when the page must not show, else { supabase, role } (supabase is null when not connected, if `needDb` is false). Sends anyone without a session to the login page. `page` is the page's key in src/lib/staffRole.js ("dashboard", "today", "stories", "sources", "games", "pages", "users", "players"); a role that may not open it is refused in plain words. */
 export async function adminGate({ page, needDb = true, what = "see this page" } = {}) {
@@ -17,7 +18,7 @@ export async function adminGate({ page, needDb = true, what = "see this page" } 
   const role = await staffRoleOf(user, supabase);
   if (!role && !supabase) return { refused: notConnected(what, true) }; // the staff table cannot be read, so never guess
   const message = pageRefusal(role, page);
-  if (message) return { refused: <><h1>{message}</h1></> };
+  if (message) return { refused: <><TitleRow title="No Access" /><p role="alert">{message}</p></> };
   if (!supabase && needDb) {
     return {
       refused: notConnected(what, true),
@@ -30,7 +31,7 @@ export async function adminGate({ page, needDb = true, what = "see this page" } 
 export function notConnected(what, master = false) {
   return (
     <>
-      <h1>Admin: Supabase is not connected.</h1>
+      <TitleRow title="Supabase Is Not Connected" />
       <p className="sub">
         Set <code>NEXT_PUBLIC_SUPABASE_URL</code>
         {master ? <>, <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code></> : <> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code></>} to {what}.

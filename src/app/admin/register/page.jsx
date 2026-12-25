@@ -3,9 +3,10 @@ import { supabaseSettings } from "@/lib/supabaseServer";
 import { hasInviteLink, INVALID_INVITE_MESSAGE } from "@/lib/staffUsers";
 import { notConnected } from "../gate";
 import RegisterForm from "./RegisterForm";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "PressPlay admin: join", robots: { index: false, follow: false } };
+export const metadata = { title: "PressPlay Admin: Join", robots: { index: false, follow: false } };
 
 export default async function AdminRegister({ searchParams }) {
   const { url, anonKey } = supabaseSettings();
@@ -15,7 +16,7 @@ export default async function AdminRegister({ searchParams }) {
   const type = typeof q?.type === "string" ? q.type : "";
   return (
     <>
-      <h1>Join the PressPlay admin</h1>
+      <TitleRow title="Join the Admin" />
       {hasInviteLink({ token_hash: tokenHash, type }) ? <RegisterForm tokenHash={tokenHash} type={type} /> : <p role="alert"><strong>{INVALID_INVITE_MESSAGE}</strong></p>}
     </>
   );

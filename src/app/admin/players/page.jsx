@@ -3,6 +3,7 @@ import { adminGate } from "../gate";
 import { PlayerButtons } from "./PlayerForms";
 import { buildPlayers } from "@/lib/adminPlayers";
 import { parseAdminEmails } from "@/lib/staffRole";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -37,13 +38,13 @@ export default async function AdminPlayers({ searchParams }) {
     allProfiles(supabase),
     supabase.from("staff").select("user_id"),
   ]);
-  if (profiles.error) return <><h1>Players</h1><p role="alert"><strong>Could not read the players: {profiles.error.message}</strong></p></>;
-  if (staff.error) return <><h1>Players</h1><p role="alert"><strong>Could not read the staff list: {staff.error.message}</strong></p></>;
+  if (profiles.error) return <><TitleRow title="Players" /><p role="alert"><strong>Could not read the players: {profiles.error.message}</strong></p></>;
+  if (staff.error) return <><TitleRow title="Players" /><p role="alert"><strong>Could not read the staff list: {staff.error.message}</strong></p></>;
   let accounts;
   try {
     accounts = await allAccounts(supabase);
   } catch (e) {
-    return <><h1>Players</h1><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
+    return <><TitleRow title="Players" /><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
   }
   const rows = buildPlayers({
     accounts,
@@ -54,8 +55,8 @@ export default async function AdminPlayers({ searchParams }) {
   });
   return (
     <>
-      <h1>Players</h1>
-      <p className="sub">People who registered to play. Blocking stops a player signing in; removing deletes their account for good. Staff are managed on the Users page.</p>
+      <TitleRow title="Players" note="People who registered to play. Staff are managed on the Users page." />
+      <p className="sub">Blocking stops a player signing in; removing deletes their account for good.</p>
       <form method="get" style={{ display: "flex", gap: 8, margin: "12px 0" }}>
         <input type="search" name="q" defaultValue={q} placeholder="Search by name or email" aria-label="Search players" style={{ width: 280 }} />
         <button type="submit">Search</button>
@@ -65,7 +66,7 @@ export default async function AdminPlayers({ searchParams }) {
         <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last sign-in</th><th align="left">Actions</th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} style={{ borderTop: "1px solid #ddd" }}>
+            <tr key={r.id} style={{ borderTop: "1px solid var(--border-light)" }}>
               <td>{r.name}{r.blocked ? " (blocked)" : ""}</td>
               <td>{r.email}</td>
               <td>{when(r.joined)}</td>

@@ -4,7 +4,6 @@
  * contents read-only with "Unpublish it first to edit it." Sign-in is checked
  * in src/proxy.js and ../../gate.jsx; Save and Publish check it again.
  */
-import Link from "next/link";
 import { formatStoryTime } from "@/lib/storyTime";
 import {
   getGame, summarizeGame, actionsFor, editShape, canEdit, NOT_EDITABLE_MESSAGE, TYPE_LABELS, STATUS_LABELS,
@@ -16,6 +15,7 @@ import { previewFor } from "@/lib/gamePreview";
 import KnowYourCityGame from "../../../know-your-city/KnowYourCityGame";
 import FactFictionSatireGame from "../../../fact-fiction-satire/FactFictionSatireGame";
 import WhatHappensNextGame from "../../../what-happens-next/WhatHappensNextGame";
+import TitleRow from "../../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +24,9 @@ export default async function AdminGame({ params }) {
   if (refused) return refused;
   const { id } = await params;
   const res = await getGame(supabase, id);
-  const back = <p><Link href="/admin/games">← All games</Link></p>;
+  const back = <TitleRow title="Game" trail={[["Games", "/admin/games"], ["Game"]]} />;
   if (res.error) return <>{back}<p><strong>Could not read the game:</strong> {res.error}</p></>;
-  if (res.missing) return <>{back}<h1>No such game.</h1></>;
+  if (res.missing) return <TitleRow title="No Such Game" trail={[["Games", "/admin/games"], ["No Such Game"]]} />;
 
   const g = res.game;
   const { title } = summarizeGame(g);
@@ -36,8 +36,7 @@ export default async function AdminGame({ params }) {
   const preview = previewFor(g);
   return (
     <>
-      {back}
-      <h1>{title}</h1>
+      <TitleRow title={title} trail={[["Games", "/admin/games"], [`Game ${g.id}`]]} />
       <div className="meta">
         <span className="chip">Game {g.id}</span>
         <span className="chip">{TYPE_LABELS[g.type] || g.type}</span>
@@ -56,7 +55,7 @@ export default async function AdminGame({ params }) {
         </>
       )}
       {shape && editable && <EditGameForm id={g.id} status={g.status} shape={shape} payload={g.payload} />}
-      <h3>Preview as a player</h3>
+      <h3>Preview as a Player</h3>
       <p className="sub">This is the saved game, played the way a reader sees it. Nothing you do here is saved.{shape && editable ? " Save your changes to see them here." : ""}</p>
       {preview.player === null && <p>{preview.reason}</p>}
       {preview.player === "quiz" && <KnowYourCityGame key={JSON.stringify(g.payload)} {...preview.props} />}

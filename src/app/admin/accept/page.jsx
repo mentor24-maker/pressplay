@@ -3,9 +3,10 @@ import { supabaseSettings } from "@/lib/supabaseServer";
 import { INVALID_INVITE_MESSAGE } from "@/lib/staffUsers";
 import { notConnected } from "../gate";
 import AcceptForm from "./AcceptForm";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "PressPlay admin: accept", robots: { index: false, follow: false } };
+export const metadata = { title: "PressPlay Admin: Accept", robots: { index: false, follow: false } };
 
 export default async function AdminAccept({ searchParams }) {
   const { url, anonKey } = supabaseSettings();
@@ -15,7 +16,7 @@ export default async function AdminAccept({ searchParams }) {
   const type = typeof q?.type === "string" ? q.type : "";
   return (
     <>
-      <h1>Accept your PressPlay staff role</h1>
+      <TitleRow title="Accept Your Staff Role" />
       {tokenHash && type === "recovery" ? <AcceptForm tokenHash={tokenHash} /> : <p role="alert"><strong>{INVALID_INVITE_MESSAGE}</strong></p>}
     </>
   );
