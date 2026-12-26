@@ -16,11 +16,23 @@ import StoryButtons from "./StoryButtons";
 import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
 import TitleRow from "../TitleRow";
+import AdminTable from "../AdminTable";
 
 export const dynamic = "force-dynamic";
 
 const WINDOW_HOURS = 48;
 const LIMIT = 50;
+
+const COLUMNS = [
+  { key: "headline", label: "Headline", long: true },
+  { key: "source", label: "Source" },
+  { key: "published", label: "Published", type: "date" },
+  { key: "category", label: "Category" },
+  { key: "score", label: "Score", type: "number" },
+  { key: "outlets", label: "Outlets on Its Event", type: "number" },
+  { key: "status", label: "Public Site" },
+  { key: "actions", label: "Actions", sortable: false },
+];
 
 /** Run one `.in()` lookup in batches, every page of each; returns { rows } or { failed: {step, error} }. */
 async function inBatches(step, values, query) {
@@ -92,31 +104,34 @@ export default async function AdminStories() {
       <TitleRow title="Stories" note={`The top ${LIMIT} stories of the last ${WINDOW_HOURS} hours, highest score first.`} />
       <p className="sub">Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.</p>
       {stories.length > 0 && (
-        <div className="admin-table-scroll"><table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead>
-            <tr style={{ textAlign: "left" }}>
-              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on Its Event</th><th>Public Site</th>
-            </tr>
-          </thead>
-          <tbody>
-            {stories.map((s) => (
-              <tr key={s.guid} style={{ borderTop: "1px solid var(--border-light)", verticalAlign: "top" }}>
-                <td style={{ padding: "6px 8px 6px 0" }}>
-                  <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
-                </td>
-                <td style={{ padding: "6px 8px" }}>{s.source}</td>
-                <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{formatStoryTime(s.published_at)}</td>
-                <td style={{ padding: "6px 8px" }}>{categoryLabel(s.category)}</td>
-                <td style={{ padding: "6px 8px" }}>{s.attention}</td>
-                <td style={{ padding: "6px 8px" }}>{counts.get(s.guid) ?? 1}</td>
-                <td style={{ padding: "6px 8px" }}>
-                  {s.hidden_at && <p style={{ margin: "0 0 4px" }}><strong>Hidden</strong></p>}
-                  <StoryButtons guid={s.guid} hidden={!!s.hidden_at} title={s.title} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+        <AdminTable
+          columns={COLUMNS}
+          rows={stories.map((s) => ({
+            id: s.guid,
+            values: {
+              headline: s.title,
+              source: s.source,
+              published: Date.parse(s.published_at),
+              category: categoryLabel(s.category),
+              score: s.attention,
+              outlets: counts.get(s.guid) ?? 1,
+              status: s.hidden_at ? "Hidden" : "Public",
+            },
+            cells: {
+              headline: <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>,
+              source: s.source,
+              published: formatStoryTime(s.published_at),
+              category: categoryLabel(s.category),
+              score: s.attention,
+              outlets: counts.get(s.guid) ?? 1,
+              status: s.hidden_at ? <strong>Hidden</strong> : "Public",
+              actions: <StoryButtons guid={s.guid} hidden={!!s.hidden_at} title={s.title} />,
+            },
+          }))}
+          initialSort={{ key: "score", dir: "desc" }}
+          search="Stories"
+          searchScope={`Searches the ${stories.length} stories listed here, not every story stored.`}
+        />
       )}
       {!stories.length && (
         <p>

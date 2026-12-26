@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { playerAction } from "./actions";
 import { useReportedAction, HeldError } from "../MessageStrip";
+import { Trash2 } from "lucide-react";
 import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
 
 export function PlayerButtons({ userId, blocked, who = "" }) {
@@ -14,11 +15,11 @@ export function PlayerButtons({ userId, blocked, who = "" }) {
   // The question closes once the step has started, not on the click: the form must still hold its confirm field when it is sent.
   useEffect(() => { if (pending) setAsking(false); }, [pending]);
   return (
-    <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
+    <form action={action} className="row-form">
       <input type="hidden" name="user_id" value={userId} />
       {asking && <input type="hidden" name="confirm" value="yes" />}
       <button type="submit" name="action" value={blocked ? "unblock" : "block"} className="btn btn-sm" onClick={remember} disabled={pending}>{blocked ? "Unblock" : "Block"}</button>
-      <button type="button" className="btn btn-sm btn-danger" onClick={(e) => { remember(e); setAsking(true); }} disabled={pending}>Remove</button>
+      <button type="button" className="btn btn-sm btn-icon btn-danger" aria-label={`Remove ${who || "this player"}`} title={`Remove ${who || "this player"}`} onClick={(e) => { remember(e); setAsking(true); }} disabled={pending}><Trash2 aria-hidden="true" size={14} strokeWidth={1} /></button>
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}

@@ -253,9 +253,12 @@ export function tagsIn(text, names) {
 const where = (rel, text, at) => `${rel}:${text.slice(0, at).split("\n").length}`;
 const jsxFiles = () => filesUnder(adminDir).filter((f) => f.endsWith(".jsx")).map((f) => [f.slice(adminDir.length + 1), readFileSync(f, "utf8")]);
 /** Button classes an admin button may carry (Alphire UX 3.2 and 3.3). Anything else is a button with no kind. */
-export const BUTTON_CLASSES = ["btn", "btn-primary", "btn-save", "btn-danger", "btn-sm"];
-/** Controls drawn by a rule of their own, listed with the reason (Alphire UX 3.11): file -> why. None today. */
-export const BUTTON_EXCEPTIONS = {};
+/** btn-icon (Alphire UX 3.8, PP-84) only squares a button for an icon with an aria-label; the button still takes a kind. */
+export const BUTTON_CLASSES = ["btn", "btn-primary", "btn-save", "btn-danger", "btn-sm", "btn-icon"];
+/** Controls drawn by a rule of their own, listed with the reason (Alphire UX 3.11): file -> why. */
+export const BUTTON_EXCEPTIONS = {
+  "AdminTable.jsx": "a table heading's sort button draws itself (8.7, PP-84); the Clear button beside the search is checked by src/lib/adminTables.test.mjs",
+};
 
 test("every admin button and button-looking link takes a kind: btn, plus at most one of btn-primary, btn-save, btn-danger", () => {
   const bad = [];
@@ -308,7 +311,7 @@ test("Save, Publish, Approve and Publish, Record the Result and Send Invite are 
   want("users/UserForms.jsx", "Send Invite", "green");
   want("users/UserForms.jsx", "Remove Access", "red");
   want("users/UserForms.jsx", "Change", "white");
-  want("players/PlayerForms.jsx", "Remove", "red");
+  assert.match(readFileSync(join(adminDir, "players/PlayerForms.jsx"), "utf8"), /className="btn btn-sm btn-icon btn-danger" aria-label=/, "a player's Remove is a red icon button with a name (3.8, PP-84)");
   want("players/PlayerForms.jsx", "Remove Player", "red"); // the dialog's go-ahead (PP-83)
   want("ConfirmDialog.jsx", "Cancel", "white");
   want("stories/StoryButtons.jsx", "Unhide", "white");

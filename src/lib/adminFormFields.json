@@ -28,6 +28,10 @@
   "kind-choice",
   "{`answer-${i}`}"
  ],
+ "games/page.jsx": [
+  "type",
+  "status"
+ ],
  "login/LoginForm.jsx": [
   "next",
   "email",
