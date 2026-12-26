@@ -41,6 +41,14 @@ project; never mixed.
 - Two statuses are Dane's: `Needs your input` and `Ready to launch`. Only
   `ask` may set them, and no loop takes a ticket back out of them.
 
+## The admin's look
+
+The admin screens (`/admin`) follow the Alphire UX rulebook's shared rules in
+PressPlay's own colours, font and corners; the public site does not and must not
+change. Read `docs/ALPHIRE_UX.md` before touching either: the
+admin's values live in `src/app/admin/admin.css` under the `.alphire-admin` class
+only, and `npm run verify` checks them.
+
 ## Loop rules
 
 1. **`main` never changes unchecked.** Branches, pull requests, a green

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { adminGate } from "../../gate";
 import NewGameForm from "./NewGameForm";
+import TitleRow from "../../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +15,7 @@ export default async function NewGame() {
   if (refused) return refused;
   return (
     <>
-      <p><Link href="/admin/games">← All games</Link></p>
-      <h1>New game</h1>
-      <p className="sub">Write a quiz yourself. It saves as a draft; publish it from its page.</p>
+      <TitleRow title="New Game" trail={[["Games", "/admin/games"], ["New Game"]]} note="Write a quiz yourself. It saves as a draft; publish it from its page." />
       <NewGameForm />
     </>
   );

@@ -1,0 +1,311 @@
+/*
+ * The admin screens' look (PP-80): the Alphire UX shared values (sizes, spacing)
+ * in PressPlay's own colours, font and corners, set on the admin frame only. Every rule starts with .alphire-admin (never :root, never a bare
+ * tag): Next.js keeps a loaded stylesheet when a reader moves to a public page,
+ * and the public site has a brand of its own. docs/ALPHIRE_UX.md says where the
+ * values come from and how to take newer ones; src/lib/alphireUx.test.mjs checks
+ * them. .public-look marks public-site content drawn inside the admin (the page
+ * preview): the rules below leave it alone.
+ */
+
+/* alphire-ux tokens: begin (the shared values, generated from alphire-ux css/tokens.css; never edited by hand) */
+.alphire-admin {
+  --text-xs: 0.75rem;
+  --text-sm: 0.82rem;
+  --text-base: 0.9rem;
+  --text-md: 1rem;
+  --text-lg: 1.1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2rem;
+  --text-4xl: 2.875rem;
+  --text-code: 0.9em;
+  --page-title-size: var(--text-2xl);
+  --page-desc-size: var(--text-sm);
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --btn-height: 32px;
+  --btn-height-sm: 24px;
+  --btn-pad-x: 0.875rem;
+  --btn-pad-x-sm: 0.625rem;
+  --icon-btn-size: var(--btn-height);
+  --icon-btn-size-sm: var(--btn-height-sm);
+  --field-w-number: calc(6ch + 2rem);
+  --field-w-short: calc(24ch + 2rem);
+  --field-w-long: calc(48ch + 2rem);
+  --field-pad-y: calc(0.55rem - 2px);
+  --field-pad-x: 0.75rem;
+  --field-label-min: 140px;
+  --field-label-max: 16rem;
+  --table-head-pad-y: calc(0.65rem - 2px);
+  --table-row-pad-y: 0.5rem;
+  --table-cell-pad-x: 0.85rem;
+}
+/* alphire-ux tokens: end */
+
+/* PressPlay look: begin (this app's own colours, font and corners, under the shared names; docs/ALPHIRE_UX.md) */
+.alphire-admin {
+  --font-sans: var(--font-body), Inter, system-ui, sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+  --ink-primary: var(--navy);
+  --ink-secondary: var(--muted);
+  --ink-muted: var(--muted);
+  --ink-warning: #b45309;
+  --ink-error: var(--btn-danger-flat);
+  --link-ink: var(--blue-deep);
+  --border-light: var(--line);
+  --border-strong: #b8c6d0;
+  --border-black: var(--navy);
+  --bg-page: var(--paper);
+  --bg-surface: var(--card);
+  --bg-input: var(--card);
+  --bg-hover: var(--blue-soft);
+  --status-ok: #16a34a;
+  --status-ok-bg: #dcfce7;
+  --status-ok-ink: #15803d;
+  --status-warn: #d97706;
+  --status-warn-bg: #fef3c7;
+  --status-warn-ink: var(--ink-warning);
+  --focus-ring-color: var(--blue);
+  --tab-selected: var(--blue);
+  --mark-bg: #fff3b0;
+  --btn-text: #ffffff;
+  --btn-green: #15803d;
+  --btn-green-hover: #166534;
+  --btn-green-disabled: #a7cdb4;
+  --btn-blue: var(--blue);
+  --btn-blue-hover: var(--blue-deep);
+  --btn-blue-disabled: #a9bdf5;
+  --btn-danger-flat: #cc0000;
+  --btn-danger-flat-hover: #a30000;
+  --btn-danger-flat-disabled: #ccaaaa;
+  --btn-secondary-bg: var(--bg-surface);
+  --btn-secondary-ink: var(--ink-primary);
+  --btn-secondary-border: var(--border-strong);
+  --btn-secondary-hover-bg: var(--bg-hover);
+  --btn-secondary-hover-border: var(--ink-secondary);
+  --btn-secondary-disabled-ink: #94a3b8;
+  --btn-secondary-disabled-border: var(--border-light);
+  --message-success: #2f855a;
+  --message-error: #c53030;
+  --message-info: var(--blue);
+  --table-head-bg: var(--navy);
+  --table-head-ink: #ffffff;
+  --table-filter-bg: var(--blue-soft);
+  --table-filter-ink: var(--blue-deep);
+  --radius-sm: 6px;
+  --radius-input: 8px;
+  --radius-btn: 10px;
+  --radius-container: 16px;
+  --radius-pill: 999px;
+}
+/* PressPlay look: end */
+
+/* The frame: PressPlay's font and navy text on its paper page (sizes from Alphire UX 2.5). */
+.alphire-admin {
+  background: var(--bg-page);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+  padding-block: var(--space-2) var(--space-7);
+}
+.alphire-admin .admin-frame {
+  display: flex;
+  gap: var(--space-6);
+  align-items: flex-start;
+}
+.alphire-admin .admin-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Public-site content shown inside the admin keeps its public look. */
+.alphire-admin .public-look {
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: auto;
+}
+
+/* The side menu (shared colours; the open page is marked). */
+.alphire-admin .admin-menu {
+  width: 10rem;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-light);
+  padding: var(--space-5) var(--space-4) var(--space-5) 0;
+}
+.alphire-admin .admin-menu ul {
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+.alphire-admin .admin-menu a:not(.public-look *) {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-input);
+  color: var(--ink-secondary);
+  font-size: var(--text-base);
+  font-weight: 400;
+  text-decoration: none;
+}
+.alphire-admin .admin-menu a:hover:not(.public-look *) {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+.alphire-admin .admin-menu a[aria-current="page"]:not(.public-look *) {
+  background: var(--bg-hover);
+  border-left-color: var(--tab-selected);
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+.alphire-admin .admin-menu form {
+  margin-top: var(--space-5);
+}
+
+/* The title row (Alphire UX 4.1 to 4.4): trail, title with the buttons at the right, at most one line under it. */
+.alphire-admin .admin-titlerow {
+  margin-bottom: var(--space-5);
+}
+.alphire-admin .admin-trail {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+.alphire-admin .admin-trail ol {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.alphire-admin .admin-trail li + li::before {
+  content: "\203A";
+  margin-right: var(--space-2);
+}
+.alphire-admin .admin-titlebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.alphire-admin .admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+.alphire-admin .admin-note {
+  color: var(--ink-secondary);
+  font-size: var(--page-desc-size);
+  margin: var(--space-1) 0 0;
+}
+
+/* Headings (4.1, 4.4). The page title is the only h1 a screen has. */
+.alphire-admin h1:not(.public-look *) {
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--page-title-size);
+  font-weight: 800;
+  letter-spacing: normal;
+  line-height: var(--leading-tight);
+  margin: 0 0 var(--space-4);
+}
+.alphire-admin .admin-titlebar h1:not(.public-look *) {
+  margin: 0;
+}
+.alphire-admin h2:not(.public-look *) {
+  color: var(--ink-primary);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: var(--leading-tight);
+  margin: var(--space-6) 0 var(--space-3);
+}
+.alphire-admin h3:not(.public-look *) {
+  color: var(--ink-primary);
+  font-size: var(--text-base);
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: var(--leading-tight);
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+/* Reaching past globals.css: its .sub, links, .btn, .story, .chip, .meta, .setup and focus ring, inside the admin only. */
+.alphire-admin .sub:not(.public-look *) {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-4);
+}
+.alphire-admin a:not(.public-look *) {
+  color: var(--link-ink);
+}
+.alphire-admin :focus-visible:not(.public-look *) {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.alphire-admin .btn:not(.public-look *) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--btn-height);
+  padding: 0 var(--btn-pad-x);
+  background: var(--btn-secondary-bg);
+  border: 1px solid var(--btn-secondary-border);
+  border-radius: var(--radius-btn);
+  color: var(--btn-secondary-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+.alphire-admin .btn:not(.public-look *):hover {
+  background: var(--btn-secondary-hover-bg);
+  border-color: var(--btn-secondary-hover-border);
+}
+.alphire-admin .story:not(.public-look *) {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-input);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+}
+.alphire-admin .meta:not(.public-look *) {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.alphire-admin .chip:not(.public-look *) {
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: normal;
+  padding: 0 var(--space-3);
+  text-transform: none;
+}
+.alphire-admin .setup:not(.public-look *) {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-input);
+  margin-top: var(--space-5);
+  padding: var(--space-5);
+}
+.alphire-admin code:not(.public-look *) {
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+}

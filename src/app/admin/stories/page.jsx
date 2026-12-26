@@ -15,6 +15,7 @@ import { formatStoryTime } from "@/lib/storyTime";
 import StoryButtons from "./StoryButtons";
 import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export default async function AdminStories() {
     const { step, error } = res.failed;
     return (
       <>
-        <h1>Admin: a query failed.</h1>
+        <TitleRow title="Query Failed" />
         <p className="sub">
           The app reached Supabase at <code>{host}</code> but could not {step}.
         </p>
@@ -88,20 +89,18 @@ export default async function AdminStories() {
   const { stories, counts } = res;
   return (
     <>
-      <h1>Top stories, last {WINDOW_HOURS} hours</h1>
-      <p className="sub">
-        Up to {LIMIT} stories, highest score first. Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.
-      </p>
+      <TitleRow title="Stories" note={`The top ${LIMIT} stories of the last ${WINDOW_HOURS} hours, highest score first.`} />
+      <p className="sub">Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.</p>
       {stories.length > 0 && (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ textAlign: "left" }}>
-              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on its event</th><th>Public site</th>
+              <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on Its Event</th><th>Public Site</th>
             </tr>
           </thead>
           <tbody>
             {stories.map((s) => (
-              <tr key={s.guid} style={{ borderTop: "1px solid #ddd", verticalAlign: "top" }}>
+              <tr key={s.guid} style={{ borderTop: "1px solid var(--border-light)", verticalAlign: "top" }}>
                 <td style={{ padding: "6px 8px 6px 0" }}>
                   <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
                 </td>

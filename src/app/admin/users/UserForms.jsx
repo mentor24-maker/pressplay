@@ -17,7 +17,7 @@ export function InviteForm() {
       <label>Role<br />
         <select name="role" defaultValue="editor"><option value="editor">Editor</option><option value="admin">Admin</option></select>
       </label>
-      <button type="submit" disabled={pending}>{pending ? "Inviting…" : "Send invite"}</button>
+      <button type="submit" disabled={pending}>{pending ? "Inviting…" : "Send Invite"}</button>
       <Result state={state} />
     </form>
   );
@@ -40,7 +40,7 @@ export function RemoveForm({ userId }) {
   return (
     <form action={action} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
       <input type="hidden" name="user_id" value={userId} />
-      <button type="submit" disabled={pending}>Remove access</button>
+      <button type="submit" disabled={pending}>Remove Access</button>
       <Result state={state} />
     </form>
   );

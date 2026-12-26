@@ -21,25 +21,18 @@ export default function AdminMenu({ role = null }) {
   if (path === "/admin/login" || path === "/admin/register") return null; // the sign-in and invite pages have no menu
   const current = (href) => (href === "/admin" ? path === "/admin" : path === href || path.startsWith(href + "/"));
   return (
-    <nav aria-label="Admin" style={{ width: 160, flexShrink: 0, borderRight: "1px solid #ddd", padding: "16px 12px 16px 0" }}>
-      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4 }}>
+    <nav aria-label="Admin" className="admin-menu">
+      <ul>
         {menuFor(role, LINKS).map(([label, href]) => (
           <li key={href}>
-            <Link
-              href={href}
-              aria-current={current(href) ? "page" : undefined}
-              style={{
-                display: "block", padding: "6px 10px", borderRadius: 6, textDecoration: "none",
-                fontWeight: current(href) ? 700 : 400, background: current(href) ? "#E8ECF8" : "transparent",
-              }}
-            >
+            <Link href={href} aria-current={current(href) ? "page" : undefined}>
               {label}
             </Link>
           </li>
         ))}
       </ul>
-      <form action={signOut} style={{ marginTop: 16 }}>
-        <button type="submit">Sign out</button>
+      <form action={signOut}>
+        <button type="submit" className="btn">Sign Out</button>
       </form>
     </nav>
   );

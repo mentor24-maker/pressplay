@@ -3,6 +3,7 @@ import { adminGate } from "../gate";
 import { InviteForm, RoleForm, RemoveForm } from "./UserForms";
 import { currentUser } from "@/lib/supabaseServer";
 import { staffState } from "@/lib/staffUsers";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -24,17 +25,16 @@ export default async function AdminUsers({ searchParams }) {
   const me = await currentUser();
   const done = (await searchParams)?.done;
   const { data: rows, error } = await supabase.from("staff").select("user_id, role, created_at").order("created_at", { ascending: true });
-  if (error) return <><h1>Users</h1><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
+  if (error) return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
   let accounts;
   try {
     accounts = await accountsById(supabase);
   } catch (e) {
-    return <><h1>Users</h1><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
+    return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
   }
   return (
     <>
-      <h1>Users</h1>
-      <p className="sub">Staff who can use the admin. There is no open sign-up: a person joins only when an admin invites them here.</p>
+      <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />
       {done === "removed" && <p role="status">Access removed. Their account stays, but every admin page now refuses them.</p>}
       <table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
@@ -43,7 +43,7 @@ export default async function AdminUsers({ searchParams }) {
             const account = accounts.get(r.user_id);
             const mine = me?.id === r.user_id;
             return (
-              <tr key={r.user_id} style={{ borderTop: "1px solid #ddd" }}>
+              <tr key={r.user_id} style={{ borderTop: "1px solid var(--border-light)" }}>
                 <td>{account?.email || "(account not found)"}{mine ? " (you)" : ""}</td>
                 <td>{r.role}</td>
                 <td>{staffState(account)}</td>
@@ -57,7 +57,7 @@ export default async function AdminUsers({ searchParams }) {
         </tbody>
       </table>
       {!(rows || []).length && <p className="sub">No staff rows yet. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
-      <h2>Invite someone</h2>
+      <h2>Invite Someone</h2>
       <InviteForm />
     </>
   );

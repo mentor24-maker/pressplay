@@ -4,9 +4,10 @@ import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { safeNext } from "@/lib/adminAuth";
 import { notConnected } from "../gate";
 import LoginForm from "./LoginForm";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "PressPlay admin sign-in", robots: { index: false, follow: false } };
+export const metadata = { title: "PressPlay Admin Sign In", robots: { index: false, follow: false } };
 
 export default async function AdminLogin({ searchParams }) {
   const { url, anonKey } = supabaseSettings();
@@ -16,7 +17,7 @@ export default async function AdminLogin({ searchParams }) {
   if (await currentUser()) redirect(target);
   return (
     <>
-      <h1>Staff sign-in</h1>
+      <TitleRow title="Staff Sign In" />
       <LoginForm next={target} />
     </>
   );

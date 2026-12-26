@@ -4,6 +4,7 @@ import { formatStoryTime } from "@/lib/storyTime";
 import { listPages } from "@/lib/sitePages";
 import { adminGate } from "../gate";
 import NewPageForm from "./NewPageForm";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +14,14 @@ export default async function AdminPages() {
   const res = await listPages(supabase);
   return (
     <>
-      <h1>Pages</h1>
+      <TitleRow title="Pages" />
       <NewPageForm />
       {res.error && <p><strong>Could not read the pages:</strong> {res.error}</p>}
       {res.rows && res.rows.length === 0 && <p className="sub">No pages yet. Make one above.</p>}
       {res.rows && res.rows.length > 0 && (
         <table style={{ borderCollapse: "collapse" }}>
           <thead>
-            <tr><th align="left">Title</th><th align="left">Address</th><th align="left">Status</th><th align="left">Last changed</th></tr>
+            <tr><th align="left">Title</th><th align="left">Address</th><th align="left">Status</th><th align="left">Last Changed</th></tr>
           </thead>
           <tbody>
             {res.rows.map((p) => (

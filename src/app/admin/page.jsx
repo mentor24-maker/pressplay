@@ -17,9 +17,10 @@ import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
 import { publicGamePages } from "@/lib/publicGamePages";
 import { checkSetup, SETUP_TABLES } from "@/lib/setupCheck";
 import { adminGate } from "./gate";
+import TitleRow from "./TitleRow";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "PressPlay admin", robots: { index: false, follow: false } };
+export const metadata = { title: "PressPlay Admin", robots: { index: false, follow: false } };
 
 const NEWEST = 5;
 
@@ -93,26 +94,26 @@ export default async function AdminDashboard() {
 
   return (
     <>
-      <h1>Dashboard</h1>
+      <TitleRow title="Dashboard" />
 
-      <h2>Drafts waiting</h2>
+      <h2>Drafts Waiting</h2>
       {drafts.error ? <Failed what="the drafts" error={drafts.error} /> : (
-        <p><strong>{drafts.count ?? 0}</strong> · <Link href="/admin/games?status=draft">Open drafts</Link></p>
+        <p><strong>{drafts.count ?? 0}</strong> · <Link href="/admin/games?status=draft">Open Drafts</Link></p>
       )}
 
-      <h2>Results due</h2>
+      <h2>Results Due</h2>
       {due.error ? <Failed what="the results due" error={due.error} /> : (
-        <p><strong>{due.count ?? 0}</strong> past their decision date with no result · <Link href="/admin/games?type=predict&status=published">Record results</Link></p>
+        <p><strong>{due.count ?? 0}</strong> past their decision date with no result · <Link href="/admin/games?type=predict&status=published">Record Results</Link></p>
       )}
 
-      <h2>Games published today</h2>
+      <h2>Games Published Today</h2>
       {today.error ? <Failed what="today's games" error={today.error} /> : (
         <p><strong>{today.count ?? 0}</strong> since midnight Mountain time · <Link href="/admin/games">Open Games</Link></p>
       )}
 
       {ai && (
         <>
-          <h2>AI spend this month</h2>
+          <h2>AI Spend This Month</h2>
           {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
             <>
               <p><strong>${ai.spent.toFixed(2)} of ${MONTHLY_CAP_USD.toFixed(2)}</strong> spent ({Math.round((ai.spent / MONTHLY_CAP_USD) * 100)}%)</p>
@@ -125,7 +126,7 @@ export default async function AdminDashboard() {
 
       {runs && (
         <>
-          <h2>Game drafters today</h2>
+          <h2>Game Drafters Today</h2>
           {runs.error ? (
             <p><strong>Could not read the drafter runs:</strong> {schemaHint(runs.error) || runs.error.message}</p>
           ) : (
@@ -133,7 +134,7 @@ export default async function AdminDashboard() {
               {runs.lines.map((l) => (
                 <li key={l.drafter}>
                   <code>{l.drafter}</code> · {l.ranAt ? `${formatStoryTime(l.ranAt)} · ` : ""}
-                  {l.outcome === "failed" ? <strong style={{ color: "#b00020" }}>{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
+                  {l.outcome === "failed" ? <strong style={{ color: "var(--ink-error)" }}>{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
                     : <>{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}{l.summary ? `: ${l.summary}` : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}</>}
                 </li>
               ))}
@@ -144,30 +145,30 @@ export default async function AdminDashboard() {
 
       {tables && (
         <>
-          <h2>Setup check</h2>
+          <h2>Setup Check</h2>
           <ul>
             {checkSetup(process.env).map((k) => (
               <li key={k.name}>
                 <code>{k.name}</code> ·{" "}
-                {k.set ? "set" : <strong style={{ color: "#b00020" }}>missing: {k.breaks}</strong>}
+                {k.set ? "set" : <strong style={{ color: "var(--ink-error)" }}>missing: {k.breaks}</strong>}
               </li>
             ))}
             {tables.map((t) => (
               <li key={t.table}>
                 <code>{t.table}</code> table ·{" "}
-                {t.error ? <strong style={{ color: "#b00020" }}>could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
+                {t.error ? <strong style={{ color: "var(--ink-error)" }}>could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
               </li>
             ))}
           </ul>
         </>
       )}
 
-      <h2>Public game pages</h2>
+      <h2>Public Game Pages</h2>
       <ul>
         {pages.map((p) => (
           <li key={p.slug}>
             <Link href={p.href}>{p.name}</Link> ·{" "}
-            {p.error ? <strong style={{ color: "#b00020" }}>Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
+            {p.error ? <strong style={{ color: "var(--ink-error)" }}>Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
               : p.playing ? (
                 <>
                   <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
@@ -175,13 +176,13 @@ export default async function AdminDashboard() {
                   {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
                 </>
               ) : (
-                <strong style={{ color: "#b00020" }}>Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open drafts</Link></strong>
+                <strong style={{ color: "var(--ink-error)" }}>Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open Drafts</Link></strong>
               )}
           </li>
         ))}
       </ul>
 
-      <h2>Newest stories</h2>
+      <h2>Newest Stories</h2>
       {newest.error ? <Failed what="the newest stories" error={newest.error} /> : (
         <>
           {!(newest.data || []).length && <p className="sub">No stories yet.</p>}

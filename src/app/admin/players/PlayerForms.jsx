@@ -13,7 +13,7 @@ export function PlayerButtons({ userId, blocked }) {
         <>
           <input type="hidden" name="confirm" value="yes" />
           <span>Remove for good?</span>
-          <button type="submit" name="action" value="remove" disabled={pending}>Yes, remove</button>
+          <button type="submit" name="action" value="remove" disabled={pending}>Yes, Remove</button>
           <button type="button" onClick={() => setConfirming(false)} disabled={pending}>Cancel</button>
         </>
       ) : (

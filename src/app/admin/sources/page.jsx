@@ -13,6 +13,7 @@ import { formatStoryTime } from "@/lib/storyTime";
 import { countBySource, sourceRows, QUIET_HOURS, QUIET_MESSAGE } from "@/lib/adminSources";
 import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
+import TitleRow from "../TitleRow";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export default async function AdminSources() {
     const { step, error } = failed;
     return (
       <>
-        <h1>Admin: a query failed.</h1>
+        <TitleRow title="Query Failed" />
         <p className="sub">
           The app reached Supabase at <code>{host}</code> but could not {step}.
         </p>
@@ -71,20 +72,16 @@ export default async function AdminSources() {
   const rows = sourceRows(feeds, countBySource(recent.rows), newest.newest);
   return (
     <>
-      <h1>Sources</h1>
-      <p className="sub">
-        Every feed in <code>data/feeds.json</code>. A feed with no story added in the last {QUIET_HOURS} hours is
-        marked quiet. Read-only: nothing in this list changes anything.
-      </p>
+      <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet. Nothing here changes anything.`} />
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ textAlign: "left" }}>
-            <th>Outlet</th><th>Category</th><th>Full copy</th><th>Added in 24h</th><th>Newest story published</th><th>Status</th>
+            <th>Outlet</th><th>Category</th><th>Full Copy</th><th>Added in 24h</th><th>Newest Story Published</th><th>Status</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.name} style={{ borderTop: "1px solid #ddd", verticalAlign: "top", background: r.quiet ? "#FFF3CD" : "transparent" }}>
+            <tr key={r.name} style={{ borderTop: "1px solid var(--border-light)", verticalAlign: "top", background: r.quiet ? "var(--status-warn-bg)" : "transparent" }}>
               <td style={{ padding: "6px 8px 6px 4px" }}>{r.name}</td>
               <td style={{ padding: "6px 8px" }}>{categoryLabel(r.category)}</td>
               <td style={{ padding: "6px 8px" }}>{r.fullCopyAllowed ? "Allowed" : "Not allowed"}</td>

@@ -54,28 +54,28 @@ export default function NewGameForm() {
             <span>Question</span>
             <input type="text" value={q.question} onChange={(e) => setQ(i, { question: e.target.value })} style={wide} />
           </label>
-          <p className="sub" style={{ margin: "4px 0" }}>Choices (mark the right one):</p>
+          <p className="sub" style={{ margin: "4px 0" }}>Choices (Mark the Right One):</p>
           {q.options.map((o, j) => (
             <div key={j} style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }}>
               <input type="radio" name={`answer-${i}`} checked={q.answer === j} onChange={() => setQ(i, { answer: j })} aria-label={`Choice ${j + 1} is the right answer`} />
               <input type="text" value={o} onChange={(e) => setOpt(i, j, e.target.value)} aria-label={`Choice ${j + 1}`} style={wide} />
-              <button type="button" className="btn" onClick={() => removeOpt(i, j)} aria-label={`Remove choice ${j + 1}`}>Remove</button>
+              <button type="button" className="btn" onClick={() => removeOpt(i, j)} aria-label={`Remove Choice ${j + 1}`}>Remove</button>
             </div>
           ))}
-          <p><button type="button" className="btn" onClick={() => addOpt(i)}>Add a choice</button></p>
+          <p><button type="button" className="btn" onClick={() => addOpt(i)}>Add a Choice</button></p>
           <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
             <span>Explanation</span>
             <textarea value={q.explanation} rows={2} onChange={(e) => setQ(i, { explanation: e.target.value })} style={wide} />
           </label>
           <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
-            <span>Story link (starts with http:// or https://)</span>
+            <span>Story Link (Starts with http:// or https://)</span>
             <input type="text" value={q.url} onChange={(e) => setQ(i, { url: e.target.value })} style={wide} />
           </label>
-          <button type="button" className="btn" onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))}>Remove question {i + 1}</button>
+          <button type="button" className="btn" onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))}>Remove Question {i + 1}</button>
         </fieldset>
       ))}
-      <p><button type="button" className="btn" onClick={() => setQuestions((qs) => [...qs, blankQuestion()])}>Add a question</button></p>
-      <button type="submit" className="btn" disabled={pending}>{pending ? "Saving…" : "Save as draft"}</button>
+      <p><button type="button" className="btn" onClick={() => setQuestions((qs) => [...qs, blankQuestion()])}>Add a Question</button></p>
+      <button type="submit" className="btn" disabled={pending}>{pending ? "Saving…" : "Save as Draft"}</button>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
     </form>
   );

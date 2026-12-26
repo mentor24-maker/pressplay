@@ -11,7 +11,7 @@ export default function LoginForm({ next }) {
       <label>Email<br /><input type="email" name="email" required autoComplete="username" style={{ width: "100%" }} /></label>
       <label>Password<br /><input type="password" name="password" required autoComplete="current-password" style={{ width: "100%" }} /></label>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
-      <button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
+      <button type="submit" disabled={pending}>{pending ? "Signing In…" : "Sign In"}</button>
     </form>
   );
 }

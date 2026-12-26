@@ -32,8 +32,8 @@ function Fields({ shape, payload, values }) {
     return payload.questions.map((q, i) => (
       <fieldset key={i} style={{ margin: "12px 0" }}>
         <legend>Question {i + 1}</legend>
-        <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (the place is hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Options (mark the right one):</p>
+        <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (The Place Is Hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
+        <p className="sub" style={{ margin: "4px 0" }}>Options (Mark the Right One):</p>
         <Options prefix={`q${i}.opt`} options={q.options || []} answer={q.answer} answerName={`q${i}.answer`} values={values} />
         {!(typeof q.question !== "string" && typeof q.clue === "string") && <Text name={`q${i}.explanation`} label="Explanation" defaultValue={q.explanation} rows={2} values={values} />}
       </fieldset>
@@ -44,8 +44,8 @@ function Fields({ shape, payload, values }) {
       <fieldset key={i} style={{ margin: "12px 0" }}>
         <legend>Headline {i + 1}</legend>
         <p className="sub" style={{ margin: "4px 0" }}>Real headline (not editable): {it.headline}</p>
-        <Text name={`i${i}.blanked`} label="Headline with the blank (keep _____ where the word goes)" defaultValue={it.blanked} values={values} />
-        <Text name={`i${i}.answer`} label="Right answer" defaultValue={it.answer} values={values} />
+        <Text name={`i${i}.blanked`} label="Headline with the Blank (Keep _____ Where the Word Goes)" defaultValue={it.blanked} values={values} />
+        <Text name={`i${i}.answer`} label="Right Answer" defaultValue={it.answer} values={values} />
         <p className="sub" style={{ margin: "4px 0" }}>Wrong options:</p>
         <Options prefix={`i${i}.wrong`} options={it.wrong || []} values={values} />
       </fieldset>
@@ -57,7 +57,7 @@ function Fields({ shape, payload, values }) {
         <Text name="question" label="Question" defaultValue={payload.question} values={values} />
         <p className="sub" style={{ margin: "4px 0" }}>Options:</p>
         <Options prefix="opt" options={payload.options} values={values} />
-        <Text name="answer_date" label="Answer date (YYYY-MM-DD)" defaultValue={payload.answer_date} values={values} />
+        <Text name="answer_date" label="Answer Date (YYYY-MM-DD)" defaultValue={payload.answer_date} values={values} />
       </>
     );
   }
@@ -74,7 +74,7 @@ function Fields({ shape, payload, values }) {
     <div key={i} style={{ margin: "10px 0" }}>
       {h.answer === "fact"
         ? <p>Headline {i + 1} (real, not editable): {h.headline}</p>
-        : <Text name={`h${i}.headline`} label={`Headline ${i + 1} (${h.answer === "fiction" ? "fiction" : "satire"})`} defaultValue={h.headline} values={values} />}
+        : <Text name={`h${i}.headline`} label={`Headline ${i + 1} (${h.answer === "fiction" ? "Fiction" : "Satire"})`} defaultValue={h.headline} values={values} />}
     </div>
   ));
 }
