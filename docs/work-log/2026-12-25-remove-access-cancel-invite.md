@@ -7,3 +7,5 @@ Now the order is safe. The account is read first, and if that fails nothing is r
 Nothing here has been seen to happen on the live site; the tests carry each failure with made-up people. Finding old offers left behind by past removals: the account list shows `pending_staff_role` in each account's app metadata, so a read-only look through the accounts for that field would find them. That was left out of this change on purpose.
 
 Review sent it back once: Supabase merges an account's private notes instead of replacing them, so the offer is now withdrawn by sending its two fields as empty values, the test stand-in merges the same way, and the "offer is withdrawn" message appears only when an offer really was withdrawn.
+
+Round three: if the last check after removing someone could not be read, the page used to say their staff row was "still there", though it was most likely gone. It now says access was probably removed, could not be confirmed, and to reload and check the list.

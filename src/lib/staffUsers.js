@@ -138,6 +138,11 @@ export async function removeStaffAccess({ supabase, targetId, adminEmailsSetting
   const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
   if (error) return { error: `${gone} (${error.message})` };
   const { data: left, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
-  if (readError || left) return { error: `${gone} The removal could not be confirmed.` };
+  if (left) return { error: `${gone} The removal could not be confirmed.` };
+  if (readError) {
+    // The delete reported success but the check could not be read: the row is most likely gone, so never say it is still there.
+    const offer = withdrew ? " Their waiting staff offer is withdrawn." : "";
+    return { error: `Access was probably removed, but that could not be confirmed (${readError.message}).${offer} Reload the page and check the list.` };
+  }
   return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
 }

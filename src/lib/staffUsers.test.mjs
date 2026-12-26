@@ -163,7 +163,13 @@ test("removeStaffAccess: offer withdrawn but the row stays says exactly that, an
   assert.equal(f.state.account.app_metadata.pending_staff_role, undefined);
   assert.deepEqual(f.state.rows, ["u1"]);
   assert.match((await run(fake({ rowStays: true }))).error, /still there/);
-  assert.match((await run(fake({ readRowError: { message: "x" } }))).error, /still there/);
+  // The last read-back failing is unknown, not "still there": say it was probably removed.
+  const noOffer = (await run(fake({ account: { id: "u1", email: "sam@example.com", app_metadata: {} }, readRowError: { message: "x" } }))).error;
+  assert.match(noOffer, /probably removed.*Reload the page/);
+  assert.doesNotMatch(noOffer, /still there|Nothing was removed|offer is withdrawn/);
+  const withOffer = (await run(fake({ readRowError: { message: "x" } }))).error;
+  assert.match(withOffer, /probably removed.*offer is withdrawn.*Reload the page/);
+  assert.doesNotMatch(withOffer, /still there|Nothing was removed/);
   // Second press: the offer is already gone and nothing fails.
   const again = fake({ account: { id: "u1", email: "sam@example.com", app_metadata: {} } });
   assert.equal((await run(again)).ok, true);
