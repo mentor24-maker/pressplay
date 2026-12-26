@@ -437,5 +437,18 @@ test("every screen has one title row and at most one line under it (4.1, 4.3): a
       assert.ok(m[1].length <= 150, `${rel}: note is ${m[1].length} characters`);
       assert.doesNotMatch(m[1].replace(/\b(e\.g|i\.e)\./g, ""), /[.!?]\s+\S/, `${rel}: note is more than one sentence`);
     }
+    // A note written as a template, note={`...${value}...`}: each ${...} (braces matched) counts as 12 characters, the most a number of hours or a count takes; a longer one is worded as plain text instead.
+    for (const m of text.matchAll(/note=\{`/g)) {
+      let i = m.index + m[0].length, out = "";
+      for (let depth = 0; i < text.length; i++) {
+        const c = text[i];
+        if (depth === 0 && c === "`") break;
+        if (depth === 0 && c === "$" && text[i + 1] === "{") { depth = 1; i++; out += "x".repeat(12); continue; }
+        if (depth > 0) { if (c === "{") depth++; else if (c === "}") depth--; continue; }
+        out += c;
+      }
+      assert.ok(out.length <= 150, `${rel}: note is about ${out.length} characters`);
+      assert.doesNotMatch(out.replace(/\b(e\.g|i\.e)\./g, ""), /[.!?]\s+\S/, `${rel}: note is more than one sentence`);
+    }
   }
 });

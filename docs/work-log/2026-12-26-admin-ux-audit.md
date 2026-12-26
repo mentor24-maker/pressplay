@@ -10,4 +10,12 @@ What changed, in plain words:
 - **One line under each title.** Players and Stories had a second line of help; it was folded into the single line under the title, and every title's line is now one sentence of 150 characters or fewer, checked by a test.
 - `docs/OVERVIEW.md` describes how the admin screens look and behave now.
 
-The public site was not touched. Two things are left for a human look: the screens have not yet been opened in a browser at 1440 and 1024 pixels wide with made-up data, and the "Filters" button the rulebook describes for a bar with too little room is not built (today's bars fit without it).
+After review sent it back, these were fixed:
+
+- **Games' Clear button** now empties both lists (Type and Status), including a pick that was never sent with Filter.
+- **Players' actions** (Block and the red Remove icon) stay in one row at 1024 wide; the name columns' minimum width was lowered so the table fits without scrolling.
+- **Stories' Hide / Unhide** is the small row button, and the bullets in a satire game's card sit inside the card.
+- **The audit table is more honest:** worded row buttons are marked as an exception to 3.10, and the test for one-sentence title lines now also reads the lines written as templates (Stories, Sources, Today's Five).
+- **The screens were opened in a real browser** (a headless one, against a local stand-in with made-up data) at 1440 and 1024 wide, and the public home, Know Your City and a built page produce the same markup as before this series.
+
+The public site was not touched. The "Filters" button the rulebook describes for a bar with too little room is not built (today's bars fit without it).

@@ -23,19 +23,20 @@ export const maxDuration = 300;
 
 /** Two labelled lists and a Clear button. The choice rides in the page's address (?type= and ?status=), because the dashboard links to it. */
 function Filters({ type, status }) {
+  const addressKey = `${type || ""}|${status || ""}`;
   return (
-    // Next's Form sends the lists by client navigation, so the page is not reloaded and the message strip keeps what it shows (Alphire UX: an error is never lost). Each list is keyed on the address, so Clear and the Back button show what the address says, while the Filter button is never rebuilt and keeps the keyboard focus.
+    // Next's Form sends the lists by client navigation, so the page is not reloaded and the message strip keeps what it shows (Alphire UX: an error is never lost). Both lists are keyed on the whole address (type and status together), so a pick that was never sent is dropped when Clear changes either value; so Clear and the Back button show what the address says, while the Filter button is never rebuilt and keeps the keyboard focus.
     <Form action="/admin/games" className="table-tools">
       <label className="field-inline">
         <span>Type</span>
-        <select name="type" key={type || ""} defaultValue={type || ""}>
+        <select name="type" key={addressKey} defaultValue={type || ""}>
           <option value="">All</option>
           {GAME_TYPES.map((v) => <option key={v} value={v}>{TYPE_LABELS[v]}</option>)}
         </select>
       </label>
       <label className="field-inline">
         <span>Status</span>
-        <select name="status" key={status || ""} defaultValue={status || ""}>
+        <select name="status" key={addressKey} defaultValue={status || ""}>
           <option value="">All</option>
           {GAME_STATUSES.map((v) => <option key={v} value={v}>{STATUS_LABELS[v]}</option>)}
         </select>
