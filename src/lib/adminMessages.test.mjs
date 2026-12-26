@@ -244,12 +244,12 @@ test("the sign-in, register and accept pages draw no strip and empty its state",
   assert.match(strip, /\/\^\\\/admin\\\/\(login\|register\|accept\)/);
 });
 
-test("every admin table scrolls inside its own box, so a phone's page never moves sideways and the strip stays on screen", () => {
-  for (const p of files(adminDir).filter((f) => f.endsWith("page.jsx"))) {
-    const text = readFileSync(p, "utf8");
-    const tables = (text.match(/<table\b/g) || []).length;
-    const boxed = (text.match(/<div className="admin-table-scroll"><table\b/g) || []).length;
-    assert.equal(boxed, tables, `${rel(p)}: every <table> sits in admin-table-scroll`);
+test("every admin table scrolls inside its own box, so the page never moves sideways and the strip stays on screen", () => {
+  // Since PP-84 a page draws no <table> of its own: every table is the shared AdminTable, whose wrap scrolls inside itself.
+  for (const p of files(adminDir).filter((f) => f.endsWith(".jsx") && !f.endsWith("AdminTable.jsx"))) {
+    assert.doesNotMatch(readFileSync(p, "utf8"), /<table\b/, `${rel(p)}: draw a table with AdminTable`);
   }
-  assert.match(readFileSync(join(adminDir, "admin.css"), "utf8"), /\.admin-table-scroll\s*\{[^}]*overflow-x:\s*auto/);
+  const table = readFileSync(join(adminDir, "AdminTable.jsx"), "utf8");
+  assert.match(table, /<div className="table-wrap">\s*<table\b/);
+  assert.match(readFileSync(join(adminDir, "admin.css"), "utf8"), /\.table-wrap\s*\{[^}]*overflow:\s*auto/);
 });

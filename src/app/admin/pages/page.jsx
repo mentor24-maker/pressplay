@@ -4,8 +4,16 @@ import { formatStoryTime } from "@/lib/storyTime";
 import { listPages } from "@/lib/sitePages";
 import { adminGate } from "../gate";
 import NewPageForm from "./NewPageForm";
+import AdminTable from "../AdminTable";
 
 export const dynamic = "force-dynamic";
+
+const COLUMNS = [
+  { key: "title", label: "Title", long: true },
+  { key: "address", label: "Address", long: true },
+  { key: "status", label: "Status" },
+  { key: "changed", label: "Last Changed", type: "date" },
+];
 
 export default async function AdminPages() {
   const { refused, supabase } = await adminGate({ page: "pages", what: "see the pages" });
@@ -17,21 +25,21 @@ export default async function AdminPages() {
       {res.error && <p><strong>Could not read the pages:</strong> {res.error}</p>}
       {res.rows && res.rows.length === 0 && <p className="sub">No pages yet: this list would hold every page the page builder has made. Make one above.</p>}
       {res.rows && res.rows.length > 0 && (
-        <div className="admin-table-scroll"><table style={{ borderCollapse: "collapse" }}>
-          <thead>
-            <tr><th align="left">Title</th><th align="left">Address</th><th align="left">Status</th><th align="left">Last Changed</th></tr>
-          </thead>
-          <tbody>
-            {res.rows.map((p) => (
-              <tr key={p.id}>
-                <td style={{ padding: "4px 16px 4px 0" }}><Link href={`/admin/pages/${p.id}`}>{p.title}</Link></td>
-                <td style={{ padding: "4px 16px 4px 0" }}><code>/{p.slug}</code></td>
-                <td style={{ padding: "4px 16px 4px 0" }}>{p.status === "published" ? "Published" : "Draft"}</td>
-                <td style={{ padding: "4px 16px 4px 0" }}>{formatStoryTime(p.updated_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+        <AdminTable
+          columns={COLUMNS}
+          rows={res.rows.map((p) => ({
+            id: p.id,
+            values: { title: p.title, address: `/${p.slug}`, status: p.status === "published" ? "Published" : "Draft", changed: Date.parse(p.updated_at) },
+            cells: {
+              title: <Link href={`/admin/pages/${p.id}`}>{p.title}</Link>,
+              address: <code>/{p.slug}</code>,
+              status: p.status === "published" ? "Published" : "Draft",
+              changed: formatStoryTime(p.updated_at),
+            },
+          }))}
+          initialSort={{ key: "changed", dir: "desc" }}
+          search="Pages"
+        />
       )}
     </>
   );

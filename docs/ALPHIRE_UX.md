@@ -20,10 +20,9 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 1. Capital letters | Titles, headings, the menu, the main buttons and the tab title are in Title Case | PP-80 |
 | 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
+| 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search | PP-84 |
 
-Messages (7) are in (PP-82) and dialogs (9) are in (PP-83), both below. Tables (8) follow in
-a later ticket of the same series. Until they land, the admin's older styles for
-them stay.
+Messages (7) are in (PP-82), dialogs (9) are in (PP-83) and tables (8) are in (PP-84), all below.
 
 ## Where the values live
 
@@ -197,3 +196,45 @@ or `prompt(` any more (`src/lib/adminDialogs.test.mjs` fails if one comes back).
   removal and now Remove Access both need `confirm=yes`.
 - Publish and Hide, which never asked, still do not. Removing a block in the
   page editor is not saved until Save is pressed, so it does not ask.
+
+## Tables (PP-84)
+
+Alphire UX 8.1 to 8.9, 3.8, 3.10 and 10.1 to 10.3. **One shared table**,
+`src/app/admin/AdminTable.jsx`, draws Stories, Sources, Pages, Users and
+Players. No page writes a `<table>` of its own (a test fails if one does).
+
+- **The look (8.1 to 8.4):** a navy heading row with bold white text, left
+  aligned, that stays fixed while the rows scroll, in a `.table-wrap` with a 1px
+  border that scrolls inside itself (at most `max(20rem, 100vh - 10rem)` tall).
+  The page never scrolls sideways. Headings and short cells never break inside a
+  word (`white-space: nowrap` on headings and dates, the sort icon never
+  shrinks); only a column marked `long` (a headline, title, name or email) wraps a
+  40-character word (`overflow-wrap: anywhere`, 10.3) and keeps a 14rem minimum
+  width, so the wrap scrolls inside itself instead of squeezing a column.
+- **Sorting (8.7):** each heading is a button inside its cell, and the cell
+  carries `aria-sort`. A number or date column starts highest or newest first, a
+  text column A to Z; pressing it again flips it. Stories opens highest score
+  first. The rules are in `src/lib/adminTables.js`.
+- **Search (8.6):** Stories, Pages and Users have a search box and a Clear
+  button, in the form Players already had. **Stories' search covers only the 50
+  stories listed, and says so beside the box**; Pages and Users list everything
+  stored, so their search covers all of it. Players keeps its own search (it asks
+  the server, so it covers every player).
+- **A quiet source** (Sources) is marked by the words in its Status cell as well
+  as the pale amber row.
+- **Row actions (3.8, 3.10):** Remove (Players) and Remove Access (Users) are
+  Lucide icons (stroke width 1) in a small square red button with an
+  `aria-label`, in the last column. The class `btn-icon` squares a button, and it
+  still takes a kind.
+- **Games** stays a list of cards in the shared card style. Its type and status
+  links became two labelled lists and a Clear button in a form that sends
+  `?type=` and `?status=`, so the page's address still holds the choice and the
+  dashboard's links still open it filtered.
+- **No `style=""`** on these screens (8.9).
+
+Exceptions (3.11):
+
+- **Publish, Hide, Unhide, Block, Unblock and Change stay small word buttons.**
+  An icon would not make clear which way each one goes.
+- **A heading's sort button draws itself.** `AdminTable.jsx` is listed in
+  `BUTTON_EXCEPTIONS` in `src/lib/alphireUx.test.mjs`, with the reason.
