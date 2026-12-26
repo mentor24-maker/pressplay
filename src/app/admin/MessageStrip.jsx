@@ -1,27 +1,50 @@
 "use client";
 /** The admin's one message strip (PP-82, Alphire UX 7.1 and 7.2). The rules for what shows and when are in src/lib/adminMessages.js; every admin form runs its action through useReportedAction below, and none draws a result of its own (src/lib/adminMessages.test.mjs fails if one does). */
-import { createContext, useActionState, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
+import { createContext, useActionState, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { reduce, emptyState, lastsMs, heldError, withSubject, SAVED_MS } from "@/lib/adminMessages";
 
-const StateContext = createContext(emptyState());
-const DispatchContext = createContext(() => {});
+const StoreContext = createContext(null);
+const idleStore = { dispatch: () => {}, subscribe: () => () => {}, get: emptyState };
 
-/** Wraps the admin frame (layout.jsx); the strip itself is drawn by <MessageStrip /> at the top of the page area. */
+/**
+ * The strip's state lives in a small store of its own, not in a React reducer: React holds every update sent from inside a form's action until that action ends, so a "Drafting…" line sent by the action could not show while the step ran (the second review of PP-82 saw it). A store read with useSyncExternalStore shows each event at once, from anywhere.
+ * Wraps the admin frame (layout.jsx); the strip itself is drawn by <MessageStrip /> at the top of the page area.
+ */
 export function MessageProvider({ children }) {
-  const [state, dispatch] = useReducer(reduce, undefined, emptyState);
+  const store = useMemo(() => {
+    let state = emptyState();
+    const listeners = new Set();
+    return {
+      get: () => state,
+      subscribe: (fn) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      dispatch: (event) => {
+        const next = reduce(state, event);
+        if (next === state) return;
+        state = next;
+        listeners.forEach((fn) => fn());
+      },
+    };
+  }, []);
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
   const current = state.current;
   const ms = lastsMs(current);
   const seq = current?.seq;
   useEffect(() => {
     if (ms === null || seq === undefined) return undefined;
-    const timer = setTimeout(() => dispatch({ type: "expire", seq }), ms);
+    const timer = setTimeout(() => store.dispatch({ type: "expire", seq }), ms);
     return () => clearTimeout(timer);
-  }, [seq, ms]);
-  return (
-    <DispatchContext.Provider value={dispatch}>
-      <StateContext.Provider value={state}>{children}</StateContext.Provider>
-    </DispatchContext.Provider>
-  );
+  }, [seq, ms, store]);
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+}
+
+/** The strip's state (redrawing when it changes) and the one way to send it an event. */
+function useStrip() {
+  const store = useContext(StoreContext) || idleStore;
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return [state, store.dispatch];
 }
 
 /** A Save's small card (Alphire UX 7.2): nothing to close, it fades by itself and goes after three seconds. */
@@ -36,8 +59,7 @@ function SavedCard({ text }) {
 
 /** The strip: in the page's normal flow (never floating over the work) and kept at the top of the page area while the reader scrolls, so a row's message is visible where they are (an exception to the scroll-to-top in Alphire UX 7.2, in docs/ALPHIRE_UX.md). */
 export function MessageStrip() {
-  const { current } = useContext(StateContext);
-  const dispatch = useContext(DispatchContext);
+  const [{ current }, dispatch] = useStrip();
   const slot = useRef(null);
   // The public site's header sticks to the top of every page, the admin's too, and sits above the strip; the strip sticks just under it, whatever height the header has at this width (the review of PP-82 found it hidden behind it).
   useEffect(() => {
@@ -78,13 +100,17 @@ export function MessageStrip() {
  * The fourth value is the text of this form's own error when another message has taken the strip, to write again beside the form with <HeldError />, else null.
  */
 export function useReportedAction(source, action, { subject = "", working = "", saved = false, errorText = "" } = {}) {
-  const all = useContext(StateContext);
-  const dispatch = useContext(DispatchContext);
+  const [all, dispatch] = useStrip();
   // The newest action and options, read when the action runs, so the wrapper below never changes between draws.
   const latest = useRef({ action, subject, working, saved, errorText });
   useEffect(() => {
     latest.current = { action, subject, working, saved, errorText };
   });
+  // While this form is on the page it can write its own held error beside itself; once it has left (another page, a row removed) the strip takes the error back.
+  useEffect(() => {
+    dispatch({ type: "mount", source });
+    return () => dispatch({ type: "unmount", source });
+  }, [source, dispatch]);
   const reported = useCallback(
     async (previous, formData) => {
       const o = latest.current;
@@ -107,7 +133,7 @@ export function useReportedAction(source, action, { subject = "", working = "", 
 
 /** A form's own error, written again beside it when another message took its place in the strip; its × (or trying the action again) removes it. */
 export function HeldError({ source, text }) {
-  const dispatch = useContext(DispatchContext);
+  const [, dispatch] = useStrip();
   if (!text) return null;
   return (
     <p role="alert" className="admin-held-error">
@@ -119,7 +145,7 @@ export function HeldError({ source, text }) {
 
 /** Shows a message that arrived with the page (an address with ?done=…), once: it then takes the marker out of the address, so a reload does not say it again. */
 export function ArrivedMessage({ source, text, param = "done" }) {
-  const dispatch = useContext(DispatchContext);
+  const [, dispatch] = useStrip();
   useEffect(() => {
     dispatch({ type: "show", source, kind: "success", text });
     const url = new URL(window.location.href);

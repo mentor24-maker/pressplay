@@ -26,7 +26,7 @@ function GameForm({ action, id, status, label, confirm, kind = "", subject }) {
 /** For a published What Happens Next? question: pick the option that happened and say so (PP-42). */
 function OutcomeForm({ id, status, options, outcome, note, subject }) {
   const source = `game:${id}:outcome`;
-  const [state, run, pending, held] = useReportedAction(source, action, { subject });
+  const [state, run, pending, held] = useReportedAction(source, recordOutcomeAction, { subject });
   return (
     <form action={run} className="form" style={{ marginTop: "var(--space-2)" }}>
       <input type="hidden" name="id" value={id} />

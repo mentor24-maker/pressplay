@@ -170,3 +170,54 @@ test("the strip sticks below the public site's header, not behind it", () => {
   const css = readFileSync(join(adminDir, "admin.css"), "utf8");
   assert.match(css, /\.admin-strip-slot \{[^}]*top: var\(--admin-header-h/s);
 });
+
+test("an error whose form is not on the page comes back to the strip when the newer message closes", () => {
+  // A Draft Now error on Games, then the reader goes to Stories (the Games forms leave) and hides a story.
+  let s = run({ type: "mount", source: "draft:a" }, err("draft:a", "Draft failed."), { type: "unmount", source: "draft:a" }, ok("story:1", "Hidden."));
+  assert.equal(s.current.text, "Hidden.");
+  s = reduce(s, { type: "expire", seq: s.current.seq });
+  assert.equal(s.current.text, "Draft failed.", "the error must not be lost when the message that covered it closes");
+  assert.equal(s.current.kind, "error");
+  assert.equal(heldError(s, "draft:a"), null, "shown in the strip, so not shown twice");
+  assert.equal(reduce(s, { type: "dismiss" }).current, null, "its × ends it for good");
+});
+
+test("an error whose form is still on the page is written beside that form, not put back in the strip", () => {
+  let s = run({ type: "mount", source: "game:1" }, err("game:1", "Publish failed."), ok("story:1", "Hidden."));
+  s = reduce(s, { type: "expire", seq: s.current.seq });
+  assert.equal(s.current, null);
+  assert.equal(heldError(s, "game:1"), "Publish failed.");
+});
+
+test("a form that leaves the page while its error is held and the strip is free hands the error to the strip", () => {
+  let s = run({ type: "mount", source: "player:1" }, err("player:1", "Could not remove."), ok("x", "Done."));
+  s = reduce(s, { type: "expire", seq: s.current.seq });
+  assert.equal(s.current, null);
+  s = reduce(s, { type: "unmount", source: "player:1" });
+  assert.equal(s.current.text, "Could not remove.");
+});
+
+test("a working line shows at once and the strip's state is a store, not a reducer React defers", () => {
+  const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
+  assert.match(strip, /useSyncExternalStore/, "an update sent from inside a form's action is held by React until the action ends, so the working line would not show");
+  assert.doesNotMatch(strip, /useReducer/);
+});
+
+test("every form hands useReportedAction an action that exists in that form", () => {
+  const forms = files(adminDir).filter((p) => p.endsWith(".jsx") && /useReportedAction\(/.test(readFileSync(p, "utf8")) && rel(p) !== "MessageStrip.jsx");
+  assert.ok(forms.length >= 9);
+  for (const p of forms) {
+    const text = readFileSync(p, "utf8");
+    const imported = new Set([...text.matchAll(/import\s*\{([^}]*)\}\s*from/g)].flatMap((m) => m[1].split(",").map((x) => x.trim().split(/\s+as\s+/).pop())));
+    // Each function that calls the hook: its own parameters and the module's imports are what the action may be named from.
+    const parts = text.split(/\n(?=(?:export default )?function )/);
+    for (const part of parts) {
+      for (const m of part.matchAll(/useReportedAction\(\s*[^,]+,\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+        const name = m[1];
+        const head = part.slice(0, part.indexOf("{", part.indexOf(")")) + 1);
+        const params = new RegExp(`[({,]\\s*${name.replace(/\$/g, "\\$")}\\s*[,}=]`).test(head.slice(head.indexOf("(")));
+        assert.ok(imported.has(name) || params, `${rel(p)}: ${name} is handed to useReportedAction but is neither imported nor a parameter of its function`);
+      }
+    }
+  }
+});
