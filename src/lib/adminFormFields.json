@@ -71,6 +71,7 @@
   "role",
   "user_id",
   "role",
-  "user_id"
+  "user_id",
+  "confirm"
  ]
 }

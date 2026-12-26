@@ -126,6 +126,8 @@ export async function changeRole(_previous, formData) {
 }
 
 export async function removeAccess(_previous, formData) {
+  // The page asks in a dialog first; a request that did not come through it is refused, as a player's removal is (PP-83).
+  if (formData.get("confirm") !== "yes") return { error: "Confirm the removal first." };
   const result = await change(formData, null);
   // The row is gone after the reload, and its form with it, so show the result on the page instead.
   if (result.ok) redirect(`/admin/users?done=removed${result.who ? `&who=${encodeURIComponent(result.who)}` : ""}`);
