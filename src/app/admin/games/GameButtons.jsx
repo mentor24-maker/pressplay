@@ -9,7 +9,7 @@ function Result({ state }) {
   return null;
 }
 
-function GameForm({ action, id, status, label, confirm }) {
+function GameForm({ action, id, status, label, confirm, kind = "" }) {
   const [state, run, pending] = useActionState(action, null);
   return (
     <form action={run}>
@@ -17,7 +17,7 @@ function GameForm({ action, id, status, label, confirm }) {
       <input type="hidden" name="status" value={status} />
       <button
         type="submit"
-        className="btn"
+        className={`btn ${kind}`}
         disabled={pending}
         onClick={confirm ? (e) => { if (!window.confirm(`Are you sure? ${confirm}`)) e.preventDefault(); } : undefined}
       >
@@ -32,19 +32,19 @@ function GameForm({ action, id, status, label, confirm }) {
 function OutcomeForm({ id, status, options, outcome, note }) {
   const [state, run, pending] = useActionState(recordOutcomeAction, null);
   return (
-    <form action={run} style={{ display: "grid", gap: 6, marginTop: 8 }}>
+    <form action={run} className="form">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
-      <label>What Happened:{" "}
-        <select name="outcome" defaultValue={Number.isInteger(outcome) ? String(outcome) : ""} required>
+      <label className="field"><span>What Happened</span>
+        <select name="outcome" defaultValue={Number.isInteger(outcome) ? String(outcome) : ""} required className="w-long">
           <option value="" disabled>Choose…</option>
           {options.map((o, i) => <option key={i} value={i}>{o}</option>)}
         </select>
       </label>
-      <label>One-Line Note (Optional):{" "}
-        <input type="text" name="note" maxLength={300} defaultValue={note || ""} size={50} />
+      <label className="field"><span>One-Line Note (Optional)</span>
+        <input type="text" name="note" maxLength={300} defaultValue={note || ""} className="w-long" />
       </label>
-      <div><button type="submit" className="btn" disabled={pending}>{pending ? "Working…" : Number.isInteger(outcome) ? "Correct the Result" : "Record the Result"}</button></div>
+      <div><button type="submit" className="btn btn-save" disabled={pending}>{pending ? "Working…" : Number.isInteger(outcome) ? "Correct the Result" : "Record the Result"}</button></div>
       <Result state={state} />
     </form>
   );
@@ -53,10 +53,10 @@ function OutcomeForm({ id, status, options, outcome, note }) {
 export default function GameButtons({ id, status, can, approve = false, predict = null }) {
   return (
     <>
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {can.publish && <GameForm action={publishAction} id={id} status={status} label={approve ? "Approve and Publish" : "Publish"} confirm={approve ? "You have read every invented headline, and they are fit to show the public." : undefined} />}
+    <div className="btn-row">
+      {can.publish && <GameForm action={publishAction} id={id} status={status} kind="btn-save" label={approve ? "Approve and Publish" : "Publish"} confirm={approve ? "You have read every invented headline, and they are fit to show the public." : undefined} />}
       {can.unpublish && <GameForm action={unpublishAction} id={id} status={status} label="Unpublish" confirm="Unpublish this game? It leaves the public site." />}
-      {can.retire && <GameForm action={retireAction} id={id} status={status} label="Retire" confirm="Retire this game? It leaves the public site for good." />}
+      {can.retire && <GameForm action={retireAction} id={id} status={status} kind="btn-danger" label="Retire" confirm="Retire this game? It leaves the public site for good." />}
     </div>
     {predict && status === "published" && <OutcomeForm id={id} status={status} options={predict.options} outcome={predict.outcome} note={predict.note} />}
     </>

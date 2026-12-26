@@ -57,10 +57,10 @@ export default async function AdminPlayers({ searchParams }) {
     <>
       <TitleRow title="Players" note="People who registered to play. Staff are managed on the Users page." />
       <p className="sub">Blocking stops a player signing in; removing deletes their account for good.</p>
-      <form method="get" style={{ display: "flex", gap: 8, margin: "12px 0" }}>
-        <input type="search" name="q" defaultValue={q} placeholder="Search by name or email" aria-label="Search Players" style={{ width: 280 }} />
-        <button type="submit">Search</button>
-        {q && <a href="/admin/players">Clear</a>}
+      <form method="get" className="btn-row" style={{ margin: "12px 0" }}>
+        <label className="field-inline"><span>Search Players</span><input type="search" name="q" defaultValue={q} placeholder="Name or email" className="w-short" /></label>
+        <button type="submit" className="btn">Search</button>
+        {q && <a href="/admin/players" className="btn">Clear</a>}
       </form>
       <table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last Sign-In</th><th align="left">Actions</th></tr></thead>

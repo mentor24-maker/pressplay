@@ -77,6 +77,24 @@ admin frame, and it must look like the public page. It is wrapped in
 colour and background. Anything else that shows public content in the admin
 wraps it the same way.
 
+## Buttons and boxes (PP-81)
+
+Alphire UX 3 and 6. Every admin button is `btn` plus at most one kind, and the
+admin stylesheet draws each kind in PressPlay's colours:
+
+| Kind | Class | Used for |
+|---|---|---|
+| White | `btn` | everything not below: Unpublish, Hide, Unhide, Block, Cancel, Add, Draft Now |
+| Blue | `btn btn-primary` | the screen's one main action, in the title row (New Game, New Page); Sign In on the sign-in page |
+| Green | `btn btn-save` | Save, Publish, Approve and Publish, Record the Result, Send Invite, Save as Draft, Set Password |
+| Red | `btn btn-danger` | what removes: Retire, Remove Access, Remove |
+
+`btn-sm` is the small size, for a table row. Every box sits inside a
+`<label className="field">` (label above a text box) or `field-inline` (label
+beside a short setting), takes a width class (`w-number`, `w-short`, `w-long`)
+and never sets its own width. A radio or checkbox has its label on its right
+(`check`).
+
 ## The checks
 
 `src/lib/alphireUx.test.mjs`, part of `npm run verify`, fails when:
@@ -90,6 +108,12 @@ wraps it the same way.
 
 Changing a look value to another readable colour passes; changing a shared
 value fails. The listed exceptions to the last check: none.
+
+The tests in `src/lib/alphireUx.test.mjs` fail for an admin `<button>` with no
+kind, a box with no label around it, a box that sets its own width, a button
+kind that lost its hover or disabled look, and a form that sends a different
+set of fields than the ones recorded in `src/lib/adminFormFields.json` (change
+that file in the same pull request when a form really gains a field).
 
 ## Recorded version
 

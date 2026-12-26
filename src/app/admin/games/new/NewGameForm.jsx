@@ -3,7 +3,6 @@
 import { useState, useActionState, startTransition } from "react";
 import { createGameAction } from "../actions";
 
-const wide = { width: "100%", maxWidth: 640 };
 const KINDS = { daily_news: "Daily News Quiz", know_your_city: "Know Your City" };
 const blankQuestion = () => ({ question: "", options: ["", "", "", ""], answer: null, explanation: "", url: "" });
 
@@ -28,54 +27,54 @@ export default function NewGameForm() {
   };
 
   return (
-    <form onSubmit={(e) => {
+    <form className="form" onSubmit={(e) => {
       // Not action={run}: React resets a form after its action, which unchecks every radio even though the state still holds the marks.
       e.preventDefault();
       const fd = new FormData(e.currentTarget);
       startTransition(() => run(fd));
     }}>
       <input type="hidden" name="data" value={JSON.stringify({ kind, title, questions })} />
-      <fieldset style={{ margin: "12px 0" }}>
+      <fieldset>
         <legend>Game</legend>
         {Object.entries(KINDS).map(([k, label]) => (
-          <label key={k} style={{ marginRight: 16 }}>
+          <label key={k} className="check">
             <input type="radio" name="kind-choice" checked={kind === k} onChange={() => pickKind(k)} /> {label}
           </label>
         ))}
       </fieldset>
-      <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
+      <label className="field">
         <span>Title</span>
-        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} style={wide} />
+        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-short" />
       </label>
       {questions.map((q, i) => (
-        <fieldset key={i} style={{ margin: "12px 0" }}>
+        <fieldset key={i}>
           <legend>Question {i + 1}</legend>
-          <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
+          <label className="field">
             <span>Question</span>
-            <input type="text" value={q.question} onChange={(e) => setQ(i, { question: e.target.value })} style={wide} />
+            <input type="text" value={q.question} onChange={(e) => setQ(i, { question: e.target.value })} className="w-long" />
           </label>
-          <p className="sub" style={{ margin: "4px 0" }}>Choices (Mark the Right One):</p>
+          <p className="field-hint">Choices: mark the right one.</p>
           {q.options.map((o, j) => (
-            <div key={j} style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }}>
-              <input type="radio" name={`answer-${i}`} checked={q.answer === j} onChange={() => setQ(i, { answer: j })} aria-label={`Choice ${j + 1} is the right answer`} />
-              <input type="text" value={o} onChange={(e) => setOpt(i, j, e.target.value)} aria-label={`Choice ${j + 1}`} style={wide} />
-              <button type="button" className="btn" onClick={() => removeOpt(i, j)} aria-label={`Remove Choice ${j + 1}`}>Remove</button>
+            <div key={j} className="btn-row">
+              <label className="field-inline"><span>Choice {j + 1}</span><input type="text" value={o} onChange={(e) => setOpt(i, j, e.target.value)} className="w-long" /></label>
+              <label className="check"><input type="radio" name={`answer-${i}`} checked={q.answer === j} onChange={() => setQ(i, { answer: j })} /> Right Answer</label>
+              <button type="button" className="btn btn-danger" onClick={() => removeOpt(i, j)} aria-label={`Remove Choice ${j + 1}`}>Remove</button>
             </div>
           ))}
           <p><button type="button" className="btn" onClick={() => addOpt(i)}>Add a Choice</button></p>
-          <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
+          <label className="field">
             <span>Explanation</span>
-            <textarea value={q.explanation} rows={2} onChange={(e) => setQ(i, { explanation: e.target.value })} style={wide} />
+            <textarea value={q.explanation} rows={2} onChange={(e) => setQ(i, { explanation: e.target.value })} className="w-long" />
           </label>
-          <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
+          <label className="field">
             <span>Story Link (Starts with http:// or https://)</span>
-            <input type="text" value={q.url} onChange={(e) => setQ(i, { url: e.target.value })} style={wide} />
+            <input type="text" value={q.url} onChange={(e) => setQ(i, { url: e.target.value })} className="w-long" />
           </label>
-          <button type="button" className="btn" onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))}>Remove Question {i + 1}</button>
+          <button type="button" className="btn btn-danger" onClick={() => setQuestions((qs) => qs.filter((_, k) => k !== i))}>Remove Question {i + 1}</button>
         </fieldset>
       ))}
       <p><button type="button" className="btn" onClick={() => setQuestions((qs) => [...qs, blankQuestion()])}>Add a Question</button></p>
-      <button type="submit" className="btn" disabled={pending}>{pending ? "Saving…" : "Save as Draft"}</button>
+      <button type="submit" className="btn btn-save" disabled={pending}>{pending ? "Saving…" : "Save as Draft"}</button>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
     </form>
   );

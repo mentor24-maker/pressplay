@@ -6,12 +6,12 @@ import { signIn } from "./actions";
 export default function LoginForm({ next }) {
   const [state, action, pending] = useActionState(signIn, null);
   return (
-    <form action={action} style={{ display: "grid", gap: 12, maxWidth: 320 }}>
+    <form action={action} className="form">
       <input type="hidden" name="next" value={next} />
-      <label>Email<br /><input type="email" name="email" required autoComplete="username" style={{ width: "100%" }} /></label>
-      <label>Password<br /><input type="password" name="password" required autoComplete="current-password" style={{ width: "100%" }} /></label>
+      <label className="field"><span>Email</span><input type="email" name="email" required autoComplete="username" className="w-short" /></label>
+      <label className="field"><span>Password</span><input type="password" name="password" required autoComplete="current-password" className="w-short" /></label>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
-      <button type="submit" disabled={pending}>{pending ? "Signing In…" : "Sign In"}</button>
+      <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Signing In…" : "Sign In"}</button>
     </form>
   );
 }

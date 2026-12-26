@@ -6,8 +6,6 @@ import { savePageAction, publishPageAction, unpublishPageAction } from "../actio
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { HEADLINES_MAX, BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
 
-const wide = { width: "100%", maxWidth: 640 };
-
 export default function PageEditor({ page, gameOptions = [] }) {
   const [title, setTitle] = useState(page.title);
   const [slug, setSlug] = useState(page.slug);
@@ -43,43 +41,43 @@ export default function PageEditor({ page, gameOptions = [] }) {
           ? <>Published at <a href={`/${page.slug}`}>/{page.slug}</a>. Unsaved changes to the address are not live until you save.</>
           : "Draft: only staff can see it. Save your changes before publishing."}
       </p>
-      <form action={save}>
+      <form action={save} className="form">
         <input type="hidden" name="id" value={page.id} />
         <input type="hidden" name="updated_at" value={updatedAt} />
         <input type="hidden" name="blocks" value={JSON.stringify(blocks)} />
-        <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Title<input type="text" name="title" value={title} onChange={(e) => setTitle(e.target.value)} style={wide} /></label>
-        <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>Address (Slug)<input type="text" name="slug" value={slug} onChange={(e) => setSlug(e.target.value)} style={wide} /></label>
+        <label className="field"><span>Title</span><input type="text" name="title" value={title} onChange={(e) => setTitle(e.target.value)} className="w-short" /></label>
+        <label className="field"><span>Address (Slug)</span><input type="text" name="slug" value={slug} onChange={(e) => setSlug(e.target.value)} className="w-short" /></label>
 
         <h3>Blocks</h3>
         {blocks.length === 0 && <p className="sub">No blocks yet. Add one below.</p>}
         {blocks.map((b, i) => (
-          <fieldset key={i} style={{ margin: "12px 0" }}>
+          <fieldset key={i}>
             <legend>{i + 1}. {BLOCK_LABELS[b.type] || b.type}</legend>
             {b.type === "heading" && (
-              <input type="text" aria-label="Heading Text" value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
+              <label className="field"><span>Heading Text</span><input type="text" value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} className="w-long" /></label>
             )}
             {b.type === "text" && (
-              <textarea aria-label="Text (A Blank Line Starts a New Paragraph)" rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
+              <label className="field"><span>Text</span><textarea rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} className="w-long" /><span className="field-hint">A blank line starts a new paragraph.</span></label>
             )}
             {b.type === "button" && (
-              <div style={{ display: "grid", gap: 4 }}>
-                <input type="text" aria-label="Button Label" placeholder="Label" value={b.label || ""} onChange={(e) => edit(i, { label: e.target.value })} style={wide} />
-                <input type="text" aria-label="Button Address" placeholder="/know-your-city or https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} style={wide} />
-              </div>
+              <>
+                <label className="field"><span>Button Label</span><input type="text" placeholder="Label" value={b.label || ""} onChange={(e) => edit(i, { label: e.target.value })} className="w-short" /></label>
+                <label className="field"><span>Button Address</span><input type="text" placeholder="/know-your-city or https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} className="w-long" /></label>
+              </>
             )}
             {b.type === "game" && (
-              <select aria-label="Game (Published Games Only)" value={String(b.gameId ?? "")} onChange={(e) => edit(i, { gameId: e.target.value })} style={wide}>
+              <label className="field"><span>Game (Published Games Only)</span><select value={String(b.gameId ?? "")} onChange={(e) => edit(i, { gameId: e.target.value })} className="w-long">
                 <option value="">Pick a Published Game…</option>
                 {gameOptions.map((g) => <option key={g.id} value={String(g.id)}>{g.label}</option>)}
                 {b.gameId && !gameOptions.some((g) => String(g.id) === String(b.gameId)) && <option value={String(b.gameId)}>Game #{b.gameId} (no longer published)</option>}
-              </select>
+              </select></label>
             )}
             {b.type === "headlines" && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <label>How Many (1 to {HEADLINES_MAX}){" "}
-                  <input type="number" min={1} max={HEADLINES_MAX} value={b.count ?? ""} onChange={(e) => edit(i, { count: e.target.value === "" ? "" : Number(e.target.value) })} style={{ width: 70 }} />
+              <div className="btn-row">
+                <label className="field-inline"><span>How Many (1 to {HEADLINES_MAX})</span>
+                  <input type="number" min={1} max={HEADLINES_MAX} value={b.count ?? ""} onChange={(e) => edit(i, { count: e.target.value === "" ? "" : Number(e.target.value) })} className="w-number" />
                 </label>
-                <label>Category{" "}
+                <label className="field-inline"><span>Category</span>
                   <select value={b.category || "all"} onChange={(e) => edit(i, { category: e.target.value })}>
                     <option value="all">All</option>
                     {Object.entries(CATEGORY_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
@@ -87,31 +85,31 @@ export default function PageEditor({ page, gameOptions = [] }) {
                 </label>
               </div>
             )}
-            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-              <button type="button" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move Up</button>
-              <button type="button" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move Down</button>
-              <button type="button" onClick={() => apply(removeBlock(blocks, i))}>Remove</button>
+            <div className="btn-row">
+              <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move Up</button>
+              <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move Down</button>
+              <button type="button" className="btn btn-danger" onClick={() => apply(removeBlock(blocks, i))}>Remove</button>
             </div>
           </fieldset>
         ))}
         {/* Outside the save form's ownership (form= names no form), so React's form reset after Save cannot change the choice. */}
-        <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "12px 0" }}>
-            <label>Add Block{" "}
+        <div className="btn-row">
+            <label className="field-inline"><span>Add Block</span>
               <select form="add-block-not-a-form" value={adding} onChange={(e) => setAdding(e.target.value)}>
                 {BLOCK_TYPES.map((t) => <option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}
               </select>
             </label>
-            <button type="button" form="add-block-not-a-form" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
+            <button type="button" className="btn" form="add-block-not-a-form" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
         </div>
-        <button className="btn" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+        <button className="btn btn-save" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
         {saved?.error && <p role="alert"><strong>{saved.error}</strong></p>}
         {saved?.message && <p role="status">{saved.message}</p>}
       </form>
 
       <h3>{page.status === "published" ? "Unpublish" : "Publish"}</h3>
-      <form action={change}>
+      <form action={change} className="form">
         <input type="hidden" name="id" value={page.id} />
-        <button className="btn" type="submit" disabled={changing || dirty}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
+        <button className={`btn ${page.status === "published" ? "" : "btn-save"}`} type="submit" disabled={changing || dirty}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
         {dirty && <p className="sub">You have unsaved changes. Save them first: {page.status === "published" ? "unpublishing" : "publishing"} works on the saved copy.</p>}
         {changed?.error && <p role="alert"><strong>{changed.error}</strong></p>}
         {changed?.message && <p role="status">{changed.message}</p>}

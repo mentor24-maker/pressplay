@@ -3,7 +3,8 @@
 // 2. admin.css carries exactly those shared values, and a changed one is named in the failure;
 // 3. the LOOK values (colours, font, corners) are PressPlay's own: every name has a value, and text is readable on its background (4.5 to 1);
 // 4. every rule in admin.css starts with the admin class, so nothing reaches the public pages;
-// 5. no colour is typed into a file under src/app/admin/, apart from the listed exceptions.
+// 5. no colour is typed into a file under src/app/admin/, apart from the listed exceptions;
+// 6. (PP-81) every admin <button> takes a kind, every box has a label, and each form still sends the fields it sent before.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -223,4 +224,163 @@ test("no colour is typed into a file under src/app/admin/ (the look block of adm
     text.split("\n").forEach((line, i) => { if (colour.test(line)) bad.push(`${rel}:${i + 1}`); });
   }
   assert.deepEqual(bad, [], `typed-in colours (use a token): ${bad.join(", ")}`);
+});
+
+// ---- Buttons and boxes (PP-81, Alphire UX 3.1 and 6.1) ----
+
+/** Every <tag ...> of the given names in JSX text, with its attribute text (braces and quotes inside attributes are followed, so `=>` does not end a tag). */
+export function tagsIn(text, names) {
+  const out = [];
+  const re = new RegExp(`<(${names.join("|")})(?=[\\s/>])`, "g");
+  let m;
+  while ((m = re.exec(text))) {
+    let i = m.index + m[0].length, depth = 0, quote = null;
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (quote) { if (c === quote && text[i - 1] !== "\\") quote = null; continue; }
+      if (depth === 0 && (c === '"' || c === "'")) { quote = c; continue; }
+      if (c === "`") { quote = "`"; continue; }
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === ">" && depth === 0) break;
+    }
+    out.push({ tag: m[1], start: m.index, attrs: text.slice(m.index + m[0].length, i) });
+  }
+  return out;
+}
+
+/** Where a tag is: "path:line". */
+const where = (rel, text, at) => `${rel}:${text.slice(0, at).split("\n").length}`;
+const jsxFiles = () => filesUnder(adminDir).filter((f) => f.endsWith(".jsx")).map((f) => [f.slice(adminDir.length + 1), readFileSync(f, "utf8")]);
+/** Button classes an admin button may carry (Alphire UX 3.2 and 3.3). Anything else is a button with no kind. */
+export const BUTTON_CLASSES = ["btn", "btn-primary", "btn-save", "btn-danger", "btn-sm"];
+/** Controls drawn by a rule of their own, listed with the reason (Alphire UX 3.11): file -> why. None today. */
+export const BUTTON_EXCEPTIONS = {};
+
+test("every admin button and button-looking link takes a kind: btn, plus at most one of btn-primary, btn-save, btn-danger", () => {
+  const bad = [];
+  let seen = 0;
+  for (const [rel, text] of jsxFiles()) {
+    if (rel in BUTTON_EXCEPTIONS) continue;
+    for (const t of tagsIn(text, ["button"])) {
+      seen++;
+      const cls = /className=(?:"([^"]*)"|\{`([^`]*)`\})/.exec(t.attrs);
+      const words = (cls?.[1] ?? cls?.[2] ?? "").replace(/\$\{[^}]*\}/g, "").split(/\s+/).filter(Boolean);
+      const kinds = words.filter((w) => ["btn-primary", "btn-save", "btn-danger"].includes(w));
+      if (!words.includes("btn") || words.some((w) => !BUTTON_CLASSES.includes(w)) || kinds.length > 1) bad.push(where(rel, text, t.start));
+    }
+  }
+  assert.ok(seen > 20, `only ${seen} buttons found: the check's pattern no longer matches the admin screens`);
+  assert.deepEqual(bad, [], `admin buttons with no kind (or a made-up one): ${bad.join(", ")}`);
+});
+
+test("a screen has at most one blue button, and the title row's New Game and New Page are blue", () => {
+  const blue = jsxFiles().flatMap(([rel, text]) => [...text.matchAll(/btn-primary/g)].map(() => rel));
+  const counts = blue.reduce((o, r) => ({ ...o, [r]: (o[r] || 0) + 1 }), {});
+  assert.deepEqual(Object.entries(counts).filter(([, n]) => n > 1), [], "more than one btn-primary in a file");
+  assert.match(readFileSync(join(adminDir, "games/page.jsx"), "utf8"), /className="btn btn-primary">New Game</);
+  assert.match(readFileSync(join(adminDir, "pages/NewPageForm.jsx"), "utf8"), /<TitleRow title="Pages">\s*<button className="btn btn-primary"[^>]*>\{pending \? "Creating…" : "New Page"\}/);
+});
+
+test("Save, Publish, Approve and Publish, Record the Result and Send Invite are green; Retire, Remove Access and Remove are red; Unpublish, Hide and the rest are white", () => {
+  const label = (rel, text) => {
+    const found = {};
+    for (const t of tagsIn(text, ["button"])) {
+      const body = text.slice(t.start + t.tag.length + t.attrs.length + 2, text.indexOf("</button>", t.start));
+      const kind = /btn-save/.test(t.attrs) ? "green" : /btn-danger/.test(t.attrs) ? "red" : /btn-primary/.test(t.attrs) ? "blue" : "white";
+      for (const w of body.match(/"([A-Z][^"]*)"/g) || []) found[w.slice(1, -1)] = kind;
+      if (/^\s*[A-Z][\w ,]*\s*$/.test(body)) found[body.trim()] = kind;
+    }
+    return found;
+  };
+  const all = Object.fromEntries(jsxFiles().map(([rel, text]) => [rel, label(rel, text)]));
+  const want = (rel, name, kind) => assert.equal(all[rel][name], kind, `${rel}: "${name}" should be ${kind}`);
+  want("today/PicksForm.jsx", "Save", "green");
+  want("games/[id]/EditGameForm.jsx", "Save", "green");
+  want("pages/[id]/PageEditor.jsx", "Save", "green");
+  assert.match(readFileSync(join(adminDir, "pages/[id]/PageEditor.jsx"), "utf8"), /className=\{`btn \$\{page\.status === "published" \? "" : "btn-save"\}`\}/, "Publish is green, Unpublish white");
+  want("pages/[id]/PageEditor.jsx", "Remove", "red");
+  want("pages/[id]/PageEditor.jsx", "Add", "white");
+  want("games/new/NewGameForm.jsx", "Save as Draft", "green");
+  want("games/new/NewGameForm.jsx", "Remove", "red");
+  want("games/new/NewGameForm.jsx", "Add a Choice", "white");
+  want("games/GameButtons.jsx", "Record the Result", "green");
+  want("users/UserForms.jsx", "Send Invite", "green");
+  want("users/UserForms.jsx", "Remove Access", "red");
+  want("users/UserForms.jsx", "Change", "white");
+  want("players/PlayerForms.jsx", "Remove", "red");
+  want("players/PlayerForms.jsx", "Yes, Remove", "red");
+  want("players/PlayerForms.jsx", "Cancel", "white");
+  want("stories/StoryButtons.jsx", "Unhide", "white");
+  want("stories/StoryButtons.jsx", "Hide", "white");
+  const game = readFileSync(join(adminDir, "games/GameButtons.jsx"), "utf8");
+  assert.match(game, /kind="btn-save" label=\{approve \? "Approve and Publish" : "Publish"\}/);
+  assert.match(game, /kind="btn-danger" label="Retire"/);
+  assert.match(game, /status=\{status\} label="Unpublish"/, "Unpublish takes no colour");
+  assert.doesNotMatch(readFileSync(join(adminDir, "games/DraftNowButtons.jsx"), "utf8"), /btn-(save|danger|primary)/, "Draft Now buttons are white");
+});
+
+test("every box (input, list, text area) has a label wrapped around it; only hidden fields go without", () => {
+  const bad = [];
+  let seen = 0;
+  for (const [rel, text] of jsxFiles()) {
+    for (const t of tagsIn(text, ["input", "select", "textarea"])) {
+      if (/type="hidden"/.test(t.attrs)) continue;
+      seen++;
+      const before = text.slice(0, t.start);
+      const open = (before.match(/<label[\s>]/g) || []).length - (before.match(/<\/label>/g) || []).length;
+      if (open < 1) bad.push(where(rel, text, t.start));
+    }
+  }
+  assert.ok(seen > 25, `only ${seen} boxes found: the check's pattern no longer matches the admin screens`);
+  assert.deepEqual(bad, [], `boxes with no label around them: ${bad.join(", ")}`);
+});
+
+test("no box is as wide as its screen: text boxes and lists take a width class (6.4), and no admin file sets a width inline", () => {
+  const bad = [];
+  for (const [rel, text] of jsxFiles()) {
+    for (const t of tagsIn(text, ["input", "select", "textarea"])) {
+      if (/type="(hidden|radio|checkbox)"/.test(t.attrs)) continue;
+      if (/style=\{\{[^}]*width/.test(t.attrs)) bad.push(`${where(rel, text, t.start)} sets its own width`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  for (const cls of ["w-number", "w-short", "w-long"]) assert.match(adminCss, new RegExp(`\\.${cls}:not\\(\\.public-look \\*\\) \\{ width: var\\(--field-w-${cls.slice(2)}\\)`), `${cls} lost its shared width`);
+});
+
+test("admin.css draws the four button kinds and two sizes, each with a hover and a disabled look", () => {
+  for (const kind of ["btn", "btn-primary", "btn-save", "btn-danger"]) {
+    assert.ok(adminCss.includes(`.alphire-admin .${kind}:not(.public-look *):hover`), `${kind} has no hover`);
+    assert.ok(adminCss.includes(`.alphire-admin .${kind}:not(.public-look *):disabled`), `${kind} has no disabled look`);
+  }
+  assert.match(adminCss, /\.btn-sm:not\(\.public-look \*\) \{\s*min-height: var\(--btn-height-sm\)/);
+  assert.doesNotMatch(withoutComments(adminCss), /opacity\s*:/, "disabled is a colour, never a fade (3.5)");
+});
+
+test("each admin form sends exactly the fields it sent before PP-81", () => {
+  const baseline = JSON.parse(readFileSync(join(root, "src/lib/adminFormFields.json"), "utf8"));
+  const now = {};
+  for (const [rel, text] of jsxFiles()) {
+    const names = [];
+    for (const t of tagsIn(text, ["input", "select", "textarea", "button"])) {
+      const m = /(?:^|\s)name=(?:"([^"]*)"|\{((?:[^{}]|\{[^{}]*\})*)\})/.exec(t.attrs);
+      if (m) names.push(m[1] ?? "{" + m[2] + "}");
+    }
+    if (names.length) now[rel] = names;
+  }
+  assert.deepEqual(Object.keys(now).sort(), Object.keys(baseline).sort());
+  for (const rel of Object.keys(baseline)) assert.deepEqual([...now[rel]].sort(), [...baseline[rel]].sort(), `${rel} sends different fields`);
+});
+
+test("a refused save keeps what was typed, and the page editor blocks Publish while there are unsaved changes", () => {
+  const read = (f) => readFileSync(join(adminDir, f), "utf8");
+  assert.match(read("today/PicksForm.jsx"), /const values = state\?\.values \|\| initial;/);
+  assert.match(read("today/PicksForm.jsx"), /key=\{state\?\.nonce \|\| "saved"\}/);
+  assert.match(read("pages/NewPageForm.jsx"), /defaultValue=\{state\?\.values\?\.title \|\| ""\}/);
+  assert.match(read("pages/NewPageForm.jsx"), /defaultValue=\{state\?\.values\?\.slug \|\| ""\}/);
+  assert.match(read("pages/NewPageForm.jsx"), /key=\{state\?\.nonce\}/);
+  assert.match(read("games/[id]/EditGameForm.jsx"), /<Fields key=\{state\?\.nonce\} [^>]*values=\{state\?\.values\}/);
+  assert.match(read("games/new/NewGameForm.jsx"), /e\.preventDefault\(\);/);
+  assert.match(read("games/new/NewGameForm.jsx"), /JSON\.stringify\(\{ kind, title, questions \}\)/);
+  assert.match(read("pages/[id]/PageEditor.jsx"), /disabled=\{changing \|\| dirty\}/);
 });
