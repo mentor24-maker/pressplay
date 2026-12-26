@@ -6,10 +6,27 @@
  *     goAhead={<button type="submit" className="btn btn-danger">Retire</button>}>
  *     It leaves the public site for good.
  *   </ConfirmDialog>
- * Cancel, the corner × and Escape all close it and change nothing. It is the browser's own modal <dialog>, so the keyboard stays inside it while it is open and goes back to the button that opened it when it closes.
+ * Cancel, the corner × and Escape all close it and change nothing. It is the browser's own modal <dialog>, so the keyboard stays inside it while it is open and goes back to the button that opened it when it closes (and after the step, through useReturnFocus).
  * Put it inside the form it belongs to, so the go-ahead button submits that form. Close it (set `open` false) when the step starts, not on the go-ahead's click: closing on the click can redraw the form before it is sent.
  */
 import { useEffect, useId, useRef } from "react";
+
+/**
+ * Gives the keyboard back to the opening button once the step ends. The opener is switched off while the step runs, so the dialog cannot hand focus back to it on close; this does it afterwards, if the button is still on the page and nothing else has the keyboard.
+ *   const opener = useReturnFocus(pending), then ref={opener} on the opening button
+ */
+export function useReturnFocus(pending) {
+  const opener = useRef(null);
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current && !pending) {
+      const el = opener.current;
+      if (el && el.isConnected && !el.disabled && (!document.activeElement || document.activeElement === document.body)) el.focus();
+    }
+    was.current = pending;
+  }, [pending]);
+  return opener;
+}
 
 export default function ConfirmDialog({ open, onClose, title, goAhead, children }) {
   const dialog = useRef(null);

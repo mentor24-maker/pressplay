@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { inviteStaff, changeRole, removeAccess } from "./actions";
 import { useReportedAction, HeldError } from "../MessageStrip";
-import ConfirmDialog from "../ConfirmDialog";
+import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
 
 export function InviteForm() {
   const [state, action, pending, held] = useReportedAction("user:invite", inviteStaff, { subject: "Invite" });
@@ -34,13 +34,14 @@ export function RoleForm({ userId, role, who = "" }) {
 export function RemoveForm({ userId, who = "" }) {
   const [state, action, pending, held] = useReportedAction(`user:${userId}:remove`, removeAccess, { subject: who });
   const [asking, setAsking] = useState(false);
+  const opener = useReturnFocus(pending);
   // The question closes once the step has started, not on the click: the form must still hold its confirm field when it is sent.
   useEffect(() => { if (pending) setAsking(false); }, [pending]);
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
       <input type="hidden" name="user_id" value={userId} />
       {asking && <input type="hidden" name="confirm" value="yes" />}
-      <button type="button" className="btn btn-sm btn-danger" onClick={() => setAsking(true)} disabled={pending}>Remove Access</button>
+      <button ref={opener} type="button" className="btn btn-sm btn-danger" onClick={() => setAsking(true)} disabled={pending}>Remove Access</button>
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}

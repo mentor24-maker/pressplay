@@ -62,7 +62,7 @@ test("Cancel, × and Escape change nothing: the trigger buttons never submit, on
   assert.match(game, /type=\{ask \? "button" : "submit"\}/);
   for (const f of ["players/PlayerForms.jsx", "users/UserForms.jsx"]) {
     const t = read(f);
-    assert.match(t, /<button type="button" className="btn btn-sm btn-danger" onClick=\{\(\) => setAsking\(true\)\}/, f);
+    assert.match(t, /<button ref=\{opener\} type="button" className="btn btn-sm btn-danger" onClick=\{\(\) => setAsking\(true\)\}/, f);
   }
   // The confirm field is in the form only while the question is open.
   assert.match(read("players/PlayerForms.jsx"), /\{asking && <input type="hidden" name="confirm" value="yes" \/>\}/);
@@ -75,4 +75,35 @@ test("the server refuses Remove Access that was not confirmed, as it does a play
   assert.match(remove, /formData\.get\("confirm"\) !== "yes"\) return \{ error: "Confirm the removal first\." \}/);
   assert.ok(remove.indexOf("confirm") < remove.indexOf("change("), "the check comes before anything is changed");
   assert.match(read("players/actions.js"), /action === "remove" && formData\.get\("confirm"\) !== "yes"/);
+});
+
+test("every game question names the game number, since daily games share one title (review of PP-83)", () => {
+  const game = read("games/GameButtons.jsx");
+  assert.match(game, /const subject = title \? `Game \$\{id\} "\$\{title\}"` : `Game \$\{id\}`;\s*const named = subject;/);
+});
+
+test("Remove Access sends the person's id, never their email, and the page looks the email up itself", () => {
+  const remove = /export async function removeAccess[\s\S]*?\n}/.exec(read("users/actions.js"))[0];
+  assert.match(remove, /uid=\$\{encodeURIComponent\(/);
+  assert.doesNotMatch(remove, /who=|result\.who/);
+  const page = read("users/page.jsx");
+  assert.match(page, /accounts\.get\(uid\)\?\.email/);
+  assert.doesNotMatch(page, /sp\??\.who/, "words from the address are never shown");
+  assert.match(read("MessageStrip.jsx"), /\[param, "uid"\]/);
+});
+
+test("a long heading shrinks and wraps so the × never leaves the dialog (9.2, 10.3)", () => {
+  const css = noComments(read("admin.css"));
+  const rule = /\.admin-dialog-head h2 \{([^}]*)\}/.exec(css)?.[1] || "";
+  assert.match(rule, /min-width: 0/);
+  assert.match(rule, /overflow-wrap: anywhere/);
+});
+
+test("the keyboard goes back to the opening button after the step, where the button is still there", () => {
+  assert.match(read("ConfirmDialog.jsx"), /export function useReturnFocus\(pending\)/);
+  for (const f of ["games/GameButtons.jsx", "players/PlayerForms.jsx", "users/UserForms.jsx"]) {
+    const t = read(f);
+    assert.match(t, /useReturnFocus\(pending\)/, f);
+    assert.match(t, /ref=\{opener\}/, f);
+  }
 });

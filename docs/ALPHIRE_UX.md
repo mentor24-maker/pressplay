@@ -186,7 +186,7 @@ or `prompt(` any more (`src/lib/adminDialogs.test.mjs` fails if one comes back).
 - It is the browser's modal `<dialog>`: as wide as its words (`width:
   max-content`, never fixed), text no wider than 56ch, `--bg-surface` behind it,
   a corner × and Escape to close. While it is open the keyboard cannot leave it,
-  and when it closes the keyboard goes back to the button that opened it.
+  and when it closes, or once the step it started ends, the keyboard goes back to the button that opened it.
 - Each question names the game or person and says what will happen. The satire
   question still says every invented headline has been read.
 - The go-ahead's colour follows 3.9: Retire and the removals red, Approve and

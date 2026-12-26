@@ -130,7 +130,8 @@ export async function removeAccess(_previous, formData) {
   if (formData.get("confirm") !== "yes") return { error: "Confirm the removal first." };
   const result = await change(formData, null);
   // The row is gone after the reload, and its form with it, so show the result on the page instead.
-  if (result.ok) redirect(`/admin/users?done=removed${result.who ? `&who=${encodeURIComponent(result.who)}` : ""}`);
+  // Only the person's id goes in the address; the page looks the email up itself, so no email reaches a log or a made-up link's message.
+  if (result.ok) redirect(`/admin/users?done=removed&uid=${encodeURIComponent(String(formData.get("user_id") || ""))}`);
   return result;
 }
 
@@ -161,7 +162,7 @@ async function change(formData, newRole) {
         const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: rest });
         if (clearError) return { error: `Access was removed, but a waiting staff offer could not be withdrawn: ${clearError.message}` };
       }
-      return { ok: true, who: gone?.user?.email || "", message: "Access removed. Their account stays, but every admin page now refuses them." };
+      return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
     }
     const { error } = await supabase.from("staff").update({ role: newRole }).eq("user_id", targetId);
     if (error) return { error: `The role was not changed: ${error.message}` };

@@ -504,7 +504,9 @@
 }
 .alphire-admin .admin-dialog-head h2 {
   margin: 0;
+  min-width: 0;
   max-width: 56ch;
+  overflow-wrap: anywhere;
   font-size: var(--text-lg);
 }
 .alphire-admin .admin-dialog-body {
