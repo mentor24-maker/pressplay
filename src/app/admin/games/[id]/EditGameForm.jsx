@@ -20,7 +20,7 @@ function Options({ prefix, options, answer, answerName, values }) {
   return options.map((o, j) => (
     <div key={j} className="btn-row">
       <label className="field-inline"><span>Option {j + 1}</span><input type="text" name={`${prefix}${j}`} defaultValue={values && `${prefix}${j}` in values ? values[`${prefix}${j}`] : o} className="w-long" /></label>
-      {answerName && <label className="check"><input type="radio" name={answerName} value={j} defaultChecked={answer === j} /> Right Answer</label>}
+      {answerName && <label className="check"><input type="radio" name={answerName} value={j} defaultChecked={answer === j} aria-label={`Right Answer: Option ${j + 1}`} /> Right Answer</label>}
     </div>
   ));
 }

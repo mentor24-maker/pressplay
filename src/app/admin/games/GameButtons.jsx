@@ -32,7 +32,7 @@ function GameForm({ action, id, status, label, confirm, kind = "" }) {
 function OutcomeForm({ id, status, options, outcome, note }) {
   const [state, run, pending] = useActionState(recordOutcomeAction, null);
   return (
-    <form action={run} className="form">
+    <form action={run} className="form" style={{ marginTop: "var(--space-2)" }}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
       <label className="field"><span>What Happened</span>

@@ -17,3 +17,5 @@ Nothing a form sends changed, and the sign-in and role checks are untouched. Tes
 `npm run verify` now fail for a button with no kind, a box with no label, a box that sets its own
 width, and a form that sends a different set of fields than before.
 The public site is untouched.
+
+Review found two things. The four right-answer buttons on the game forms all read out the same to a screen reader; each now says which option it marks ("Right Answer: Option 2"), and a test keeps the number from being lost. The section headings on the admin screens used the system font; they now use the same Inter font as the rest of the admin. Also put back a small gap above the "What Happened" form on a published game. The public site is untouched.

@@ -384,3 +384,17 @@ test("a refused save keeps what was typed, and the page editor blocks Publish wh
   assert.match(read("games/new/NewGameForm.jsx"), /JSON\.stringify\(\{ kind, title, questions \}\)/);
   assert.match(read("pages/[id]/PageEditor.jsx"), /disabled=\{changing \|\| dirty\}/);
 });
+
+test("each right-answer radio names its option, so a screen reader can tell them apart (PP-81)", () => {
+  const read = (f) => readFileSync(join(adminDir, f), "utf8");
+  assert.match(read("games/[id]/EditGameForm.jsx"), /type="radio"[^>]*aria-label=\{`Right Answer: Option \$\{j \+ 1\}`\}/);
+  assert.match(read("games/new/NewGameForm.jsx"), /type="radio".*aria-label=\{`Right Answer: Choice \$\{j \+ 1\}`\}/);
+});
+
+test("admin section headings use the admin font (PP-81)", () => {
+  const css = readFileSync(join(adminDir, "admin.css"), "utf8");
+  for (const h of ["h2", "h3"]) {
+    const m = new RegExp(`\\.alphire-admin ${h}:not\\(\\.public-look \\*\\) \\{([^}]*)\\}`).exec(css);
+    assert.ok(m && /font-family:\s*var\(--font-sans\)/.test(m[1]), `${h} must set font-family: var(--font-sans)`);
+  }
+});

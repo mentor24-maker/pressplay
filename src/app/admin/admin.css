@@ -228,6 +228,7 @@
   margin: 0;
 }
 .alphire-admin h2:not(.public-look *) {
+  font-family: var(--font-sans);
   color: var(--ink-primary);
   font-size: var(--text-lg);
   font-weight: 700;
@@ -236,6 +237,7 @@
   margin: var(--space-6) 0 var(--space-3);
 }
 .alphire-admin h3:not(.public-look *) {
+  font-family: var(--font-sans);
   color: var(--ink-primary);
   font-size: var(--text-base);
   font-weight: 700;

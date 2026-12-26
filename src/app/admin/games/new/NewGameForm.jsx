@@ -57,7 +57,7 @@ export default function NewGameForm() {
           {q.options.map((o, j) => (
             <div key={j} className="btn-row">
               <label className="field-inline"><span>Choice {j + 1}</span><input type="text" value={o} onChange={(e) => setOpt(i, j, e.target.value)} className="w-long" /></label>
-              <label className="check"><input type="radio" name={`answer-${i}`} checked={q.answer === j} onChange={() => setQ(i, { answer: j })} /> Right Answer</label>
+              <label className="check"><input type="radio" name={`answer-${i}`} checked={q.answer === j} onChange={() => setQ(i, { answer: j })} aria-label={`Right Answer: Choice ${j + 1}`} /> Right Answer</label>
               <button type="button" className="btn btn-danger" onClick={() => removeOpt(i, j)} aria-label={`Remove Choice ${j + 1}`}>Remove</button>
             </div>
           ))}
