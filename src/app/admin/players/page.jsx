@@ -64,8 +64,7 @@ export default async function AdminPlayers({ searchParams }) {
   });
   return (
     <>
-      <TitleRow title="Players" note="People who registered to play. Staff are managed on the Users page." />
-      <p className="sub">Blocking stops a player signing in; removing deletes their account for good.</p>
+      <TitleRow title="Players" note="People who registered to play: blocking stops their sign-in, removing deletes the account, and staff are on the Users page." />
       <form method="get" className="table-tools">
         <label className="field-inline"><span>Search Players</span><input type="search" name="q" defaultValue={q} placeholder="Name or email" className="w-short" /></label>
         <button type="submit" className="btn">Search</button>

@@ -401,3 +401,67 @@ test("admin section headings use the admin font (PP-81)", () => {
     assert.ok(m && /font-family:\s*var\(--font-sans\)/.test(m[1]), `${h} must set font-family: var(--font-sans)`);
   }
 });
+
+// ---- The audit (PP-85, docs/ALPHIRE_UX.md "Rule by rule") ----
+
+/** Admin files allowed a style="" or style={{}} attribute: path (from src/app/admin/) -> why. None today (Alphire UX 8.9, 2.1). */
+export const STYLE_EXCEPTIONS = {};
+
+test("no admin file carries a style attribute (8.9), apart from the listed exceptions", () => {
+  const bad = [];
+  for (const [rel, text] of jsxFiles()) {
+    if (rel in STYLE_EXCEPTIONS) continue;
+    for (const t of tagsIn(text, ["[a-zA-Z][a-zA-Z0-9.]*"])) if (/(^|\s)style=/.test(t.attrs)) bad.push(where(rel, text, t.start));
+  }
+  assert.deepEqual(bad, [], `style attributes (use a class in admin.css): ${bad.join(", ")}`);
+});
+
+test("admin.css has no !important (10.2), no opacity fade (3.5) and no @media that is the only home of a layout (10.4)", () => {
+  const noComments = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(noComments, /!important/);
+  assert.doesNotMatch(noComments, /\bopacity\s*:/);
+  assert.doesNotMatch(noComments, /@media/, "a @media rule needs a base layout first and a listed reason (10.4)");
+});
+
+test("a filter bar is one row and never wraps (8.10), and Search keeps room for 16 characters", () => {
+  const m = /\.alphire-admin \.table-tools \{([^}]*)\}/.exec(adminCss);
+  assert.ok(m, ".table-tools rule missing");
+  assert.match(m[1], /flex-wrap:\s*nowrap/);
+  assert.match(adminCss, /\.table-tools input\[type="search"\][^{]*\{[^}]*min-width:\s*calc\(16ch/);
+});
+
+test("every screen has one title row and at most one line under it (4.1, 4.3): a note is one sentence of 150 characters or fewer", () => {
+  for (const [rel, text] of jsxFiles()) {
+    if (/<h1[\s>]/.test(text) && rel !== "TitleRow.jsx" && rel !== "pages/[id]/preview/page.jsx") assert.fail(`${rel} draws its own <h1>: use TitleRow`);
+    for (const m of text.matchAll(/note="([^"]*)"/g)) {
+      assert.ok(m[1].length <= 150, `${rel}: note is ${m[1].length} characters`);
+      assert.doesNotMatch(m[1].replace(/\b(e\.g|i\.e)\./g, ""), /[.!?]\s+\S/, `${rel}: note is more than one sentence`);
+    }
+    // A note written as a template, note={`...${value}...`}: each ${...} (braces matched) counts as 12 characters, the most a number of hours or a count takes; a longer one is worded as plain text instead.
+    for (const m of text.matchAll(/note=\{`/g)) {
+      let i = m.index + m[0].length, out = "";
+      for (let depth = 0; i < text.length; i++) {
+        const c = text[i];
+        if (depth === 0 && c === "`") break;
+        if (depth === 0 && c === "$" && text[i + 1] === "{") { depth = 1; i++; out += "x".repeat(12); continue; }
+        if (depth > 0) { if (c === "{") depth++; else if (c === "}") depth--; continue; }
+        out += c;
+      }
+      assert.ok(out.length <= 150, `${rel}: note is about ${out.length} characters`);
+      assert.doesNotMatch(out.replace(/\b(e\.g|i\.e)\./g, ""), /[.!?]\s+\S/, `${rel}: note is more than one sentence`);
+    }
+  }
+});
+
+test("the remove dialog and a held error wrap their text, and a row's own form never sets nowrap for everything inside it (8.5, PP-85)", () => {
+  const rule = (sel) => new RegExp("\\.alphire-admin " + sel.replace(/[.]/g, "\\.") + " \\{([^}]*)\\}").exec(adminCss)?.[1] ?? "";
+  assert.doesNotMatch(rule(".row-form"), /white-space:\s*nowrap/, ".row-form must not set nowrap: the dialog and the held error inside it would inherit it");
+  assert.match(rule(".admin-dialog"), /white-space:\s*normal/);
+  assert.match(rule(".admin-held-error"), /white-space:\s*normal/);
+  // A readable floor: without it the message is as narrow as the buttons above it, a word a line (PP-85, third review).
+  assert.match(rule(".admin-held-error"), /min-width:\s*max\(100%,\s*12rem\)/);
+  // Forms sharing one row are laid out as one row, and an error from either drops under all of them.
+  assert.match(adminCss, /\.alphire-admin \.row-actions > \.row-form,\s*\.alphire-admin \.btn-row > form \{[^}]*display:\s*contents/);
+  assert.match(adminCss, /\.alphire-admin \.row-actions \.admin-held-error,\s*\.alphire-admin \.btn-row \.admin-held-error \{[^}]*order:\s*99/);
+  assert.match(rule(".row-form .btn"), /white-space:\s*nowrap/);
+});

@@ -134,7 +134,7 @@ export default async function AdminDashboard() {
               {runs.lines.map((l) => (
                 <li key={l.drafter}>
                   <code>{l.drafter}</code> · {l.ranAt ? `${formatStoryTime(l.ranAt)} · ` : ""}
-                  {l.outcome === "failed" ? <strong style={{ color: "var(--ink-error)" }}>{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
+                  {l.outcome === "failed" ? <strong className="text-error">{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
                     : <>{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}{l.summary ? `: ${l.summary}` : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}</>}
                 </li>
               ))}
@@ -150,13 +150,13 @@ export default async function AdminDashboard() {
             {checkSetup(process.env).map((k) => (
               <li key={k.name}>
                 <code>{k.name}</code> ·{" "}
-                {k.set ? "set" : <strong style={{ color: "var(--ink-error)" }}>missing: {k.breaks}</strong>}
+                {k.set ? "set" : <strong className="text-error">missing: {k.breaks}</strong>}
               </li>
             ))}
             {tables.map((t) => (
               <li key={t.table}>
                 <code>{t.table}</code> table ·{" "}
-                {t.error ? <strong style={{ color: "var(--ink-error)" }}>could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
+                {t.error ? <strong className="text-error">could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
               </li>
             ))}
           </ul>
@@ -168,7 +168,7 @@ export default async function AdminDashboard() {
         {pages.map((p) => (
           <li key={p.slug}>
             <Link href={p.href}>{p.name}</Link> ·{" "}
-            {p.error ? <strong style={{ color: "var(--ink-error)" }}>Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
+            {p.error ? <strong className="text-error">Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
               : p.playing ? (
                 <>
                   <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
@@ -176,7 +176,7 @@ export default async function AdminDashboard() {
                   {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
                 </>
               ) : (
-                <strong style={{ color: "var(--ink-error)" }}>Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open Drafts</Link></strong>
+                <strong className="text-error">Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open Drafts</Link></strong>
               )}
           </li>
         ))}

@@ -48,7 +48,7 @@ export default async function AdminUsers({ searchParams }) {
   const who = uid ? accounts.get(uid)?.email || "" : "";
   return (
     <>
-      <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />
+      <TitleRow title="Users" note="Staff who can use the admin, added only when an admin invites them here." />
       {done === "removed" && <ArrivedMessage source="user:removed" text={`${who ? `${who}: Access` : "Access"} removed. Their account stays, but every admin page now refuses them.`} />}
       {(rows || []).length > 0 && (
         <AdminTable

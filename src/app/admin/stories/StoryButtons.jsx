@@ -9,7 +9,7 @@ export default function StoryButtons({ guid, hidden, title = "" }) {
   return (
     <form action={run}>
       <input type="hidden" name="guid" value={guid} />
-      <button type="submit" className="btn" disabled={pending}>
+      <button type="submit" className="btn btn-sm" disabled={pending}>
         {pending ? "Working…" : hidden ? "Unhide" : "Hide"}
       </button>
       <HeldError source={source} text={held} />

@@ -51,7 +51,7 @@ export default async function AdminGame({ params }) {
       {shape && !editable && (
         <>
           <p><strong>{NOT_EDITABLE_MESSAGE}</strong></p>
-          <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(g.payload, null, 2)}</pre>
+          <pre className="json-dump">{JSON.stringify(g.payload, null, 2)}</pre>
         </>
       )}
       {shape && editable && <EditGameForm id={g.id} status={g.status} shape={shape} payload={g.payload} />}
