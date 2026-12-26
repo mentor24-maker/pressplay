@@ -4,7 +4,14 @@
  * THE RULE (PP-3, decided by Dane on 2026-11-09; do not weaken casually):
  * - Full article text is stored ONLY for a feed whose entry in data/feeds.json
  *   says `"fullCopy": { "allowed": true, ... }`. Missing or anything else = off.
- *   A feed is turned on only once that outlet has said yes.
+ *   A feed is turned on only by Dane's choice. Since PP-79 (2026-12-25) he has
+ *   chosen to copy a few Denver outlets without asking them first, as sample
+ *   data; they stay private and robots.txt is still honoured.
+ * - STORED IS NOT SENT TO OPENAI (Dane's choice A on PP-79, 2026-12-25): stored
+ *   text goes to OpenAI only for a feed that also says `"sendToAI": true`
+ *   inside its `fullCopy`. Missing = never. The Colorado Sun, KDVR and
+ *   Colorado Public Radio all block OpenAI's crawler (GPTBot) in robots.txt, so
+ *   they are samples for us only; OpenAI sees their headlines and snippets.
  * - It goes in the private `story_bodies` table, which only the server's
  *   service-role key can read. Never the public `stories` table, never the
  *   site, never the public API, never game text shown to players.
@@ -15,6 +22,8 @@
  *   method reads only what an anonymous reader may, and only where robots.txt
  *   allows our reader.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { cleanText } from "./text.js";
 
 export const USER_AGENT = "PressPlayToday/0.1 (+https://pressplay.today; feed reader)";
@@ -57,6 +66,23 @@ export function fullCopyPolicy(feed) {
     return { allowed: false, method: null, problem: `fullCopy.method must be one of ${METHODS.join(", ")}` };
   }
   return { allowed: true, method: fc.method, problem: null };
+}
+
+/**
+ * Names of the outlets whose stored text may be sent to OpenAI: only an
+ * explicit `fullCopy.sendToAI: true` on a feed that is also allowed. Everything
+ * else is kept for us alone.
+ */
+export function aiAllowedSources(feeds) {
+  return new Set((feeds || [])
+    .filter((f) => fullCopyPolicy(f).allowed && f.fullCopy.sendToAI === true)
+    .map((f) => f.name));
+}
+
+/** Reads data/feeds.json (from the project folder) and returns aiAllowedSources. */
+export function loadAiAllowedSources() {
+  const { feeds } = JSON.parse(readFileSync(path.join(process.cwd(), "data", "feeds.json"), "utf8"));
+  return aiAllowedSources(feeds);
 }
 
 /** Inline tags (bold, links, ...) vanish without leaving a space: "<b>x</b>." stays "x.". */

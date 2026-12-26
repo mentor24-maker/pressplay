@@ -2,7 +2,7 @@
 -- Run in the Supabase SQL editor. Every statement is safe to run again.
 -- Copyright posture (since PP-3, 2026-11-09): the PUBLIC `stories` table holds
 -- ONLY headline, snippet, attribution, timestamp, and link. Never full text.
--- Full text from outlets that have said yes lives ONLY in the private
+-- Full text from the outlets switched on (PP-79) lives ONLY in the private
 -- `story_bodies` table below, for 30 days, readable by the service role alone.
 
 -- Ingestion deletes stories published more than 14 days ago on every run
