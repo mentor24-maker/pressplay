@@ -1,20 +1,24 @@
 # Alphire UX in PressPlay
 
 PressPlay's **admin screens** (everything under `/admin`) follow the Alphire UX
-rulebook, the one set of rules every Alphire app's screens share. The **public
-site** does not: it has a brand of its own and is left exactly as it was.
+rulebook, the one set of rules every Alphire app's screens share: how a screen
+works, its sizes and its spacing. Each app keeps **its own colours, font and
+corners** (Dane, 2026-12-25: "shared rules but let each app keep its own
+colors"), so the admin is recognisably PressPlay: its navy, its blue, its Inter
+font. The **public site** does not follow the rulebook: it has a brand of its
+own and is left exactly as it was.
 
 Cite a rule as "Alphire UX 4.1". The rulebook lives in the private alphire-ux
 repository (on the Mini at `/Users/daneofearth/WebApps/alphire-ux/docs/RULEBOOK.md`).
 This repository is public, so the rulebook's text and files are not copied
-here; only the base values, which the admin stylesheet needs, are.
+here; only the shared base values, which the admin stylesheet needs, are.
 
 ## What the admin takes so far
 
 | Rulebook section | Where it shows | Ticket |
 |---|---|---|
 | 1. Capital letters | Titles, headings, the menu, the main buttons and the tab title are in Title Case | PP-80 |
-| 2. Base values | `src/app/admin/admin.css` | PP-80 |
+| 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
 
 Buttons (3), form boxes (6), messages (7), tables (8) and dialogs (9) follow in
@@ -23,20 +27,46 @@ them stay.
 
 ## Where the values live
 
-- `src/app/admin/admin.css` sets every Alphire value as a CSS custom property
-  **on the `.alphire-admin` class**, which wraps the admin frame
-  (`src/app/admin/layout.jsx`). Never in `:root` and never on a bare tag:
-  Next.js keeps a loaded stylesheet when a reader moves on to a public page, so
-  a loose rule would change what players see. Every rule in the file starts with
-  `.alphire-admin`.
-- `src/lib/alphireTokens.json` is the recorded copy of the values, used by the
-  test.
+`src/app/admin/admin.css` sets every value as a CSS custom property **on the
+`.alphire-admin` class**, which wraps the admin frame
+(`src/app/admin/layout.jsx`). Never in `:root` and never on a bare tag:
+Next.js keeps a loaded stylesheet when a reader moves on to a public page, so
+a loose rule would change what players see. Every rule in the file starts with
+`.alphire-admin`. The values are in two groups, under the same names Alphire
+uses:
+
+- **Shared** (the block marked `alphire-ux tokens`): text sizes, line heights,
+  spacing, control, field and table sizes. The same as Alphire's, and pinned by
+  the test. Never edited by hand.
+- **Look** (the block marked `PressPlay look`): every colour, the font and the
+  corners. PressPlay's own, taken from the palette in `globals.css` (`--navy`,
+  `--blue`, `--paper`, `--line`, `--muted` and the Inter font). Change them
+  freely, as long as text stays readable (below).
+
+Also:
+
+- `src/lib/alphireTokens.json` is the recorded copy of the shared values, used
+  by the test.
 - `globals.css` (the public site's stylesheet) is not edited. Where it reaches
   into the admin (`h1`, `.sub`, links, `.btn`, `.story`, `.chip`, `.meta`,
   `.setup`, the focus ring), `admin.css` overrides it inside the admin class.
-- No colour is typed into a file under `src/app/admin/`; use a token
-  (`var(--border-light)`). A new colour no token covers goes in an app group of
-  its own after the Alphire values, named (Alphire UX 2.6).
+- No colour is typed into a file under `src/app/admin/` outside the look block;
+  use a name (`var(--border-light)`).
+
+### Darker shades, for readable text
+
+Text on its background must reach 4.5 to 1. Where a brand colour is too pale
+for that, the admin uses a darker shade and the brand colour stays on the
+public site:
+
+| Brand colour | Where it falls short | Admin uses |
+|---|---|---|
+| Blue `#165DFF` | as text on the pale blue `#E9EEFF` (4.49 to 1) | `--blue-deep` `#0733C9` for links and the table filter text |
+| Teal `#0A9E96` | white on it is 3.31 to 1 | not used in the admin |
+| Alphire's green `#00cc00` | white on it is 2.18 to 1 | `#15803d` for Save (hover `#166534`) |
+
+Save is still a green and Delete still a red, so their meaning holds. The main
+action is PressPlay's blue and the table heading its navy.
 
 ## Public content inside the admin
 
@@ -51,29 +81,35 @@ wraps it the same way.
 
 `src/lib/alphireUx.test.mjs`, part of `npm run verify`, fails when:
 
-- a value in `admin.css` differs from the recorded one (the failure names it),
-- the recorded values no longer match the fingerprint below,
+- a shared value in `admin.css` differs from the recorded one (the failure names it),
+- the recorded shared values no longer match the fingerprint below,
+- a look name has no value, or a shared name sits in the look block,
+- a text colour on its background is under 4.5 to 1 (the failure names the pair),
 - a rule in `admin.css` does not start with `.alphire-admin`,
-- a colour is typed into a file under `src/app/admin/`.
+- a colour is typed into a file under `src/app/admin/` outside the look block.
 
-The listed exceptions to the last one: none.
+Changing a look value to another readable colour passes; changing a shared
+value fails. The listed exceptions to the last check: none.
 
 ## Recorded version
 
 - alphire-ux commit: `648c593cd33138be1b38d6eaa78cfc1c0d451b41`
-- SHA-256 of the values: `4d1dca5fa8ead98f10332b5977f7b5d31ea41b4e6059a873565e2acbe89bd0d2`
+- SHA-256 of the shared values: `28cdbcdb4f4adce3aba5e7020130406829c1603a11b9fbd6aae36280e34d3452`
 
-The SHA-256 is of the lines `name: value;` (one per value, in the order of
-alphire-ux's `css/tokens.css`, with a newline after each, comments and white
-space tidied), which the test's `fingerprint()` function makes.
+The SHA-256 is of the lines `name: value;` (one per shared value, in the order
+of alphire-ux's `css/tokens.css`, with a newline after each, comments and white
+space tidied), which the test's `fingerprint()` function makes. The look values
+are not in it.
 
 ## Taking newer values
 
 1. In the alphire-ux checkout, `git pull`, and note `git rev-parse HEAD`.
-2. Rebuild the values from its `css/tokens.css` into `src/lib/alphireTokens.json`
-   and the block between the two `alphire-ux tokens` comments in `admin.css`
-   (the same names and values, under `.alphire-admin` instead of `:root`; never
-   edited by hand).
+2. Rebuild the **shared** values (sizes, spacing; not colours, font or corners)
+   from its `css/tokens.css` into `src/lib/alphireTokens.json` and the block
+   between the two `alphire-ux tokens` comments in `admin.css` (the same names
+   and values, under `.alphire-admin` instead of `:root`; never edited by hand).
+   A new colour, font or corner name goes in the `PressPlay look` block with a
+   PressPlay value, and in `LOOK_NAMES` in the test.
 3. Put the new commit and the new fingerprint (run `fingerprint()` on the JSON)
    into `src/lib/alphireUx.test.mjs` and this file.
 4. Open the admin home page and one list in a browser; run `npm run verify`.

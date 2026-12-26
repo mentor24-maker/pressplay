@@ -59,7 +59,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
               <input type="text" aria-label="Heading Text" value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
             )}
             {b.type === "text" && (
-              <textarea aria-label="Text (a Blank Line Starts a New Paragraph)" rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
+              <textarea aria-label="Text (A Blank Line Starts a New Paragraph)" rows={5} value={b.text || ""} onChange={(e) => edit(i, { text: e.target.value })} style={wide} />
             )}
             {b.type === "button" && (
               <div style={{ display: "grid", gap: 4 }}>
