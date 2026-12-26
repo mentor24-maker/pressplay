@@ -1,10 +1,11 @@
 "use client";
-/** The Players page's buttons (PP-62). Remove asks "Really remove?" before it does anything. */
-import { useActionState, useState } from "react";
+/** The Players page's buttons (PP-62). Remove asks "Really remove?" before it does anything. Results go to the admin's message strip, naming the player (PP-82). */
+import { useState } from "react";
 import { playerAction } from "./actions";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
-export function PlayerButtons({ userId, blocked }) {
-  const [state, action, pending] = useActionState(playerAction, null);
+export function PlayerButtons({ userId, blocked, who = "" }) {
+  const [state, action, pending, held] = useReportedAction(`player:${userId}`, playerAction, { subject: who });
   const [confirming, setConfirming] = useState(false);
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
@@ -22,8 +23,7 @@ export function PlayerButtons({ userId, blocked }) {
           <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirming(true)} disabled={pending}>Remove</button>
         </>
       )}
-      {state?.error && <span role="alert"><strong>{state.error}</strong></span>}
-      {state?.message && <span role="status">{state.message}</span>}
+      <HeldError source={`player:${userId}`} text={held} />
     </form>
   );
 }

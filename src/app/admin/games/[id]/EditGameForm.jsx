@@ -1,7 +1,7 @@
 "use client";
 /** One drafted game's edit form (PP-50). Field names match what editGame in src/lib/adminGames.js reads. Only what is already there is edited: no adding or removing. */
-import { useActionState } from "react";
 import { editGameAction } from "../actions";
+import { useReportedAction, HeldError } from "../../MessageStrip";
 
 function Text({ name, label, defaultValue, rows, values }) {
   defaultValue = values && name in values ? values[name] : defaultValue;
@@ -78,15 +78,15 @@ function Fields({ shape, payload, values }) {
 }
 
 export default function EditGameForm({ id, status, shape, payload }) {
-  const [state, run, pending] = useActionState(editGameAction, null);
+  const source = `game:${id}:edit`;
+  const [state, run, pending, held] = useReportedAction(source, editGameAction, { subject: `Game ${id}`, saved: true });
   return (
     <form action={run} className="form">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
       <Fields key={state?.nonce} shape={shape} payload={payload} values={state?.values} />
       <button type="submit" className="btn btn-save" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
-      {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
-      {state?.message && <p role="status">{state.message}</p>}
+      <HeldError source={source} text={held} />
     </form>
   );
 }

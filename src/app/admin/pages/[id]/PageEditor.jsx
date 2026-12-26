@@ -1,8 +1,9 @@
 "use client";
 /** One page's editor form (PP-49). Blocks are edited in the browser and sent whole when you click Save; the server checks every one again. */
 import Link from "next/link";
-import { useState, useActionState } from "react";
+import { useState } from "react";
 import { savePageAction, publishPageAction, unpublishPageAction } from "../actions";
+import { useReportedAction, HeldError } from "../../MessageStrip";
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { HEADLINES_MAX, BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
 
@@ -13,22 +14,23 @@ export default function PageEditor({ page, gameOptions = [] }) {
   const [adding, setAdding] = useState("heading");
   const [updatedAt, setUpdatedAt] = useState(page.updated_at);
   const [lastSaved, setLastSaved] = useState(() => JSON.stringify([page.title, page.slug, page.blocks || []]));
-  const [saved, save, saving] = useActionState(async (prev, formData) => {
+  const subject = `Page "${page.title}"`;
+  const [saved, save, saving, heldSave] = useReportedAction(`page:${page.id}:save`, async (prev, formData) => {
     const res = await savePageAction(prev, formData);
     if (res?.updatedAt) {
       setUpdatedAt(res.updatedAt);
       setLastSaved(JSON.stringify([formData.get("title"), formData.get("slug"), JSON.parse(formData.get("blocks") || "[]")]));
     }
     return res;
-  }, null);
+  }, { subject, saved: true });
   const dirty = JSON.stringify([title, slug, blocks]) !== lastSaved;
   // Publish and Unpublish also move updated_at; keep it, or the next Save is refused as "changed since you opened it".
   const statusAction = page.status === "published" ? unpublishPageAction : publishPageAction;
-  const [changed, change, changing] = useActionState(async (prev, formData) => {
+  const [changed, change, changing, heldChange] = useReportedAction(`page:${page.id}:status`, async (prev, formData) => {
     const res = await statusAction(prev, formData);
     if (res?.updatedAt) setUpdatedAt(res.updatedAt);
     return res;
-  }, null);
+  }, { subject });
 
   const edit = (i, patch) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const apply = (res) => { if (res.ok) setBlocks(res.blocks); };
@@ -102,8 +104,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
             <button type="button" className="btn" form="add-block-not-a-form" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
         </div>
         <button className="btn btn-save" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-        {saved?.error && <p role="alert"><strong>{saved.error}</strong></p>}
-        {saved?.message && <p role="status">{saved.message}</p>}
+        <HeldError source={`page:${page.id}:save`} text={heldSave} />
       </form>
 
       <h3>{page.status === "published" ? "Unpublish" : "Publish"}</h3>
@@ -111,8 +112,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
         <input type="hidden" name="id" value={page.id} />
         <button className={`btn ${page.status === "published" ? "" : "btn-save"}`} type="submit" disabled={changing || dirty}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
         {dirty && <p className="sub">You have unsaved changes. Save them first: {page.status === "published" ? "unpublishing" : "publishing"} works on the saved copy.</p>}
-        {changed?.error && <p role="alert"><strong>{changed.error}</strong></p>}
-        {changed?.message && <p role="status">{changed.message}</p>}
+        <HeldError source={`page:${page.id}:status`} text={heldChange} />
       </form>
     </>
   );

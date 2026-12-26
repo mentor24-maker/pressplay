@@ -129,6 +129,12 @@
   min-width: 0;
 }
 
+/* A wide table scrolls inside its own box, so the page itself never moves sideways and the message strip stays on screen (PP-82). */
+.alphire-admin .admin-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 /* Public-site content shown inside the admin keeps its public look. */
 .alphire-admin .public-look {
   background: var(--paper);
@@ -422,4 +428,55 @@
 .alphire-admin code:not(.public-look *) {
   font-family: var(--font-mono);
   font-size: var(--text-code);
+}
+
+/* The message strip (Alphire UX 7.1) and a Save's small card (7.2, PP-82). In normal flow at the top of the page area, kept in view while the reader scrolls, so a row's message shows where they are. */
+.alphire-admin .admin-strip-slot {
+  position: sticky;
+  top: var(--admin-header-h, 120px);
+  z-index: 5;
+}
+.alphire-admin .admin-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-input);
+  color: var(--btn-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.alphire-admin .admin-strip-success { background: var(--message-success); }
+.alphire-admin .admin-strip-error { background: var(--message-error); }
+.alphire-admin .admin-strip-info,
+.alphire-admin .admin-strip-working { background: var(--message-info); }
+.alphire-admin .admin-strip .btn {
+  flex-shrink: 0;
+}
+.alphire-admin .admin-saved-card {
+  display: inline-block;
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-input);
+  background: var(--message-success);
+  color: var(--btn-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color 0.5s ease-in, color 0.5s ease-in;
+}
+/* The card fades by turning transparent (admin.css allows no opacity or @keyframes), for its last half second. */
+.alphire-admin .admin-saved-card.admin-saved-card-fading {
+  background-color: transparent;
+  color: transparent;
+}
+/* An error written again beside its own form, after another message took the strip. */
+.alphire-admin .admin-held-error {
+  color: var(--ink-error);
+  font-size: var(--text-sm);
+}
+.alphire-admin .admin-problems {
+  color: var(--ink-error);
+  padding-left: var(--space-5);
 }

@@ -128,7 +128,7 @@ export async function changeRole(_previous, formData) {
 export async function removeAccess(_previous, formData) {
   const result = await change(formData, null);
   // The row is gone after the reload, and its form with it, so show the result on the page instead.
-  if (result.ok) redirect("/admin/users?done=removed");
+  if (result.ok) redirect(`/admin/users?done=removed${result.who ? `&who=${encodeURIComponent(result.who)}` : ""}`);
   return result;
 }
 
@@ -159,7 +159,7 @@ async function change(formData, newRole) {
         const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: rest });
         if (clearError) return { error: `Access was removed, but a waiting staff offer could not be withdrawn: ${clearError.message}` };
       }
-      return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
+      return { ok: true, who: gone?.user?.email || "", message: "Access removed. Their account stays, but every admin page now refuses them." };
     }
     const { error } = await supabase.from("staff").update({ role: newRole }).eq("user_id", targetId);
     if (error) return { error: `The role was not changed: ${error.message}` };

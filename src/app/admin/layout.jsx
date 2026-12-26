@@ -1,6 +1,7 @@
 /** The admin frame (PP-44): a side menu on every /admin page, showing only the links the signed-in role may open (PP-46). The sign-in check is in src/proxy.js and in each page. */
 import "./admin.css";
 import AdminMenu from "./AdminMenu";
+import { MessageProvider, MessageStrip } from "./MessageStrip";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 
@@ -23,7 +24,12 @@ export default async function AdminLayout({ children }) {
     <div className="alphire-admin">
       <div className="wrap admin-frame">
         <AdminMenu role={role} />
-        <div className="admin-main">{children}</div>
+        <MessageProvider>
+          <div className="admin-main">
+            <MessageStrip />
+            {children}
+          </div>
+        </MessageProvider>
       </div>
     </div>
   );
