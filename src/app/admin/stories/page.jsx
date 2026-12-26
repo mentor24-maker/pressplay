@@ -111,7 +111,7 @@ export default async function AdminStories() {
                 <td style={{ padding: "6px 8px" }}>{counts.get(s.guid) ?? 1}</td>
                 <td style={{ padding: "6px 8px" }}>
                   {s.hidden_at && <p style={{ margin: "0 0 4px" }}><strong>Hidden</strong></p>}
-                  <StoryButtons guid={s.guid} hidden={!!s.hidden_at} />
+                  <StoryButtons guid={s.guid} hidden={!!s.hidden_at} title={s.title} />
                 </td>
               </tr>
             ))}

@@ -3,9 +3,11 @@
 import { useActionState } from "react";
 import { createPageAction } from "./actions";
 import TitleRow from "../TitleRow";
+import { useResult, HeldError } from "../MessageStrip";
 
 export default function NewPageForm() {
   const [state, run, pending] = useActionState(createPageAction, null);
+  const held = useResult("page:new", state, pending, { subject: "New page" });
   return (
     <>
       <TitleRow title="Pages">
@@ -15,7 +17,7 @@ export default function NewPageForm() {
         <h3 style={{ margin: 0 }}>New Page</h3>
         <label className="field"><span>Title</span><input type="text" name="title" defaultValue={state?.values?.title || ""} className="w-short" /></label>
         <label className="field"><span>Address (Slug)</span><input type="text" name="slug" defaultValue={state?.values?.slug || ""} placeholder="about-us" className="w-short" /></label>
-        {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
+        <HeldError source="page:new" text={held} />
       </form>
     </>
   );

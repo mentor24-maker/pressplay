@@ -64,7 +64,7 @@ export default async function AdminGame({ params }) {
         {preview.player === "predict" && <WhatHappensNextGame key={JSON.stringify(g.payload)} {...preview.props} />}
       </div>
       <h3>Publish</h3>
-      <GameButtons id={g.id} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
+      <GameButtons id={g.id} title={title} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
     </>
   );
 }

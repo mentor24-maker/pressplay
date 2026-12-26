@@ -1,0 +1,131 @@
+// The admin's one message strip (PP-82, Alphire UX 7.1 to 7.3): what shows, what is kept, and that no screen draws a result of its own.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { reduce, emptyState, heldError, lastsMs, withSubject, SUCCESS_MS, SAVED_MS } from "./adminMessages.js";
+
+const run = (...events) => events.reduce(reduce, emptyState());
+const err = (source, text) => ({ type: "show", source, kind: "error", text });
+const ok = (source, text) => ({ type: "show", source, kind: "success", text });
+
+test("success closes after four seconds, a Save's card after three, an error and a working line never on a timer", () => {
+  assert.equal(SUCCESS_MS, 4000);
+  assert.equal(SAVED_MS, 3000);
+  assert.equal(lastsMs({ kind: "success" }), 4000);
+  assert.equal(lastsMs({ kind: "info" }), 4000);
+  assert.equal(lastsMs({ kind: "saved" }), 3000);
+  assert.equal(lastsMs({ kind: "error" }), null);
+  assert.equal(lastsMs({ kind: "working" }), null);
+  const s = run(ok("a", "Hidden."));
+  assert.equal(reduce(s, { type: "expire", seq: s.current.seq }).current, null);
+  const e = run(err("a", "No."));
+  assert.equal(reduce(e, { type: "expire", seq: e.current.seq }).current.text, "No.", "an error stays until its ×");
+});
+
+test("one message at a time: a newer one takes the strip", () => {
+  const s = run(ok("a", "One."), ok("b", "Two."));
+  assert.equal(s.current.text, "Two.");
+});
+
+test("a failure followed by a success elsewhere is still readable: the error is written again beside its own form", () => {
+  const s = run(err("game:1", "Could not change the game: no."), ok("story:9", "Hidden."));
+  assert.equal(s.current.text, "Hidden.");
+  assert.equal(heldError(s, "game:1"), "Could not change the game: no.");
+  assert.equal(heldError(s, "story:9"), null);
+  // Its × removes it for good.
+  const gone = reduce(s, { type: "dismissHeld", source: "game:1" });
+  assert.equal(heldError(gone, "game:1"), null);
+  // So does trying the same action again.
+  const again = reduce(s, { type: "start", source: "game:1", text: "Working…" });
+  assert.equal(heldError(again, "game:1"), null);
+});
+
+test("no result is shown twice: an error in the strip is not also written beside its form", () => {
+  const s = run(err("game:1", "Could not."));
+  assert.equal(heldError(s, "game:1"), null);
+  assert.equal(s.current.text, "Could not.");
+  // Once the strip's × is pressed it is gone everywhere, not moved beside the form.
+  const closed = reduce(s, { type: "dismiss" });
+  assert.equal(closed.current, null);
+  assert.equal(heldError(closed, "game:1"), null);
+});
+
+test("a row that disappears still leaves its result: ending a source never removes a finished message", () => {
+  const s = run({ type: "start", source: "story:1", text: "Working…" }, ok("story:1", 'Story "A": Hidden from the public site.'), { type: "end", source: "story:1" });
+  assert.equal(s.current.text, 'Story "A": Hidden from the public site.');
+  const e = run(err("player:2", "Not removed."), { type: "end", source: "player:2" });
+  assert.equal(e.current.text, "Not removed.");
+});
+
+test("a slow step keeps its working line until it ends, however it ends, and only its own end clears it", () => {
+  let s = run({ type: "start", source: "draft:what_happens_next", text: "What Happens Next?: Drafting…" });
+  assert.equal(s.current.kind, "working");
+  s = reduce(s, { type: "expire", seq: s.current.seq });
+  assert.equal(s.current.kind, "working", "no timer closes it");
+  s = reduce(s, { type: "end", source: "draft:other" });
+  assert.equal(s.current.kind, "working", "another form's end leaves it");
+  const done = reduce(s, { type: "end", source: "draft:what_happens_next" });
+  assert.equal(done.current, null);
+  // A result of its own replaces it too.
+  const result = reduce(s, ok("draft:what_happens_next", "Made one draft."));
+  assert.equal(result.current.text, "Made one draft.");
+});
+
+test("an error that arrives while a working line shows is kept, then written beside its form once the line ends", () => {
+  let s = run({ type: "start", source: "draft:a", text: "Drafting…" }, err("game:3", "Could not."));
+  s = reduce(s, ok("story:1", "Hidden."));
+  assert.equal(heldError(s, "game:3"), "Could not.");
+});
+
+test("messages name their thing", () => {
+  assert.equal(withSubject('Story "Big Fire"', "Hidden from the public site."), 'Story "Big Fire": Hidden from the public site.');
+  assert.equal(withSubject("", "Saved."), "Saved.");
+  assert.equal(withSubject("x", ""), "");
+});
+
+// ---- what the screens may do ----
+const adminDir = join(fileURLToPath(new URL("../app/admin", import.meta.url)));
+function files(dir) {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? files(p) : [p];
+  });
+}
+const rel = (p) => p.slice(adminDir.length + 1);
+/** The sign-in, register and accept pages have no admin frame yet, so no strip: their error stays beside the form (PP-82's recorded exception, docs/ALPHIRE_UX.md). */
+const OWN_ERROR_BESIDE_FORM = ["login/LoginForm.jsx", "register/RegisterForm.jsx", "accept/AcceptForm.jsx"];
+
+test("every admin form that runs an action reports through useResult, and none keeps a result of its own", () => {
+  const forms = files(adminDir).filter((p) => p.endsWith(".jsx") && /useActionState/.test(readFileSync(p, "utf8")) && !OWN_ERROR_BESIDE_FORM.includes(rel(p)));
+  assert.ok(forms.length >= 9, `expected the admin's forms, found ${forms.length}`);
+  for (const p of forms) {
+    const text = readFileSync(p, "utf8");
+    assert.match(text, /useResult\(/, `${rel(p)} must report its result to the strip with useResult`);
+    assert.doesNotMatch(text, /role="(alert|status)"/, `${rel(p)} draws its own result: use useResult and <HeldError />`);
+    assert.doesNotMatch(text, /function Result\b/, `${rel(p)} keeps its own Result component`);
+  }
+});
+
+test("the layout draws the strip once, around every admin page", () => {
+  const layout = readFileSync(join(adminDir, "layout.jsx"), "utf8");
+  assert.match(layout, /<MessageProvider>/);
+  assert.equal((layout.match(/<MessageStrip \/>/g) || []).length, 1);
+  const strips = files(adminDir).filter((p) => p.endsWith(".jsx") && rel(p) !== "layout.jsx" && rel(p) !== "MessageStrip.jsx" && /<MessageStrip\b/.test(readFileSync(p, "utf8")));
+  assert.deepEqual(strips.map(rel), []);
+});
+
+test("Today's Five keeps its full list of problems beside the form and sends the strip one line", () => {
+  const text = readFileSync(join(adminDir, "today/PicksForm.jsx"), "utf8");
+  assert.match(text, /errorText:/);
+  assert.match(text, /state\.problems\.map/);
+});
+
+test("the Users page says access was removed once: the marker leaves the address after it shows", () => {
+  const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
+  assert.match(strip, /searchParams\.delete\(key\)/);
+  assert.match(strip, /history\.replaceState/);
+  assert.match(readFileSync(join(adminDir, "users/page.jsx"), "utf8"), /<ArrivedMessage /);
+  assert.doesNotMatch(readFileSync(join(adminDir, "users/page.jsx"), "utf8"), /role="status"/);
+});

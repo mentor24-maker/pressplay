@@ -58,7 +58,7 @@ export default async function AdminGames({ searchParams }) {
       <Filter label="Type" values={GAME_TYPES} labels={TYPE_LABELS} current={type} make={(v) => href(v, status)} />
       <Filter label="Status" values={GAME_STATUSES} labels={STATUS_LABELS} current={status} make={(v) => href(type, v)} />
       {res.error && <p><strong>Could not read the games:</strong> {res.error}</p>}
-      {!res.error && !res.rows.length && <p className="sub">No games match.</p>}
+      {!res.error && !res.rows.length && <p className="sub">No games match these filters. The list holds the games the drafters have written; choose All above to widen it.</p>}
       {(res.rows || []).map((g) => {
         const { title, preview } = summarizeGame(g);
         const can = actionsFor(g.status);
@@ -95,7 +95,7 @@ export default async function AdminGames({ searchParams }) {
                 {Number.isInteger(g.payload.outcome) ? <strong>Result recorded: {g.payload.options[g.payload.outcome]}.</strong> : "No result recorded yet."}
               </p>
             )}
-            <GameButtons id={g.id} status={g.status} can={can} approve={g.type === "satire"}
+            <GameButtons id={g.id} title={title} status={g.status} can={can} approve={g.type === "satire"}
               predict={g.type === "predict" && Array.isArray(g.payload?.options) ? { options: g.payload.options, outcome: g.payload.outcome, note: g.payload.outcome_note } : null} />
           </article>
         );

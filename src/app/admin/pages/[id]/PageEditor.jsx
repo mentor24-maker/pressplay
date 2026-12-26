@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useActionState } from "react";
 import { savePageAction, publishPageAction, unpublishPageAction } from "../actions";
+import { useResult, HeldError } from "../../MessageStrip";
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { HEADLINES_MAX, BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
 
@@ -21,6 +22,8 @@ export default function PageEditor({ page, gameOptions = [] }) {
     }
     return res;
   }, null);
+  const subject = `Page "${page.title}"`;
+  const heldSave = useResult(`page:${page.id}:save`, saved, saving, { subject, saved: true });
   const dirty = JSON.stringify([title, slug, blocks]) !== lastSaved;
   // Publish and Unpublish also move updated_at; keep it, or the next Save is refused as "changed since you opened it".
   const statusAction = page.status === "published" ? unpublishPageAction : publishPageAction;
@@ -29,6 +32,8 @@ export default function PageEditor({ page, gameOptions = [] }) {
     if (res?.updatedAt) setUpdatedAt(res.updatedAt);
     return res;
   }, null);
+
+  const heldChange = useResult(`page:${page.id}:status`, changed, changing, { subject });
 
   const edit = (i, patch) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const apply = (res) => { if (res.ok) setBlocks(res.blocks); };
@@ -102,8 +107,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
             <button type="button" className="btn" form="add-block-not-a-form" onClick={() => setBlocks([...blocks, blankBlock(adding)])}>Add</button>
         </div>
         <button className="btn btn-save" type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-        {saved?.error && <p role="alert"><strong>{saved.error}</strong></p>}
-        {saved?.message && <p role="status">{saved.message}</p>}
+        <HeldError source={`page:${page.id}:save`} text={heldSave} />
       </form>
 
       <h3>{page.status === "published" ? "Unpublish" : "Publish"}</h3>
@@ -111,8 +115,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
         <input type="hidden" name="id" value={page.id} />
         <button className={`btn ${page.status === "published" ? "" : "btn-save"}`} type="submit" disabled={changing || dirty}>{page.status === "published" ? "Unpublish" : "Publish"}</button>
         {dirty && <p className="sub">You have unsaved changes. Save them first: {page.status === "published" ? "unpublishing" : "publishing"} works on the saved copy.</p>}
-        {changed?.error && <p role="alert"><strong>{changed.error}</strong></p>}
-        {changed?.message && <p role="status">{changed.message}</p>}
+        <HeldError source={`page:${page.id}:status`} text={heldChange} />
       </form>
     </>
   );

@@ -4,6 +4,7 @@ import { InviteForm, RoleForm, RemoveForm } from "./UserForms";
 import { currentUser } from "@/lib/supabaseServer";
 import { staffState } from "@/lib/staffUsers";
 import TitleRow from "../TitleRow";
+import { ArrivedMessage } from "../MessageStrip";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,9 @@ export default async function AdminUsers({ searchParams }) {
   const { refused, supabase } = await adminGate({ page: "users" });
   if (refused) return refused;
   const me = await currentUser();
-  const done = (await searchParams)?.done;
+  const sp = await searchParams;
+  const done = sp?.done;
+  const who = typeof sp?.who === "string" ? sp.who.slice(0, 200) : "";
   const { data: rows, error } = await supabase.from("staff").select("user_id, role, created_at").order("created_at", { ascending: true });
   if (error) return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
   let accounts;
@@ -35,7 +38,7 @@ export default async function AdminUsers({ searchParams }) {
   return (
     <>
       <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />
-      {done === "removed" && <p role="status">Access removed. Their account stays, but every admin page now refuses them.</p>}
+      {done === "removed" && <ArrivedMessage source="user:removed" text={`${who ? `${who}: Access` : "Access"} removed. Their account stays, but every admin page now refuses them.`} />}
       <table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
         <tbody>
@@ -49,14 +52,14 @@ export default async function AdminUsers({ searchParams }) {
                 <td>{staffState(account)}</td>
                 <td>{new Date(r.created_at).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" })}</td>
                 <td>
-                  {mine ? <span className="sub">You cannot change your own access.</span> : <><RoleForm userId={r.user_id} role={r.role} /> <RemoveForm userId={r.user_id} /></>}
+                  {mine ? <span className="sub">You cannot change your own access.</span> : <><RoleForm userId={r.user_id} role={r.role} who={account?.email} /> <RemoveForm userId={r.user_id} who={account?.email} /></>}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      {!(rows || []).length && <p className="sub">No staff rows yet. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
+      {!(rows || []).length && <p className="sub">Nobody has been added to staff yet, so this list is empty. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
       <h2>Invite Someone</h2>
       <InviteForm />
     </>

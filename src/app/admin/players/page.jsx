@@ -71,7 +71,7 @@ export default async function AdminPlayers({ searchParams }) {
               <td>{r.email}</td>
               <td>{when(r.joined)}</td>
               <td>{when(r.lastSignIn)}</td>
-              <td><PlayerButtons userId={r.id} blocked={r.blocked} /></td>
+              <td><PlayerButtons userId={r.id} blocked={r.blocked} who={r.email || r.name} /></td>
             </tr>
           ))}
         </tbody>

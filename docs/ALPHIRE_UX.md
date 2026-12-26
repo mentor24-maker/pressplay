@@ -21,7 +21,7 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
 
-Buttons (3), form boxes (6), messages (7), tables (8) and dialogs (9) follow in
+Messages (7) are in (PP-82, below). Tables (8) and dialogs (9) follow in
 later tickets of the same series. Until they land, the admin's older styles for
 them stay.
 
@@ -95,6 +95,30 @@ beside a short setting), takes a width class (`w-number`, `w-short`, `w-long`)
 and never sets its own width. A radio or checkbox has its label on its right
 (`check`).
 
+## Messages (PP-82)
+
+Alphire UX 7.1 to 7.4. **One strip** at the top of the page area
+(`src/app/admin/MessageStrip.jsx`, drawn once by `layout.jsx`) shows every
+result, one at a time, in plain words that name the thing ("Story "Title":
+Hidden from the public site."). An error stays until its ×; success closes
+after four seconds; after a Save a small card says so and fades after three
+seconds; a working line ("Drafting…") stays until its step ends, however it
+ends. The rules for what shows and when are one pure file,
+`src/lib/adminMessages.js`; every form reports through `useResult` and draws no
+result of its own (a test fails if one does).
+
+- **An error is never lost.** When another message takes the strip, the error is
+  written again in red beside its own form (`<HeldError />`) until its × or until
+  the same action is tried again. Nothing is shown twice.
+- **The strip is outside each row's form**, so a result survives its row
+  disappearing (Remove, Hide, Retire).
+- **Standing facts stay in the page**: a table that could not be read, a missing
+  key, results due, a quiet source, "Unsaved changes".
+- **Today's Five** keeps its full list of problems beside the form and sends the
+  strip one line.
+- **Removing someone's access** shows its message once (it arrives as
+  `?done=removed`, shown, then taken out of the address so a reload is silent).
+
 ## The checks
 
 `src/lib/alphireUx.test.mjs`, part of `npm run verify`, fails when:
@@ -140,5 +164,14 @@ are not in it.
 
 ## Exceptions
 
-None yet. Add each one here, with the reason, and to `COLOUR_EXCEPTIONS` in the
-test if it is a typed-in colour.
+- **The strip stays in view instead of scrolling to the top (7.2, PP-82).** It is
+  sticky at the top of the page area, so a row's message is visible where the
+  reader is, and a Save never moves their place. A jump to the top was sent back
+  on Spirality.
+- **The sign-in, register and accept pages keep their error beside the form
+  (7.1, PP-82).** They have no admin frame yet, so no strip.
+- **A Save's card fades by turning transparent** (a half-second colour change),
+  because `admin.css` allows no `opacity` and no `@keyframes` (3.5).
+
+No typed-in colour exceptions yet. Add each one here, with the reason, and to
+`COLOUR_EXCEPTIONS` in the test if it is a typed-in colour.
