@@ -3,16 +3,14 @@
 import { useActionState } from "react";
 import { editGameAction } from "../actions";
 
-const wide = { width: "100%", maxWidth: 640 };
-
 function Text({ name, label, defaultValue, rows, values }) {
   defaultValue = values && name in values ? values[name] : defaultValue;
   return (
-    <label style={{ display: "grid", gap: 2, margin: "6px 0" }}>
+    <label className="field">
       <span>{label}</span>
       {rows
-        ? <textarea name={name} defaultValue={defaultValue || ""} rows={rows} style={wide} />
-        : <input type="text" name={name} defaultValue={defaultValue || ""} style={wide} />}
+        ? <textarea name={name} defaultValue={defaultValue || ""} rows={rows} className="w-long" />
+        : <input type="text" name={name} defaultValue={defaultValue || ""} className="w-long" />}
     </label>
   );
 }
@@ -20,9 +18,9 @@ function Text({ name, label, defaultValue, rows, values }) {
 function Options({ prefix, options, answer, answerName, values }) {
   if (values && answerName) answer = answerName in values && /^\d+$/.test(values[answerName]) ? Number(values[answerName]) : null;
   return options.map((o, j) => (
-    <div key={j} style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }}>
-      {answerName && <input type="radio" name={answerName} value={j} defaultChecked={answer === j} aria-label={`Option ${j + 1} is the right answer`} />}
-      <input type="text" name={`${prefix}${j}`} defaultValue={values && `${prefix}${j}` in values ? values[`${prefix}${j}`] : o} aria-label={`Option ${j + 1}`} style={wide} />
+    <div key={j} className="btn-row">
+      <label className="field-inline"><span>Option {j + 1}</span><input type="text" name={`${prefix}${j}`} defaultValue={values && `${prefix}${j}` in values ? values[`${prefix}${j}`] : o} className="w-long" /></label>
+      {answerName && <label className="check"><input type="radio" name={answerName} value={j} defaultChecked={answer === j} aria-label={`Right Answer: Option ${j + 1}`} /> Right Answer</label>}
     </div>
   ));
 }
@@ -30,10 +28,10 @@ function Options({ prefix, options, answer, answerName, values }) {
 function Fields({ shape, payload, values }) {
   if (shape === "questions") {
     return payload.questions.map((q, i) => (
-      <fieldset key={i} style={{ margin: "12px 0" }}>
+      <fieldset key={i}>
         <legend>Question {i + 1}</legend>
         <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (The Place Is Hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Options (Mark the Right One):</p>
+        <p className="field-hint">Options (Mark the Right One):</p>
         <Options prefix={`q${i}.opt`} options={q.options || []} answer={q.answer} answerName={`q${i}.answer`} values={values} />
         {!(typeof q.question !== "string" && typeof q.clue === "string") && <Text name={`q${i}.explanation`} label="Explanation" defaultValue={q.explanation} rows={2} values={values} />}
       </fieldset>
@@ -41,12 +39,12 @@ function Fields({ shape, payload, values }) {
   }
   if (shape === "items") {
     return payload.items.map((it, i) => (
-      <fieldset key={i} style={{ margin: "12px 0" }}>
+      <fieldset key={i}>
         <legend>Headline {i + 1}</legend>
-        <p className="sub" style={{ margin: "4px 0" }}>Real headline (not editable): {it.headline}</p>
+        <p className="field-hint">Real headline (not editable): {it.headline}</p>
         <Text name={`i${i}.blanked`} label="Headline with the Blank (Keep _____ Where the Word Goes)" defaultValue={it.blanked} values={values} />
         <Text name={`i${i}.answer`} label="Right Answer" defaultValue={it.answer} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Wrong options:</p>
+        <p className="field-hint">Wrong options:</p>
         <Options prefix={`i${i}.wrong`} options={it.wrong || []} values={values} />
       </fieldset>
     ));
@@ -55,7 +53,7 @@ function Fields({ shape, payload, values }) {
     return (
       <>
         <Text name="question" label="Question" defaultValue={payload.question} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Options:</p>
+        <p className="field-hint">Options:</p>
         <Options prefix="opt" options={payload.options} values={values} />
         <Text name="answer_date" label="Answer Date (YYYY-MM-DD)" defaultValue={payload.answer_date} values={values} />
       </>
@@ -65,7 +63,7 @@ function Fields({ shape, payload, values }) {
     return (
       <>
         <Text name="question" label="Question" defaultValue={payload.question} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Choices (a poll has no right answer):</p>
+        <p className="field-hint">Choices (a poll has no right answer):</p>
         <Options prefix="opt" options={payload.choices} values={values} />
       </>
     );
@@ -82,11 +80,11 @@ function Fields({ shape, payload, values }) {
 export default function EditGameForm({ id, status, shape, payload }) {
   const [state, run, pending] = useActionState(editGameAction, null);
   return (
-    <form action={run}>
+    <form action={run} className="form">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
       <Fields key={state?.nonce} shape={shape} payload={payload} values={state?.values} />
-      <button type="submit" className="btn" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+      <button type="submit" className="btn btn-save" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
       {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
       {state?.message && <p role="status">{state.message}</p>}
     </form>

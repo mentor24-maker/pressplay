@@ -7,11 +7,11 @@ export default function PicksForm({ stories, initial }) {
   const [state, run, pending] = useActionState(savePicksAction, null);
   const values = state?.values || initial;
   return (
-    <form action={run} key={state?.nonce || "saved"} style={{ display: "grid", gap: 10, maxWidth: 720 }}>
+    <form action={run} key={state?.nonce || "saved"} className="form">
       {values.map((guid, i) => (
-        <label key={i} style={{ display: "grid", gap: 4 }}>
-          <strong>Slot {i + 1}</strong>
-          <select name={`slot${i + 1}`} defaultValue={guid}>
+        <label key={i} className="field">
+          <span>Slot {i + 1}</span>
+          <select name={`slot${i + 1}`} defaultValue={guid} className="w-long">
             <option value="">Choose a Story…</option>
             {stories.map((s) => (
               <option key={s.guid} value={s.guid}>{s.title} — {s.source}, {s.ago}</option>
@@ -20,7 +20,7 @@ export default function PicksForm({ stories, initial }) {
         </label>
       ))}
       <div>
-        <button type="submit" className="btn" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+        <button type="submit" className="btn btn-save" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
       </div>
       {state?.error && (
         <div role="alert">

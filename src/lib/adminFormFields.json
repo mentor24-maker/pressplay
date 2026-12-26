@@ -1,0 +1,76 @@
+{
+ "accept/AcceptForm.jsx": [
+  "token_hash",
+  "password",
+  "again"
+ ],
+ "games/DraftNowButtons.jsx": [
+  "drafter"
+ ],
+ "games/GameButtons.jsx": [
+  "id",
+  "status",
+  "id",
+  "status",
+  "outcome",
+  "note"
+ ],
+ "games/[id]/EditGameForm.jsx": [
+  "{name}",
+  "{name}",
+  "{answerName}",
+  "{`${prefix}${j}`}",
+  "id",
+  "status"
+ ],
+ "games/new/NewGameForm.jsx": [
+  "data",
+  "kind-choice",
+  "{`answer-${i}`}"
+ ],
+ "login/LoginForm.jsx": [
+  "next",
+  "email",
+  "password"
+ ],
+ "pages/NewPageForm.jsx": [
+  "title",
+  "slug"
+ ],
+ "pages/[id]/PageEditor.jsx": [
+  "id",
+  "updated_at",
+  "blocks",
+  "title",
+  "slug",
+  "id"
+ ],
+ "players/PlayerForms.jsx": [
+  "user_id",
+  "confirm",
+  "action",
+  "action"
+ ],
+ "players/page.jsx": [
+  "q"
+ ],
+ "register/RegisterForm.jsx": [
+  "token_hash",
+  "type",
+  "password",
+  "again"
+ ],
+ "stories/StoryButtons.jsx": [
+  "guid"
+ ],
+ "today/PicksForm.jsx": [
+  "{`slot${i + 1}`}"
+ ],
+ "users/UserForms.jsx": [
+  "email",
+  "role",
+  "user_id",
+  "role",
+  "user_id"
+ ]
+}
