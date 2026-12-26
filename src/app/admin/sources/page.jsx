@@ -73,7 +73,7 @@ export default async function AdminSources() {
   return (
     <>
       <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet. Nothing here changes anything.`} />
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <div className="admin-table-scroll"><table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ textAlign: "left" }}>
             <th>Outlet</th><th>Category</th><th>Full Copy</th><th>Added in 24h</th><th>Newest Story Published</th><th>Status</th>
@@ -91,7 +91,7 @@ export default async function AdminSources() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </>
   );
 }

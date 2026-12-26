@@ -47,6 +47,7 @@ export function withSubject(subject, text) {
  *   { type: "dismiss" }                   the strip's × (an error is then gone for good, held copy too)
  *   { type: "dismissHeld", source }       the × beside a form's own repeated error
  *   { type: "expire", seq }               the timer of the message numbered seq ran out
+ *   { type: "clear" }                     everything shown or held is dropped (signing out, or arriving at a sign-in page); the forms still on the page stay recorded
  *   { type: "mount" | "unmount", source }  a form that can show this source's held error came onto, or left, the page
  */
 export function reduce(state, event) {
@@ -94,6 +95,9 @@ export function reduce(state, event) {
       const c = state.current;
       if (c && c.seq === event.seq && lastsMs(c) !== null) return { ...state, current: backTo(state) };
       return state;
+    }
+    case "clear": {
+      return { ...emptyState(), seq: state.seq, mounted: state.mounted };
     }
     case "mount": {
       return { ...state, mounted: { ...state.mounted, [event.source]: (state.mounted[event.source] || 0) + 1 } };

@@ -221,3 +221,35 @@ test("every form hands useReportedAction an action that exists in that form", ()
     }
   }
 });
+
+test("clear drops an open error and every held one, so nothing greets the next person after Sign Out", () => {
+  let s = emptyState();
+  s = reduce(s, { type: "mount", source: "a" });
+  s = reduce(s, { type: "show", source: "a", kind: "error", text: "Game 2: could not publish" });
+  s = reduce(s, { type: "show", source: "b", kind: "success", text: "Story hidden" });
+  s = reduce(s, { type: "clear" });
+  assert.equal(s.current, null);
+  assert.deepEqual(s.held, {});
+  assert.equal(heldError(s, "a"), null);
+  assert.equal(s.mounted.a, 1, "forms still on the page stay recorded");
+  // the next message still gets a fresh number
+  s = reduce(s, { type: "show", source: "c", kind: "success", text: "ok" });
+  assert.equal(s.current.text, "ok");
+});
+
+test("the sign-in, register and accept pages draw no strip and empty its state", () => {
+  const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
+  assert.match(strip, /isAuthPage/);
+  assert.match(strip, /type: "clear"/);
+  assert.match(strip, /\/\^\\\/admin\\\/\(login\|register\|accept\)/);
+});
+
+test("every admin table scrolls inside its own box, so a phone's page never moves sideways and the strip stays on screen", () => {
+  for (const p of files(adminDir).filter((f) => f.endsWith("page.jsx"))) {
+    const text = readFileSync(p, "utf8");
+    const tables = (text.match(/<table\b/g) || []).length;
+    const boxed = (text.match(/<div className="admin-table-scroll"><table\b/g) || []).length;
+    assert.equal(boxed, tables, `${rel(p)}: every <table> sits in admin-table-scroll`);
+  }
+  assert.match(readFileSync(join(adminDir, "admin.css"), "utf8"), /\.admin-table-scroll\s*\{[^}]*overflow-x:\s*auto/);
+});

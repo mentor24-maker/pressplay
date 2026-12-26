@@ -62,7 +62,7 @@ export default async function AdminPlayers({ searchParams }) {
         <button type="submit" className="btn">Search</button>
         {q && <a href="/admin/players" className="btn">Clear</a>}
       </form>
-      <table style={{ borderCollapse: "collapse", width: "100%" }}>
+      <div className="admin-table-scroll"><table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last Sign-In</th><th align="left">Actions</th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -75,7 +75,7 @@ export default async function AdminPlayers({ searchParams }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {!rows.length && <p className="sub">{q ? "No players match that search." : "No one has registered to play yet."}</p>}
     </>
   );

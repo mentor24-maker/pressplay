@@ -39,7 +39,7 @@ export default async function AdminUsers({ searchParams }) {
     <>
       <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />
       {done === "removed" && <ArrivedMessage source="user:removed" text={`${who ? `${who}: Access` : "Access"} removed. Their account stays, but every admin page now refuses them.`} />}
-      <table style={{ borderCollapse: "collapse", width: "100%" }}>
+      <div className="admin-table-scroll"><table style={{ borderCollapse: "collapse", width: "100%" }}>
         <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
         <tbody>
           {(rows || []).map((r) => {
@@ -58,7 +58,7 @@ export default async function AdminUsers({ searchParams }) {
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       {!(rows || []).length && <p className="sub">Nobody has been added to staff yet, so this list is empty. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
       <h2>Invite Someone</h2>
       <InviteForm />

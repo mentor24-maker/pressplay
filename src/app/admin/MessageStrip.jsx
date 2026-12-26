@@ -1,7 +1,11 @@
 "use client";
 /** The admin's one message strip (PP-82, Alphire UX 7.1 and 7.2). The rules for what shows and when are in src/lib/adminMessages.js; every admin form runs its action through useReportedAction below, and none draws a result of its own (src/lib/adminMessages.test.mjs fails if one does). */
 import { createContext, useActionState, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { reduce, emptyState, lastsMs, heldError, withSubject, SAVED_MS } from "@/lib/adminMessages";
+
+/** The pages with no admin frame yet: their own error stays beside their form. */
+export const isAuthPage = (path) => /^\/admin\/(login|register|accept)(\/|$)/.test(path);
 
 const StoreContext = createContext(null);
 const idleStore = { dispatch: () => {}, subscribe: () => () => {}, get: emptyState };
@@ -29,6 +33,12 @@ export function MessageProvider({ children }) {
     };
   }, []);
   const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  // The sign-in, register and accept pages show no strip and keep nothing: an error left open must not greet the next person at this browser (the third review of PP-82).
+  const path = usePathname() || "";
+  const authPage = isAuthPage(path);
+  useEffect(() => {
+    if (authPage) store.dispatch({ type: "clear" });
+  }, [authPage, store]);
   const current = state.current;
   const ms = lastsMs(current);
   const seq = current?.seq;
@@ -61,6 +71,7 @@ function SavedCard({ text }) {
 export function MessageStrip() {
   const [{ current }, dispatch] = useStrip();
   const slot = useRef(null);
+  const hidden = isAuthPage(usePathname() || "");
   // The public site's header sticks to the top of every page, the admin's too, and sits above the strip; the strip sticks just under it, whatever height the header has at this width (the review of PP-82 found it hidden behind it).
   useEffect(() => {
     const header = document.querySelector("header.nav");
@@ -78,8 +89,8 @@ export function MessageStrip() {
   }, []);
   return (
     <div className="admin-strip-slot" aria-live="polite" ref={slot}>
-      {current && current.kind === "saved" && <SavedCard key={current.seq} text={current.text} />}
-      {current && current.kind !== "saved" && (
+      {!hidden && current && current.kind === "saved" && <SavedCard key={current.seq} text={current.text} />}
+      {!hidden && current && current.kind !== "saved" && (
         <div key={current.seq} className={`admin-strip admin-strip-${current.kind}`} role={current.kind === "error" ? "alert" : "status"}>
           <span>{current.text}</span>
           {current.kind === "error" && <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: "dismiss" })} aria-label="Close This Message">×</button>}

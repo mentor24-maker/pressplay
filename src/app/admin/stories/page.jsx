@@ -92,7 +92,7 @@ export default async function AdminStories() {
       <TitleRow title="Stories" note={`The top ${LIMIT} stories of the last ${WINDOW_HOURS} hours, highest score first.`} />
       <p className="sub">Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.</p>
       {stories.length > 0 && (
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <div className="admin-table-scroll"><table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ textAlign: "left" }}>
               <th>Headline</th><th>Source</th><th>Published</th><th>Category</th><th>Score</th><th>Outlets on Its Event</th><th>Public Site</th>
@@ -116,7 +116,7 @@ export default async function AdminStories() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {!stories.length && (
         <p>

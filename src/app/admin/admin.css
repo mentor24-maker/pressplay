@@ -129,6 +129,12 @@
   min-width: 0;
 }
 
+/* A wide table scrolls inside its own box, so the page itself never moves sideways and the message strip stays on screen (PP-82). */
+.alphire-admin .admin-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 /* Public-site content shown inside the admin keeps its public look. */
 .alphire-admin .public-look {
   background: var(--paper);
