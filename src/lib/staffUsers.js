@@ -92,3 +92,57 @@ export const LISTED_ADMIN_MESSAGE = "That person is an admin through the STAFF_A
 export function retryAllowed(cookieUserId, sessionUserId) {
   return typeof cookieUserId === "string" && cookieUserId.length > 0 && cookieUserId === sessionUserId;
 }
+
+/** Reads one Auth account. { account } (null when the account no longer exists) or { error } in plain words. `supabase` is the admin client. */
+export async function readAccount(supabase, userId) {
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error) {
+    if (error.status === 404 || error.code === "user_not_found") return { account: null };
+    return { error: error.message || "unknown error" };
+  }
+  return { account: data?.user || null };
+}
+
+const STILL_THERE = "Nothing was removed.";
+
+/**
+ * Remove a person's staff access (PP-86). Order matters, so a failure never strands anyone:
+ * 1. read the account (an error stops everything and nothing is removed);
+ * 2. withdraw a waiting staff offer and read it back (if that fails the staff row stays, so the person stays on the list and Remove Access can be pressed again);
+ * 3. delete the staff row and read it back (if that fails, the offer is already withdrawn, and pressing Remove Access again finishes the job).
+ * "Access removed" comes back only when the row is gone and no offer is waiting, both read back.
+ * Returns { ok: true, message } or { error }.
+ */
+export async function removeStaffAccess({ supabase, targetId, adminEmailsSetting }) {
+  const read = await readAccount(supabase, targetId);
+  if (read.error) return { error: `${STILL_THERE} The account could not be read (${read.error}). Try again.` };
+  const account = read.account;
+  if (account && isListedAdmin(account.email, adminEmailsSetting)) return { error: LISTED_ADMIN_MESSAGE };
+
+  const meta = account?.app_metadata;
+  let withdrew = false;
+  if (meta && meta.pending_staff_role) {
+    // Supabase MERGES app_metadata: a field left out stays, only a field sent as null is deleted.
+    const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: { pending_staff_role: null, pending_staff_at: null } });
+    if (clearError) return { error: `${STILL_THERE} Their waiting staff offer could not be withdrawn (${clearError.message}), so they are still on the list. Try again.` };
+    const back = await readAccount(supabase, targetId);
+    if (back.error || back.account?.app_metadata?.pending_staff_role) {
+      return { error: `${STILL_THERE} The withdrawal of their waiting staff offer could not be confirmed, so they are still on the list. Try again.` };
+    }
+    withdrew = true;
+  }
+
+  const gone = withdrew
+    ? "Their waiting staff offer is withdrawn, but their staff row is still there. Press Remove Access again to finish."
+    : `${STILL_THERE} Their staff row is still there. Try again.`;
+  const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
+  if (error) return { error: `${gone} (${error.message})` };
+  const { data: left, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
+  if (left) return { error: `${gone} The removal could not be confirmed.` };
+  if (readError) {
+    // The delete reported success but the check could not be read: the row is most likely gone, so never say it is still there.
+    const offer = withdrew ? " Their waiting staff offer is withdrawn." : "";
+    return { error: `Access was probably removed, but that could not be confirmed (${readError.message}).${offer} Reload the page and check the list.` };
+  }
+  return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
+}

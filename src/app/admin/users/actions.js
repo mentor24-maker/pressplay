@@ -10,7 +10,7 @@ import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
 import { isPlayerAccount } from "@/lib/playerAuth";
 import { supabaseAnon } from "@/lib/supabaseAnon";
-import { checkInvite, checkChange, normalizeEmail, needsInviteAgain, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE } from "@/lib/staffUsers";
+import { checkInvite, checkChange, normalizeEmail, needsInviteAgain, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE, readAccount, removeStaffAccess } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
 async function requireAdmin() {
@@ -144,25 +144,15 @@ async function change(formData, newRole) {
     const staff = await allStaff(supabase);
     const verdict = checkChange({ actorId: user.id, targetId, newRole, staff });
     if (!verdict.ok) return { error: verdict.error };
-    if (newRole !== "admin") {
-      // Demoting or removing someone the STAFF_ADMIN_EMAILS setting makes an admin would report success and change nothing.
-      const { data: account } = await supabase.auth.admin.getUserById(targetId);
-      if (isListedAdmin(account?.user?.email, process.env.STAFF_ADMIN_EMAILS)) return { error: LISTED_ADMIN_MESSAGE };
-    }
     if (newRole === null) {
-      const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
-      if (error) return { error: `Access was not removed: ${error.message}` };
-      const { data: back, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
-      if (readError || back) return { error: "Access could not be confirmed removed. Check the list." };
-      // Also withdraw any staff offer still waiting on that account.
-      const { data: gone } = await supabase.auth.admin.getUserById(targetId);
-      const meta = gone?.user?.app_metadata;
-      if (meta && meta.pending_staff_role) {
-        const { pending_staff_role: _r, pending_staff_at: _t, ...rest } = meta;
-        const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: rest });
-        if (clearError) return { error: `Access was removed, but a waiting staff offer could not be withdrawn: ${clearError.message}` };
-      }
-      return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
+      // Reads the account, withdraws any waiting staff offer, then removes the staff row, each read back (PP-86).
+      return removeStaffAccess({ supabase, targetId, adminEmailsSetting: process.env.STAFF_ADMIN_EMAILS });
+    }
+    if (newRole !== "admin") {
+      // Demoting someone the STAFF_ADMIN_EMAILS setting makes an admin would report success and change nothing; if the account cannot be read, change nothing.
+      const read = await readAccount(supabase, targetId);
+      if (read.error) return { error: `Nothing was changed. The account could not be read (${read.error}). Try again.` };
+      if (isListedAdmin(read.account?.email, process.env.STAFF_ADMIN_EMAILS)) return { error: LISTED_ADMIN_MESSAGE };
     }
     const { error } = await supabase.from("staff").update({ role: newRole }).eq("user_id", targetId);
     if (error) return { error: `The role was not changed: ${error.message}` };
