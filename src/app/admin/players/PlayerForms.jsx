@@ -8,15 +8,17 @@ import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
 export function PlayerButtons({ userId, blocked, who = "" }) {
   const [state, action, pending, held] = useReportedAction(`player:${userId}`, playerAction, { subject: who });
   const [asking, setAsking] = useState(false);
+  // Block, Unblock and Remove share one form and one `pending`, so the keyboard goes back to whichever of them started the step.
   const opener = useReturnFocus(pending);
+  const remember = (e) => { opener.current = e.currentTarget; };
   // The question closes once the step has started, not on the click: the form must still hold its confirm field when it is sent.
   useEffect(() => { if (pending) setAsking(false); }, [pending]);
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
       <input type="hidden" name="user_id" value={userId} />
       {asking && <input type="hidden" name="confirm" value="yes" />}
-      <button type="submit" name="action" value={blocked ? "unblock" : "block"} className="btn btn-sm" disabled={pending}>{blocked ? "Unblock" : "Block"}</button>
-      <button ref={opener} type="button" className="btn btn-sm btn-danger" onClick={() => setAsking(true)} disabled={pending}>Remove</button>
+      <button type="submit" name="action" value={blocked ? "unblock" : "block"} className="btn btn-sm" onClick={remember} disabled={pending}>{blocked ? "Unblock" : "Block"}</button>
+      <button type="button" className="btn btn-sm btn-danger" onClick={(e) => { remember(e); setAsking(true); }} disabled={pending}>Remove</button>
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}

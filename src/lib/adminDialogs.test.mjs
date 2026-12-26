@@ -60,10 +60,8 @@ test("every question names the thing and says what will happen, and the go-ahead
 test("Cancel, × and Escape change nothing: the trigger buttons never submit, only the go-ahead does", () => {
   const game = read("games/GameButtons.jsx");
   assert.match(game, /type=\{ask \? "button" : "submit"\}/);
-  for (const f of ["players/PlayerForms.jsx", "users/UserForms.jsx"]) {
-    const t = read(f);
-    assert.match(t, /<button ref=\{opener\} type="button" className="btn btn-sm btn-danger" onClick=\{\(\) => setAsking\(true\)\}/, f);
-  }
+  assert.match(read("users/UserForms.jsx"), /<button ref=\{opener\} type="button" className="btn btn-sm btn-danger" onClick=\{\(\) => setAsking\(true\)\}/);
+  assert.match(read("players/PlayerForms.jsx"), /<button type="button" className="btn btn-sm btn-danger" onClick=\{\(e\) => \{ remember\(e\); setAsking\(true\); \}\}/);
   // The confirm field is in the form only while the question is open.
   assert.match(read("players/PlayerForms.jsx"), /\{asking && <input type="hidden" name="confirm" value="yes" \/>\}/);
   assert.match(read("users/UserForms.jsx"), /\{asking && <input type="hidden" name="confirm" value="yes" \/>\}/);
@@ -104,6 +102,16 @@ test("the keyboard goes back to the opening button after the step, where the but
   for (const f of ["games/GameButtons.jsx", "players/PlayerForms.jsx", "users/UserForms.jsx"]) {
     const t = read(f);
     assert.match(t, /useReturnFocus\(pending\)/, f);
-    assert.match(t, /ref=\{opener\}/, f);
+    if (f !== "players/PlayerForms.jsx") assert.match(t, /ref=\{opener\}/, f);
   }
+});
+
+test("on Players the keyboard goes back to the button that started the step, never to Remove after Block or Unblock", () => {
+  const t = read("players/PlayerForms.jsx");
+  assert.doesNotMatch(t, /ref=\{opener\}/, "no one button owns the return");
+  assert.match(t, /const remember = \(e\) => \{ opener\.current = e\.currentTarget; \}/);
+  const block = /<button[^>]*value=\{blocked \? "unblock" : "block"\}[^>]*>/.exec(t)?.[0] || "";
+  assert.match(block, /onClick=\{remember\}/);
+  const remove = /<button type="button" className="btn btn-sm btn-danger"[^\n]*>Remove<\/button>/.exec(t)?.[0] || "";
+  assert.match(remove, /remember\(e\)/);
 });
