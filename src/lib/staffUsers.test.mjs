@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed } from "./staffUsers.js";
+import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount } from "./staffUsers.js";
 
 const staff = [
   { user_id: "a1", role: "admin" },
@@ -104,3 +104,100 @@ test("retryAllowed: only the session the first try created", () => {
   assert.equal(retryAllowed("", ""), false);
 });
 
+
+// PP-86: Remove Access, against a made-up client (never the live database).
+function fake({ account, getError, clearError, clearSticks = true, deleteError, rowStays = false, readRowError } = {}) {
+  const state = { rows: ["u1"], account: account === undefined ? { id: "u1", email: "sam@example.com", app_metadata: { pending_staff_role: "admin", pending_staff_at: "t", keep: 1 } } : account, calls: [] };
+  const supabase = {
+    auth: { admin: {
+      getUserById: async () => (getError ? { data: null, error: getError } : { data: { user: state.account }, error: null }),
+      updateUserById: async (_id, { app_metadata }) => {
+        state.calls.push("update");
+        if (clearError) return { error: clearError };
+        if (clearSticks) state.account = { ...state.account, app_metadata };
+        return { error: null };
+      },
+    } },
+    from: () => ({
+      delete: () => ({ eq: async () => { state.calls.push("delete"); if (deleteError) return { error: deleteError }; if (!rowStays) state.rows = []; return { error: null }; } }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => (readRowError ? { data: null, error: readRowError } : { data: state.rows.length ? { user_id: "u1" } : null, error: null }) }) }),
+    }),
+  };
+  return { supabase, state };
+}
+const run = (f, setting) => removeStaffAccess({ supabase: f.supabase, targetId: "u1", adminEmailsSetting: setting });
+
+test("removeStaffAccess: an account that cannot be read removes nothing", async () => {
+  const f = fake({ getError: { message: "boom" } });
+  const r = await run(f);
+  assert.match(r.error, /Nothing was removed/);
+  assert.deepEqual(f.state.calls, []);
+  assert.deepEqual(f.state.rows, ["u1"]);
+});
+
+test("removeStaffAccess: an offer that cannot be withdrawn leaves the staff row", async () => {
+  const f = fake({ clearError: { message: "nope" } });
+  const r = await run(f);
+  assert.match(r.error, /Nothing was removed.*still on the list/);
+  assert.deepEqual(f.state.rows, ["u1"]);
+  assert.ok(!f.state.calls.includes("delete"));
+});
+
+test("removeStaffAccess: an offer the read-back still shows leaves the staff row", async () => {
+  const f = fake({ clearSticks: false });
+  const r = await run(f);
+  assert.match(r.error, /could not be confirmed/);
+  assert.deepEqual(f.state.rows, ["u1"]);
+  assert.ok(!f.state.calls.includes("delete"));
+});
+
+test("removeStaffAccess: offer withdrawn but the row stays says exactly that, and a second press finishes", async () => {
+  const f = fake({ deleteError: { message: "locked" } });
+  const r = await run(f);
+  assert.match(r.error, /offer is withdrawn, but their staff row is still there.*again/);
+  assert.equal(f.state.account.app_metadata.pending_staff_role, undefined);
+  assert.deepEqual(f.state.rows, ["u1"]);
+  assert.match((await run(fake({ rowStays: true }))).error, /still there/);
+  assert.match((await run(fake({ readRowError: { message: "x" } }))).error, /still there/);
+  // Second press: the offer is already gone and nothing fails.
+  const again = fake({ account: { id: "u1", email: "sam@example.com", app_metadata: {} } });
+  assert.equal((await run(again)).ok, true);
+  assert.deepEqual(again.state.rows, []);
+});
+
+test("removeStaffAccess: no offer means the row is simply removed", async () => {
+  const f = fake({ account: { id: "u1", email: "sam@example.com", app_metadata: {} } });
+  const r = await run(f);
+  assert.equal(r.ok, true);
+  assert.match(r.message, /^Access removed/);
+  assert.ok(!f.state.calls.includes("update"));
+  assert.deepEqual(f.state.rows, []);
+});
+
+test("removeStaffAccess: an offer is withdrawn (other fields kept) and the row removed", async () => {
+  const f = fake();
+  const r = await run(f);
+  assert.equal(r.ok, true);
+  assert.deepEqual(f.state.account.app_metadata, { keep: 1 });
+  assert.deepEqual(f.state.calls, ["update", "delete"]);
+  assert.deepEqual(f.state.rows, []);
+});
+
+test("removeStaffAccess: an account that no longer exists has no offer, so the row is removed", async () => {
+  const f = fake({ getError: { status: 404, code: "user_not_found", message: "User not found" } });
+  const r = await run(f);
+  assert.equal(r.ok, true);
+  assert.deepEqual(f.state.rows, []);
+});
+
+test("removeStaffAccess: a STAFF_ADMIN_EMAILS admin is refused before anything is touched", async () => {
+  const f = fake();
+  const r = await run(f, "sam@example.com");
+  assert.match(r.error, /STAFF_ADMIN_EMAILS/);
+  assert.deepEqual(f.state.calls, []);
+});
+
+test("readAccount: a missing account is null, any other error is an error", async () => {
+  assert.deepEqual(await readAccount(fake({ account: null }).supabase, "u1"), { account: null });
+  assert.equal((await readAccount(fake({ getError: { message: "x" } }).supabase, "u1")).error, "x");
+});
