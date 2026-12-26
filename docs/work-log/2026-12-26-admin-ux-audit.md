@@ -19,3 +19,5 @@ After review sent it back, these were fixed:
 - **The screens were opened in a real browser** (a headless one, against a local stand-in with made-up data) at 1440 and 1024 wide, and the public home, Know Your City and a built page produce the same markup as before this series.
 
 The public site was not touched. The "Filters" button the rulebook describes for a bar with too little room is not built (today's bars fit without it).
+
+**Second send-back (Remove dialogs and error messages).** A rule added last round to keep a row's buttons on one line also told everything inside the row's form not to wrap, which cut the warning in the Remove Player and Remove Access boxes off at their edge, and let a long error beside a row's buttons stretch the whole table. Now only the buttons keep their words on one line; the dialog and the error wrap, and an error drops to its own line under the buttons. A test fails if either inherits "no wrapping" again. Both were opened in a browser with made-up data at 1440 and 1024 wide.

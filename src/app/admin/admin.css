@@ -231,10 +231,13 @@
 }
 .alphire-admin .row-form {
   display: inline-flex;
-  flex-wrap: nowrap; /* Alphire UX 8.5: a row's actions stay in one row */
-  white-space: nowrap;
+  flex-wrap: wrap; /* the buttons below never wrap; only a held error drops to its own line (Alphire UX 8.5) */
   align-items: center;
   gap: var(--space-3);
+}
+/* Alphire UX 8.5: a row's actions stay in one row, so the buttons keep their words on one line. */
+.alphire-admin .row-form .btn {
+  white-space: nowrap;
 }
 .alphire-admin .sr-only {
   position: absolute;
@@ -607,6 +610,12 @@
 .alphire-admin .admin-held-error {
   color: var(--ink-error);
   font-size: var(--text-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* On its own line under the row's buttons, adding nothing to the column's natural width, so a long message wraps instead of widening the table. */
+  flex: 0 0 100%;
+  width: 0;
+  min-width: 100%;
 }
 .alphire-admin .text-error {
   color: var(--ink-error);
@@ -634,6 +643,7 @@
 
 /* The one confirm dialog (Alphire UX 9.1 to 9.3, PP-83): as wide as its words, never a fixed width; its text no wider than 56ch; --bg-surface behind it; a corner × and Escape close it. It is the browser's modal <dialog>, so the page behind it is shut to the keyboard while it is open. */
 .alphire-admin .admin-dialog {
+  white-space: normal; /* a dialog opened from a table cell must not inherit nowrap */
   width: max-content;
   min-width: min(360px, 100%);
   max-width: min(75vw, 100%);

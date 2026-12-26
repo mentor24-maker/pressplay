@@ -160,7 +160,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 3.5 | Met | Disabled is a colour; no `opacity` | alphireUx.test (no opacity) |
 | 3.6 | Met | One `:focus-visible` ring for the admin | Review of admin.css |
 | 3.7 | Met | Blue only for the title row's main action and Sign In | alphireUx.test (at most one blue button) |
-| 3.8 | Met | Remove and Remove Access are icon buttons with an `aria-label` | adminTables.test |
+| 3.8 | Met | Remove and Remove Access are icon buttons with an `aria-label` | adminTables.test, alphireUx.test (dialog and held error wrap) |
 | 3.10 | Exception | Hide, Unhide, Block, Unblock and Change are worded buttons in rows: a word says which of two opposite actions it is, which an icon would not. Only the removes are icons | Review |
 | 3.9 | Met | Confirm dialog's go-ahead colours follow it | adminDialogs.test |
 | 3.11 | Met | Only the table heading's sort button draws itself; listed under Exceptions | alphireUx.test (`BUTTON_EXCEPTIONS`) |
@@ -186,7 +186,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 7.8 | Met | No old screen is left reachable | Review of the routes |
 | 8.1–8.3 | Met | One shared table, wrap, fixed heading row | adminTables.test; alphireUx.test |
 | 8.4 | Met | Page never scrolls sideways; `min-width: 0` on the boxes around a table | Review of admin.css |
-| 8.5 | Met | Names never cut; actions in the last column and in one row (`.row-form` does not wrap), looked at in a browser at 1024 and 1440 | adminTables.test |
+| 8.5 | Met | Names never cut; actions in the last column and in one row (a row's buttons never wrap; only a held error drops to its own line under them), looked at in a browser at 1024 and 1440 | adminTables.test |
 | 8.6, 8.7 | Met | Search and sort buttons with `aria-sort` | adminTables.test |
 | 8.8 | Met | Each list takes the shared table's shape | adminTables.test (no page writes a `<table>`) |
 | 8.9 | Met | No `style` attribute anywhere under `src/app/admin/` (ten were removed in PP-85) | alphireUx.test (no style attribute) |

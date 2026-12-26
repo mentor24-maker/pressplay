@@ -452,3 +452,11 @@ test("every screen has one title row and at most one line under it (4.1, 4.3): a
     }
   }
 });
+
+test("the remove dialog and a held error wrap their text, and a row's own form never sets nowrap for everything inside it (8.5, PP-85)", () => {
+  const rule = (sel) => new RegExp("\\.alphire-admin " + sel.replace(/[.]/g, "\\.") + " \\{([^}]*)\\}").exec(adminCss)?.[1] ?? "";
+  assert.doesNotMatch(rule(".row-form"), /white-space:\s*nowrap/, ".row-form must not set nowrap: the dialog and the held error inside it would inherit it");
+  assert.match(rule(".admin-dialog"), /white-space:\s*normal/);
+  assert.match(rule(".admin-held-error"), /white-space:\s*normal/);
+  assert.match(rule(".row-form .btn"), /white-space:\s*nowrap/);
+});
