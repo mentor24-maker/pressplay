@@ -229,6 +229,15 @@
   align-items: center;
   gap: var(--space-3);
 }
+/* Alphire UX 8.5: when several forms share a row (Users: Change and Remove), their buttons are laid out as one row, and a held error from either one drops to its own line under both. */
+.alphire-admin .row-actions > .row-form,
+.alphire-admin .btn-row > form {
+  display: contents;
+}
+.alphire-admin .row-actions .admin-held-error,
+.alphire-admin .btn-row .admin-held-error {
+  order: 99;
+}
 .alphire-admin .row-form {
   display: inline-flex;
   flex-wrap: wrap; /* the buttons below never wrap; only a held error drops to its own line (Alphire UX 8.5) */
@@ -612,10 +621,10 @@
   font-size: var(--text-sm);
   white-space: normal;
   overflow-wrap: anywhere;
-  /* On its own line under the row's buttons, adding nothing to the column's natural width, so a long message wraps instead of widening the table. */
+  /* On its own line under the row's buttons, adding nothing to the column's natural width beyond a readable floor of 12rem, so a long message wraps instead of widening the table, and is never squeezed to a word a line. */
   flex: 0 0 100%;
   width: 0;
-  min-width: 100%;
+  min-width: max(100%, 12rem);
 }
 .alphire-admin .text-error {
   color: var(--ink-error);

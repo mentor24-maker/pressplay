@@ -458,5 +458,10 @@ test("the remove dialog and a held error wrap their text, and a row's own form n
   assert.doesNotMatch(rule(".row-form"), /white-space:\s*nowrap/, ".row-form must not set nowrap: the dialog and the held error inside it would inherit it");
   assert.match(rule(".admin-dialog"), /white-space:\s*normal/);
   assert.match(rule(".admin-held-error"), /white-space:\s*normal/);
+  // A readable floor: without it the message is as narrow as the buttons above it, a word a line (PP-85, third review).
+  assert.match(rule(".admin-held-error"), /min-width:\s*max\(100%,\s*12rem\)/);
+  // Forms sharing one row are laid out as one row, and an error from either drops under all of them.
+  assert.match(adminCss, /\.alphire-admin \.row-actions > \.row-form,\s*\.alphire-admin \.btn-row > form \{[^}]*display:\s*contents/);
+  assert.match(adminCss, /\.alphire-admin \.row-actions \.admin-held-error,\s*\.alphire-admin \.btn-row \.admin-held-error \{[^}]*order:\s*99/);
   assert.match(rule(".row-form .btn"), /white-space:\s*nowrap/);
 });

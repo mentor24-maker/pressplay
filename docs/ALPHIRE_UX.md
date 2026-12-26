@@ -186,7 +186,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 7.8 | Met | No old screen is left reachable | Review of the routes |
 | 8.1–8.3 | Met | One shared table, wrap, fixed heading row | adminTables.test; alphireUx.test |
 | 8.4 | Met | Page never scrolls sideways; `min-width: 0` on the boxes around a table | Review of admin.css |
-| 8.5 | Met | Names never cut; actions in the last column and in one row (a row's buttons never wrap; only a held error drops to its own line under them), looked at in a browser at 1024 and 1440 | adminTables.test |
+| 8.5 | Met | Names never cut; actions in the last column and in one row (a row's buttons never wrap; only a held error drops to its own line under all of them, at least 12rem wide so it can be read), looked at in a browser at 1024 and 1440 on Users, Stories, Games and Players with an error held | adminTables.test |
 | 8.6, 8.7 | Met | Search and sort buttons with `aria-sort` | adminTables.test |
 | 8.8 | Met | Each list takes the shared table's shape | adminTables.test (no page writes a `<table>`) |
 | 8.9 | Met | No `style` attribute anywhere under `src/app/admin/` (ten were removed in PP-85) | alphireUx.test (no style attribute) |
