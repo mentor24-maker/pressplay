@@ -134,6 +134,7 @@
   max-width: 100%;
   max-height: max(20rem, calc(100vh - 10rem));
   overflow: auto;
+  scroll-padding-top: 3rem; /* a little taller than the sticky heading row, so a tabbed-to button is never left under it */
   background: var(--bg-surface);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-input);

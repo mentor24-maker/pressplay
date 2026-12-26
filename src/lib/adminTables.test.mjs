@@ -130,12 +130,25 @@ test("row actions that are icons carry an aria-label and a stroke width of 1; Hi
 
 test("Games filters are two labelled lists and a Clear button, kept in the address, and the dashboard's links still match them", () => {
   const games = admin("games/page.jsx");
-  assert.match(games, /<Form action="\/admin\/games" key=\{`\$\{type \|\| ""\}\|\$\{status \|\| ""\}`\}/, "next/form: no page reload, and the lists restart from the address");
+  assert.match(games, /<Form action="\/admin\/games" className="table-tools">/, "next/form: no page reload, and the Filter button is never rebuilt");
+  assert.match(games, /<select name="type" key=\{type \|\| ""\}/, "the lists restart from the address, so Clear and Back are right");
+  assert.match(games, /<select name="status" key=\{status \|\| ""\}/);
   assert.match(games, /import Form from "next\/form"/);
-  assert.match(games, /<span>Type<\/span>\s*<select name="type" defaultValue=\{type \|\| ""\}>/);
-  assert.match(games, /<span>Status<\/span>\s*<select name="status" defaultValue=\{status \|\| ""\}>/);
+  assert.match(games, /<span>Type<\/span>\s*<select name="type" key=\{type \|\| ""\} defaultValue=\{type \|\| ""\}>/);
+  assert.match(games, /<span>Status<\/span>\s*<select name="status" key=\{status \|\| ""\} defaultValue=\{status \|\| ""\}>/);
   assert.match(games, /href="\/admin\/games" className="btn">Clear</);
   assert.match(games, /<article className="story"/, "Games stays a list of cards in the shared card style");
   const dash = admin("page.jsx");
   for (const m of dash.matchAll(/\/admin\/games\?([^"`'\s]*)/g)) assert.match(m[1], /^(type|status)=/, `the dashboard link ?${m[1]} still uses the address Games reads`);
+});
+
+test("a Status column of healthy and quiet feeds reverses on the second press", () => {
+  const cols = [{ key: "status", label: "Status" }];
+  const rows = [
+    { id: 1, values: { status: "OK" } },
+    { id: 2, values: { status: "Quiet: nothing new in 24 hours" } },
+    { id: 3, values: { status: "OK" } },
+  ];
+  assert.deepEqual(sortRows(rows, cols, { key: "status", dir: "asc" }).map((r) => r.id), [1, 3, 2]);
+  assert.deepEqual(sortRows(rows, cols, { key: "status", dir: "desc" }).map((r) => r.id), [2, 1, 3]);
 });

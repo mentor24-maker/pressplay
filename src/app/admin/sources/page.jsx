@@ -26,7 +26,7 @@ const COLUMNS = [
   { key: "fullCopy", label: "Full Copy" },
   { key: "added", label: "Added in 24h", type: "number" },
   { key: "newest", label: "Newest Story Published", type: "date" },
-  { key: "status", label: "Status" },
+  { key: "status", label: "Status", long: true },
 ];
 
 /** Every story added since `since`, source only, read in pages. */
@@ -94,7 +94,7 @@ export default async function AdminSources() {
             fullCopy: r.fullCopyAllowed ? "Allowed" : "Not allowed",
             added: r.added,
             newest: r.newestPublishedAt ? Date.parse(r.newestPublishedAt) : null,
-            status: r.quiet ? QUIET_MESSAGE : "",
+            status: r.quiet ? QUIET_MESSAGE : "OK", // a real value, so the second press of Status puts the healthy feeds first
           },
           cells: {
             outlet: r.name,
