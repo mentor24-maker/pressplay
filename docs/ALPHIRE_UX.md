@@ -206,8 +206,11 @@ Players. No page writes a `<table>` of its own (a test fails if one does).
 - **The look (8.1 to 8.4):** a navy heading row with bold white text, left
   aligned, that stays fixed while the rows scroll, in a `.table-wrap` with a 1px
   border that scrolls inside itself (at most `max(20rem, 100vh - 10rem)` tall).
-  The page never scrolls sideways; a 40-character word wraps (`overflow-wrap:
-  anywhere`, 10.3).
+  The page never scrolls sideways. Headings and short cells never break inside a
+  word (`white-space: nowrap` on headings and dates, the sort icon never
+  shrinks); only a column marked `long` (a headline, title, name or email) wraps a
+  40-character word (`overflow-wrap: anywhere`, 10.3) and keeps a 14rem minimum
+  width, so the wrap scrolls inside itself instead of squeezing a column.
 - **Sorting (8.7):** each heading is a button inside its cell, and the cell
   carries `aria-sort`. A number or date column starts highest or newest first, a
   text column A to Z; pressing it again flips it. Stories opens highest score

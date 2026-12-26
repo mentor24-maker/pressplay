@@ -9,8 +9,8 @@ import AdminTable from "../AdminTable";
 export const dynamic = "force-dynamic";
 
 const COLUMNS = [
-  { key: "title", label: "Title" },
-  { key: "address", label: "Address" },
+  { key: "title", label: "Title", long: true },
+  { key: "address", label: "Address", long: true },
   { key: "status", label: "Status" },
   { key: "changed", label: "Last Changed", type: "date" },
 ];

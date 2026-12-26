@@ -65,6 +65,15 @@ test("search needs every word, ignores case, looks at every column, and nothing 
   assert.deepEqual(ids(filterRows(rows, "apple pie")), [4]);
   assert.deepEqual(ids(filterRows(rows, "pie apple")), [4]);
   assert.deepEqual(ids(filterRows(rows, "300")), [1]);
+  // A date column is searched by the words shown, never by the milliseconds it sorts on.
+  const dated = [
+    { id: 1, values: { name: "a", when: 1766700000000 }, cells: { when: "Dec 25, 2026" } },
+    { id: 2, values: { name: "b", when: 1700000000000 }, cells: { when: "Nov 14, 2023" } },
+  ];
+  const dateCols = [{ key: "name" }, { key: "when", type: "date" }];
+  assert.deepEqual(ids(filterRows(dated, "dec 25", dateCols)), [1]);
+  assert.deepEqual(ids(filterRows(dated, "1766", dateCols)), []);
+  assert.deepEqual(ids(filterRows(dated, "17", dateCols)), []);
   assert.deepEqual(ids(filterRows(rows, "zzz")), []);
   assert.equal(filterRows(rows, "  "), rows);
   assert.equal(filterRows(rows, undefined), rows);
@@ -81,7 +90,7 @@ test("the pages use the shared table: sortable headings, search where a list can
 
 test("a sortable heading is a button inside the cell with aria-sort, search can be cleared, and the table sits in a scrolling wrap", () => {
   const table = admin("AdminTable.jsx");
-  assert.match(table, /<th key=\{c\.key\} scope="col" aria-sort=/);
+  assert.match(table, /<th key=\{c\.key\} scope="col" className=\{c\.long \? "cell-long" : undefined\} aria-sort=/);
   assert.match(table, /<button type="button" className="admin-sort"/);
   assert.match(table, /setQuery\(""\)/);
   assert.match(table, /<div className="table-wrap">/);
@@ -92,9 +101,13 @@ test("a sortable heading is a button inside the cell with aria-sort, search can 
   assert.doesNotMatch(css, /\.admin-table[^{]*\{[^}]*min-width:\s*\d+px/, "no table has a fixed min-width in pixels (8.4)");
 });
 
-test("a 40-character word never pushes the page sideways: cells and cards wrap anywhere (10.3)", () => {
-  assert.match(css, /\.admin-table td \{[^}]*overflow-wrap: anywhere/);
-  assert.match(css, /\.admin-table th \{[^}]*overflow-wrap: anywhere/);
+test("a 40-character word never pushes the page sideways: free-text cells and cards wrap anywhere, headings and short cells never break inside a word (10.3)", () => {
+  assert.match(css, /\.admin-table td\.cell-long \{[^}]*overflow-wrap: anywhere/);
+  assert.match(css, /\.admin-table th\.cell-long,\s*\.alphire-admin \.admin-table td\.cell-long \{[^}]*min-width: 14rem/);
+  assert.doesNotMatch(css, /\.admin-table (th|td) \{[^}]*overflow-wrap: anywhere/, "a short cell or heading must not break mid-word");
+  assert.match(css, /\.admin-table th \{[^}]*white-space: nowrap/);
+  assert.match(css, /\.admin-table td\.cell-date \{[^}]*white-space: nowrap/);
+  assert.match(css, /\.admin-sort svg \{[^}]*flex-shrink: 0/, "the sort icon never shrinks");
   assert.match(css, /\.story:not\(\.public-look \*\) \{[^}]*overflow-wrap: anywhere/);
 });
 
@@ -117,7 +130,8 @@ test("row actions that are icons carry an aria-label and a stroke width of 1; Hi
 
 test("Games filters are two labelled lists and a Clear button, kept in the address, and the dashboard's links still match them", () => {
   const games = admin("games/page.jsx");
-  assert.match(games, /<form method="get"/);
+  assert.match(games, /<Form action="\/admin\/games" key=\{`\$\{type \|\| ""\}\|\$\{status \|\| ""\}`\}/, "next/form: no page reload, and the lists restart from the address");
+  assert.match(games, /import Form from "next\/form"/);
   assert.match(games, /<span>Type<\/span>\s*<select name="type" defaultValue=\{type \|\| ""\}>/);
   assert.match(games, /<span>Status<\/span>\s*<select name="status" defaultValue=\{status \|\| ""\}>/);
   assert.match(games, /href="\/admin\/games" className="btn">Clear</);

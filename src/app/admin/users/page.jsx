@@ -10,7 +10,7 @@ import { ArrivedMessage } from "../MessageStrip";
 export const dynamic = "force-dynamic";
 
 const COLUMNS = [
-  { key: "email", label: "Email" },
+  { key: "email", label: "Email", long: true },
   { key: "role", label: "Role" },
   { key: "state", label: "State" },
   { key: "added", label: "Added", type: "date" },

@@ -5,6 +5,7 @@
  * src/proxy.js and in ../gate.jsx; the buttons' actions check it again.
  */
 import Link from "next/link";
+import Form from "next/form";
 import { formatStoryTime } from "@/lib/storyTime";
 import {
   listGames, summarizeGame, actionsFor, cleanFilter,
@@ -23,7 +24,8 @@ export const maxDuration = 300;
 /** Two labelled lists and a Clear button. The choice rides in the page's address (?type= and ?status=), because the dashboard links to it. */
 function Filters({ type, status }) {
   return (
-    <form method="get" className="table-tools">
+    // Next's Form sends the lists by client navigation, so the page is not reloaded and the message strip keeps what it shows (Alphire UX: an error is never lost). The key makes the lists start again from the address, so Clear and the Back button show what the address says.
+    <Form action="/admin/games" key={`${type || ""}|${status || ""}`} className="table-tools">
       <label className="field-inline">
         <span>Type</span>
         <select name="type" defaultValue={type || ""}>
@@ -40,7 +42,7 @@ function Filters({ type, status }) {
       </label>
       <button type="submit" className="btn">Filter</button>
       {(type || status) && <Link href="/admin/games" className="btn">Clear</Link>}
-    </form>
+    </Form>
   );
 }
 

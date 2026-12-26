@@ -15,12 +15,19 @@ export const SEARCH_MAX = 100;
 /** A value as the words search looks through. */
 const words = (v) => (v == null ? "" : String(v).toLowerCase());
 
-/** Rows whose values contain every word typed (case does not matter). Nothing typed keeps every row. */
-export function filterRows(rows, query) {
+/**
+ * Rows whose values contain every word typed (case does not matter). Nothing typed keeps every row.
+ * A date column is searched by the words shown in its cell ("Dec 25, 2026"), not by the
+ * milliseconds it sorts on, so what you see is what you can find.
+ */
+export function filterRows(rows, query, columns = []) {
+  const dateKeys = new Set(columns.filter((c) => c.type === "date").map((c) => c.key));
   const terms = words(String(query || "").slice(0, SEARCH_MAX)).split(/\s+/).filter(Boolean);
   if (!terms.length) return rows;
   return rows.filter((row) => {
-    const hay = Object.values(row.values || {}).map(words).join("\n");
+    const hay = Object.entries(row.values || {})
+      .map(([key, v]) => (dateKeys.has(key) ? (typeof row.cells?.[key] === "string" ? row.cells[key] : "") : v))
+      .map(words).join("\n");
     return terms.every((t) => hay.includes(t));
   });
 }

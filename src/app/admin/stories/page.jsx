@@ -24,7 +24,7 @@ const WINDOW_HOURS = 48;
 const LIMIT = 50;
 
 const COLUMNS = [
-  { key: "headline", label: "Headline" },
+  { key: "headline", label: "Headline", long: true },
   { key: "source", label: "Source" },
   { key: "published", label: "Published", type: "date" },
   { key: "category", label: "Category" },

@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 const PAGE = 1000;
 
 const COLUMNS = [
-  { key: "outlet", label: "Outlet" },
+  { key: "outlet", label: "Outlet", long: true },
   { key: "category", label: "Category" },
   { key: "fullCopy", label: "Full Copy" },
   { key: "added", label: "Added in 24h", type: "number" },

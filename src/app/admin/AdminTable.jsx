@@ -6,7 +6,8 @@
  * grow, a search box with a Clear button. The rules for sorting and searching are
  * in src/lib/adminTables.js.
  *
- *   columns: [{ key, label, type?: "text" | "number" | "date", sortable?: false }]
+ *   columns: [{ key, label, type?: "text" | "number" | "date", sortable?: false, long?: true }]
+ *   (`long` marks a cell of free text, which may break inside a word; every other cell breaks only between words)
  *   rows:    [{ id, values: { [key]: sortable, searchable value }, cells: { [key]: what to draw }, quiet?: true }]
  *
  * The page builds each row's `cells` (links, buttons, words) on the server, so a
@@ -27,7 +28,7 @@ export default function AdminTable({ columns, rows, initialSort = null, search =
   const [sort, setSort] = useState(initialSort);
   const [query, setQuery] = useState("");
   const hintId = useId();
-  const shown = useMemo(() => sortRows(filterRows(rows, query), columns, sort), [rows, columns, query, sort]);
+  const shown = useMemo(() => sortRows(filterRows(rows, query, columns), columns, sort), [rows, columns, query, sort]);
   const searching = query.trim() !== "";
 
   return (
@@ -53,7 +54,7 @@ export default function AdminTable({ columns, rows, initialSort = null, search =
                   const sortable = c.sortable !== false;
                   const current = sort?.key === c.key ? sort.dir : null;
                   return (
-                    <th key={c.key} scope="col" aria-sort={sortable ? ariaSort(sort, c) : undefined}>
+                    <th key={c.key} scope="col" className={c.long ? "cell-long" : undefined} aria-sort={sortable ? ariaSort(sort, c) : undefined}>
                       {sortable ? (
                         <button type="button" className="admin-sort" onClick={() => setSort(nextSort(sort, c))}>
                           <span>{c.label}</span><SortIcon dir={current} />
@@ -67,7 +68,7 @@ export default function AdminTable({ columns, rows, initialSort = null, search =
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id} className={r.quiet ? "row-quiet" : undefined}>
-                  {columns.map((c) => <td key={c.key}>{r.cells?.[c.key]}</td>)}
+                  {columns.map((c) => <td key={c.key} className={c.long ? "cell-long" : c.type === "date" ? "cell-date" : undefined}>{r.cells?.[c.key]}</td>)}
                 </tr>
               ))}
             </tbody>
