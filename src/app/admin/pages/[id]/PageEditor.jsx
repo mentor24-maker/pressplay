@@ -96,7 +96,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
         ))}
         {/* Outside the save form's ownership (form= names no form), so React's form reset after Save cannot change the choice. */}
         <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "12px 0" }}>
-            <label>Add block{" "}
+            <label>Add Block{" "}
               <select form="add-block-not-a-form" value={adding} onChange={(e) => setAdding(e.target.value)}>
                 {BLOCK_TYPES.map((t) => <option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}
               </select>

@@ -41,7 +41,7 @@ function OutcomeForm({ id, status, options, outcome, note }) {
           {options.map((o, i) => <option key={i} value={i}>{o}</option>)}
         </select>
       </label>
-      <label>One-Line Note (optional):{" "}
+      <label>One-Line Note (Optional):{" "}
         <input type="text" name="note" maxLength={300} defaultValue={note || ""} size={50} />
       </label>
       <div><button type="submit" className="btn" disabled={pending}>{pending ? "Working…" : Number.isInteger(outcome) ? "Correct the Result" : "Record the Result"}</button></div>
@@ -54,7 +54,7 @@ export default function GameButtons({ id, status, can, approve = false, predict 
   return (
     <>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {can.publish && <GameForm action={publishAction} id={id} status={status} label={approve ? "Approve and publish" : "Publish"} confirm={approve ? "You have read every invented headline, and they are fit to show the public." : undefined} />}
+      {can.publish && <GameForm action={publishAction} id={id} status={status} label={approve ? "Approve and Publish" : "Publish"} confirm={approve ? "You have read every invented headline, and they are fit to show the public." : undefined} />}
       {can.unpublish && <GameForm action={unpublishAction} id={id} status={status} label="Unpublish" confirm="Unpublish this game? It leaves the public site." />}
       {can.retire && <GameForm action={retireAction} id={id} status={status} label="Retire" confirm="Retire this game? It leaves the public site for good." />}
     </div>

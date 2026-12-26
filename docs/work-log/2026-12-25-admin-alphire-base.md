@@ -17,3 +17,5 @@ public pages, or if a colour is typed straight into an admin file. The new
 
 ### Review fixes (same day)
 The first review found four things, and all four are fixed. The three game players on a game's "Preview as a Player" section now keep the public look. Side menu links are the shared grey again (a general link rule had been winning over them). Headings, buttons, labels and column names across the admin screens are in the capital letters the rulebook asks for. The Sources page says its one line once instead of twice. This time every admin screen was also opened in a real browser, signed in as an admin and as an editor, against a small local stand-in that answers with made-up data; nothing real was touched.
+
+Review round 3: a last sweep of capital letters on the admin screens. "Add Block", "Approve and Publish", "One-Line Note (Optional)", the game form's "(Fiction)", "(Satire)", "(The Place Is Hidden)" and "(Mark the Right One)", and the players search box's label now follow the same capital-letter rule as the rest. Words only; no styles changed.

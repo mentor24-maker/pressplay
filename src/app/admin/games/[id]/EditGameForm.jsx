@@ -32,8 +32,8 @@ function Fields({ shape, payload, values }) {
     return payload.questions.map((q, i) => (
       <fieldset key={i} style={{ margin: "12px 0" }}>
         <legend>Question {i + 1}</legend>
-        <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (the place is hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
-        <p className="sub" style={{ margin: "4px 0" }}>Options (mark the right one):</p>
+        <Text name={`q${i}.question`} label={typeof q.question !== "string" && typeof q.clue === "string" ? "Clue (The Place Is Hidden)" : "Question"} defaultValue={typeof q.question === "string" ? q.question : q.clue} values={values} />
+        <p className="sub" style={{ margin: "4px 0" }}>Options (Mark the Right One):</p>
         <Options prefix={`q${i}.opt`} options={q.options || []} answer={q.answer} answerName={`q${i}.answer`} values={values} />
         {!(typeof q.question !== "string" && typeof q.clue === "string") && <Text name={`q${i}.explanation`} label="Explanation" defaultValue={q.explanation} rows={2} values={values} />}
       </fieldset>
@@ -74,7 +74,7 @@ function Fields({ shape, payload, values }) {
     <div key={i} style={{ margin: "10px 0" }}>
       {h.answer === "fact"
         ? <p>Headline {i + 1} (real, not editable): {h.headline}</p>
-        : <Text name={`h${i}.headline`} label={`Headline ${i + 1} (${h.answer === "fiction" ? "fiction" : "satire"})`} defaultValue={h.headline} values={values} />}
+        : <Text name={`h${i}.headline`} label={`Headline ${i + 1} (${h.answer === "fiction" ? "Fiction" : "Satire"})`} defaultValue={h.headline} values={values} />}
     </div>
   ));
 }
