@@ -401,3 +401,41 @@ test("admin section headings use the admin font (PP-81)", () => {
     assert.ok(m && /font-family:\s*var\(--font-sans\)/.test(m[1]), `${h} must set font-family: var(--font-sans)`);
   }
 });
+
+// ---- The audit (PP-85, docs/ALPHIRE_UX.md "Rule by rule") ----
+
+/** Admin files allowed a style="" or style={{}} attribute: path (from src/app/admin/) -> why. None today (Alphire UX 8.9, 2.1). */
+export const STYLE_EXCEPTIONS = {};
+
+test("no admin file carries a style attribute (8.9), apart from the listed exceptions", () => {
+  const bad = [];
+  for (const [rel, text] of jsxFiles()) {
+    if (rel in STYLE_EXCEPTIONS) continue;
+    for (const t of tagsIn(text, ["[a-zA-Z][a-zA-Z0-9.]*"])) if (/(^|\s)style=/.test(t.attrs)) bad.push(where(rel, text, t.start));
+  }
+  assert.deepEqual(bad, [], `style attributes (use a class in admin.css): ${bad.join(", ")}`);
+});
+
+test("admin.css has no !important (10.2), no opacity fade (3.5) and no @media that is the only home of a layout (10.4)", () => {
+  const noComments = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(noComments, /!important/);
+  assert.doesNotMatch(noComments, /\bopacity\s*:/);
+  assert.doesNotMatch(noComments, /@media/, "a @media rule needs a base layout first and a listed reason (10.4)");
+});
+
+test("a filter bar is one row and never wraps (8.10), and Search keeps room for 16 characters", () => {
+  const m = /\.alphire-admin \.table-tools \{([^}]*)\}/.exec(adminCss);
+  assert.ok(m, ".table-tools rule missing");
+  assert.match(m[1], /flex-wrap:\s*nowrap/);
+  assert.match(adminCss, /\.table-tools input\[type="search"\][^{]*\{[^}]*min-width:\s*calc\(16ch/);
+});
+
+test("every screen has one title row and at most one line under it (4.1, 4.3): a note is one sentence of 150 characters or fewer", () => {
+  for (const [rel, text] of jsxFiles()) {
+    if (/<h1[\s>]/.test(text) && rel !== "TitleRow.jsx" && rel !== "pages/[id]/preview/page.jsx") assert.fail(`${rel} draws its own <h1>: use TitleRow`);
+    for (const m of text.matchAll(/note="([^"]*)"/g)) {
+      assert.ok(m[1].length <= 150, `${rel}: note is ${m[1].length} characters`);
+      assert.doesNotMatch(m[1].replace(/\b(e\.g|i\.e)\./g, ""), /[.!?]\s+\S/, `${rel}: note is more than one sentence`);
+    }
+  }
+});

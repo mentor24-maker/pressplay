@@ -200,12 +200,28 @@
 .alphire-admin .admin-table th .admin-sort:focus-visible {
   outline-color: var(--table-head-ink);
 }
+/* A filter bar is one row and never wraps (8.10): its boxes narrow, Search keeping room for 16 characters. */
 .alphire-admin .table-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-3);
   margin: var(--space-3) 0;
+  min-width: 0;
+}
+.alphire-admin .table-tools > * {
+  min-width: 0;
+}
+.alphire-admin .table-tools input[type="search"],
+.alphire-admin .table-tools input[type="text"] {
+  min-width: calc(16ch + 2 * var(--field-pad-x));
+  max-width: 100%;
+}
+.alphire-admin .table-tools .field-inline {
+  flex-wrap: nowrap;
+}
+.alphire-admin .table-tools .field-inline > span {
+  white-space: nowrap;
 }
 .alphire-admin .row-actions {
   display: flex;
@@ -586,6 +602,25 @@
 .alphire-admin .admin-held-error {
   color: var(--ink-error);
   font-size: var(--text-sm);
+}
+.alphire-admin .text-error {
+  color: var(--ink-error);
+}
+.alphire-admin .form-spaced {
+  margin: var(--space-4) 0 var(--space-6);
+}
+.alphire-admin .form-tight {
+  margin-top: var(--space-2);
+}
+.alphire-admin .form h3:not(.public-look *) {
+  margin: 0;
+}
+.alphire-admin .headline-item {
+  margin: var(--space-3) 0;
+}
+.alphire-admin .json-dump {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .alphire-admin .admin-problems {
   color: var(--ink-error);

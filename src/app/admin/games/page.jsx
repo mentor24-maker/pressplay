@@ -57,7 +57,7 @@ export default async function AdminGames({ searchParams }) {
 
   return (
     <>
-      <TitleRow title="Games" note="Every game the drafters have written. Only published games are public.">
+      <TitleRow title="Games" note="Every game the drafters have written; only published games are public.">
         <Link href="/admin/games/new" className="btn btn-primary">New Game</Link>
       </TitleRow>
       <DraftNowButtons drafters={STAFF_DRAFTERS} />
