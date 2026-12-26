@@ -103,7 +103,7 @@ test("a sortable heading is a button inside the cell with aria-sort, search can 
 
 test("a 40-character word never pushes the page sideways: free-text cells and cards wrap anywhere, headings and short cells never break inside a word (10.3)", () => {
   assert.match(css, /\.admin-table td\.cell-long \{[^}]*overflow-wrap: anywhere/);
-  assert.match(css, /\.admin-table th\.cell-long,\s*\.alphire-admin \.admin-table td\.cell-long \{[^}]*min-width: 14rem/);
+  assert.match(css, /\.admin-table th\.cell-long,\s*\.alphire-admin \.admin-table td\.cell-long \{[^}]*min-width: 10rem/);
   assert.doesNotMatch(css, /\.admin-table (th|td) \{[^}]*overflow-wrap: anywhere/, "a short cell or heading must not break mid-word");
   assert.match(css, /\.admin-table th \{[^}]*white-space: nowrap/);
   assert.match(css, /\.admin-table td\.cell-date \{[^}]*white-space: nowrap/);
@@ -131,11 +131,12 @@ test("row actions that are icons carry an aria-label and a stroke width of 1; Hi
 test("Games filters are two labelled lists and a Clear button, kept in the address, and the dashboard's links still match them", () => {
   const games = admin("games/page.jsx");
   assert.match(games, /<Form action="\/admin\/games" className="table-tools">/, "next/form: no page reload, and the Filter button is never rebuilt");
-  assert.match(games, /<select name="type" key=\{type \|\| ""\}/, "the lists restart from the address, so Clear and Back are right");
-  assert.match(games, /<select name="status" key=\{status \|\| ""\}/);
+  assert.match(games, /<select name="type" key=\{addressKey\}/, "the lists restart from the address, so Clear and Back are right");
+  assert.match(games, /<select name="status" key=\{addressKey\}/);
+  assert.match(games, /const addressKey = `\$\{type \|\| ""\}\|\$\{status \|\| ""\}`/, "both lists restart when either value in the address changes, so Clear drops an unsent pick in the other list");
   assert.match(games, /import Form from "next\/form"/);
-  assert.match(games, /<span>Type<\/span>\s*<select name="type" key=\{type \|\| ""\} defaultValue=\{type \|\| ""\}>/);
-  assert.match(games, /<span>Status<\/span>\s*<select name="status" key=\{status \|\| ""\} defaultValue=\{status \|\| ""\}>/);
+  assert.match(games, /<span>Type<\/span>\s*<select name="type" key=\{addressKey\} defaultValue=\{type \|\| ""\}>/);
+  assert.match(games, /<span>Status<\/span>\s*<select name="status" key=\{addressKey\} defaultValue=\{status \|\| ""\}>/);
   assert.match(games, /href="\/admin\/games" className="btn">Clear</);
   assert.match(games, /<article className="story"/, "Games stays a list of cards in the shared card style");
   const dash = admin("page.jsx");

@@ -15,7 +15,7 @@ export default async function NewGame() {
   if (refused) return refused;
   return (
     <>
-      <TitleRow title="New Game" trail={[["Games", "/admin/games"], ["New Game"]]} note="Write a quiz yourself. It saves as a draft; publish it from its page." />
+      <TitleRow title="New Game" trail={[["Games", "/admin/games"], ["New Game"]]} note="Write a quiz yourself: it saves as a draft, and you publish it from its page." />
       <NewGameForm />
     </>
   );

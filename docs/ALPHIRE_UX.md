@@ -22,7 +22,7 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
 | 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search | PP-84 |
 
-Messages (7) are in (PP-82), dialogs (9) are in (PP-83) and tables (8) are in (PP-84), all below.
+The rule-by-rule table at the end of the rules is the audit (PP-85). Messages (7) are in (PP-82), dialogs (9) are in (PP-83) and tables (8) are in (PP-84), all below.
 
 ## Where the values live
 
@@ -127,7 +127,9 @@ result of its own (a test fails if one does).
 - a look name has no value, or a shared name sits in the look block,
 - a text colour on its background is under 4.5 to 1 (the failure names the pair),
 - a rule in `admin.css` does not start with `.alphire-admin`,
-- a colour is typed into a file under `src/app/admin/` outside the look block.
+- a colour is typed into a file under `src/app/admin/` outside the look block,
+- an admin file carries a `style` attribute, or `admin.css` uses `!important`, `opacity` or `@media` (PP-85),
+- the filter bar can wrap, or a title's line has more than one sentence or runs over 150 characters (PP-85).
 
 Changing a look value to another readable colour passes; changing a shared
 value fails. The listed exceptions to the last check: none.
@@ -137,6 +139,71 @@ kind, a box with no label around it, a box that sets its own width, a button
 kind that lost its hover or disabled look, and a form that sends a different
 set of fields than the ones recorded in `src/lib/adminFormFields.json` (change
 that file in the same pull request when a form really gains a field).
+
+## Rule by rule (PP-85)
+
+The audit of every admin screen against sections 0 to 10 of the rulebook. **Met** means the rule holds on every screen; **Exception** says why it does not; the last column says what keeps it true.
+
+| Rule | Result | What holds it | What checks it |
+|---|---|---|---|
+| 0.1–0.5 | Met | PressPlay is an own-look app: shared values recorded, look values its own, set in one block | alphireUx.test (fingerprint, shared values, look names, contrast) |
+| 1.1–1.3 | Met | Titles, headings, buttons, menu, column labels and field labels in Title Case | Review of every screen; the title and note checks in alphireUx.test cover titles |
+| 1.4 | Exception | No automatic count of labels yet; Title Case is checked by reading, in this audit | Review (PP-85) |
+| 2.1 | Met | No literal colour in a rule or file; sizes come from names. Literals left are borders, `var()` fallbacks and limits (`10rem` column floor, `10rem` menu, `360px` dialog floor, `1rem` public-look text) | alphireUx.test (typed-in colour check) |
+| 2.2 | Met | Shared block never edited by hand | alphireUx.test (fingerprint) |
+| 2.3 | Met | Every colour is a name in the look block | alphireUx.test (typed-in colour check) |
+| 2.4 | Met | Every text and background pair is 4.5 to 1 or better; darker blue and green used where the brand colour is too pale (table above) | alphireUx.test (contrast check) |
+| 2.5 | Exception | The font is PressPlay's own, Inter, not Alphire's system font (0.3) | alphireUx.test (look names) |
+| 2.6 | Met | PressPlay's own names (`--blue-deep` etc.) are in the look block | alphireUx.test |
+| 3.1, 3.2 | Met | Every button takes `btn` plus one kind | alphireUx.test (button kinds, colours) |
+| 3.3, 3.4 | Met | Two heights and the shared shape, set once in admin.css; every worded button in a table row is `btn-sm` (Hide, Unhide, Block, Unblock, Change) | alphireUx.test (four kinds and two sizes) |
+| 3.5 | Met | Disabled is a colour; no `opacity` | alphireUx.test (no opacity) |
+| 3.6 | Met | One `:focus-visible` ring for the admin | Review of admin.css |
+| 3.7 | Met | Blue only for the title row's main action and Sign In | alphireUx.test (at most one blue button) |
+| 3.8 | Met | Remove and Remove Access are icon buttons with an `aria-label` | adminTables.test, alphireUx.test (dialog and held error wrap) |
+| 3.10 | Exception | Hide, Unhide, Block, Unblock and Change are worded buttons in rows: a word says which of two opposite actions it is, which an icon would not. Only the removes are icons | Review |
+| 3.9 | Met | Confirm dialog's go-ahead colours follow it | adminDialogs.test |
+| 3.11 | Met | Only the table heading's sort button draws itself; listed under Exceptions | alphireUx.test (`BUTTON_EXCEPTIONS`) |
+| 4.1 | Met | Every screen draws one `<h1>` through `TitleRow`; the page preview's `<h1>` is the public page's own (an exception: public content) | alphireUx.test (one title row; plain and template notes both read) |
+| 4.2 | Met | Plain names, with a trail where pages nest | Review of every screen |
+| 4.3 | Met | At most one line under the title, one sentence, 150 characters or fewer (Players and Stories had a second line; PP-85 merged it) | alphireUx.test (one title row; plain and template notes both read) |
+| 4.4, 4.5 | Met | Heading sizes and weights from the shared names; no pill headings | Review of admin.css |
+| 4.6 | Not used | No toolbar sits under a title; every filter bar is above its table | Review |
+| 5.1–5.3 | Not used | The admin has no tabs; the side menu is a list of links with the open page marked | Review |
+| 6.1 | Met | A label around every box; an `aria-label` on each right-answer radio | alphireUx.test (every box is labelled; radio names) |
+| 6.2, 6.3 | Met | Label beside a short setting, above a text box; left aligned | alphireUx.test (labels); review |
+| 6.4 | Met | Width classes `w-number`, `w-short`, `w-long`; no width set inline | alphireUx.test (no box as wide as its screen) |
+| 6.5 | Met | One box style; no coloured glow | Review of admin.css |
+| 6.6 | Met | Label and box in a grid, from the stylesheet; looked at in a headless browser at 1440 and 1024 wide, as admin and editor, on a stand-in with made-up data (see the pull request) | Browser look, alphireUx.test |
+| 6.7, 6.8 | Met | Check controls have their label on the right; a label wraps one control | alphireUx.test (labels) |
+| 6.9 | Met | Lists for known answers; Clear on every filter | adminTables.test; review |
+| 6.10 | Exception | No wrapping setting yet (the rulebook says it is built later); labels use the default, up to two lines | Review |
+| 7.1, 7.2 | Met | One strip; an error stays until its ×; a Save shows a small card (exception below for sticking in place) | adminMessages.test, alphireUx.test |
+| 7.3, 7.4 | Met | Errors name the thing; empty lists say what they would hold | Review of every screen |
+| 7.5 | Met | Removals ask first, naming what will happen | adminDialogs.test |
+| 7.6 | Met | Cells shorten between words, never a name | adminTables.test |
+| 7.7 | Met | One place per fact, Cancel closes without saving | adminDialogs.test |
+| 7.8 | Met | No old screen is left reachable | Review of the routes |
+| 8.1–8.3 | Met | One shared table, wrap, fixed heading row | adminTables.test; alphireUx.test |
+| 8.4 | Met | Page never scrolls sideways; `min-width: 0` on the boxes around a table | Review of admin.css |
+| 8.5 | Met | Names never cut; actions in the last column and in one row (a row's buttons never wrap; only a held error drops to its own line under all of them, at least 12rem wide so it can be read), looked at in a browser at 1024 and 1440 on Users, Stories, Games and Players with an error held | adminTables.test |
+| 8.6, 8.7 | Met | Search and sort buttons with `aria-sort` | adminTables.test |
+| 8.8 | Met | Each list takes the shared table's shape | adminTables.test (no page writes a `<table>`) |
+| 8.9 | Met | No `style` attribute anywhere under `src/app/admin/` (ten were removed in PP-85) | alphireUx.test (no style attribute) |
+| 8.10 | Met | Filter bars set to never wrap, with Search at least 16 characters wide (PP-85). The **Filters** button for too little room is not built: today's bars hold at most two lists, a search and a button | alphireUx.test (never wraps) |
+| 9.1–9.3 | Met | One shared dialog | adminDialogs.test |
+| 10.1 | Met | Lucide icons, stroke width 1 | adminTables.test |
+| 10.2 | Met | No `!important` | alphireUx.test (no !important) |
+| 10.3 | Met | `overflow-wrap: anywhere` on long cells, notes and dialog text | Review of admin.css |
+| 10.4 | Met | No `@media` rules | alphireUx.test (no @media) |
+| 10.5 | Met | No section opens and closes; nothing rewrites its own HTML | Review of the code (search for `details`, `aria-expanded`, `innerHTML`) |
+| 10.6 | Met | Real buttons and links; no images in the admin | Review |
+| 10.7 | Met | Public content in the page preview is wrapped in `.public-look` | Review of admin.css |
+| 10.8 | Met | Focus, hover and selection each have a designed look | Review of admin.css |
+| 10.9 | Met | The dashboard's links are a list; there is no tall card of a few words | Review |
+| 10.10 | Not decided | Phones are not covered by the rulebook yet; nothing new was added for them | Review |
+
+How it was audited: every rule above was read against the code of each screen listed in the PP-85 ticket, and the checks named in the last column run in `npm run verify`. See the pull request for what was opened in a browser.
 
 ## Recorded version
 
@@ -209,7 +276,7 @@ Players. No page writes a `<table>` of its own (a test fails if one does).
   The page never scrolls sideways. Headings and short cells never break inside a
   word (`white-space: nowrap` on headings and dates, the sort icon never
   shrinks); only a column marked `long` (a headline, title, name or email) wraps a
-  40-character word (`overflow-wrap: anywhere`, 10.3) and keeps a 14rem minimum
+  40-character word (`overflow-wrap: anywhere`, 10.3) and keeps a 10rem minimum
   width, so the wrap scrolls inside itself instead of squeezing a column.
 - **Sorting (8.7):** each heading is a button inside its cell, and the cell
   carries `aria-sort`. A number or date column starts highest or newest first, a

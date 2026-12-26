@@ -46,7 +46,7 @@ export default async function TodayPage() {
     <>
       <TitleRow
         title="Today's Five"
-        note={`Choose a story for each of the five slots; a story can be picked once. ${saved.picks.length ? `Today (${day}) has ${saved.picks.length} saved.` : `Nothing is saved for today (${day}) yet.`}`}
+        note={`Choose a story for each of the five slots, once each; ${saved.picks.length ? `${saved.picks.length} saved for today (${day})` : `nothing is saved for today (${day}) yet`}.`}
       />
       <PicksForm stories={options} initial={initial} />
     </>

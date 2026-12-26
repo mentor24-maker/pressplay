@@ -165,7 +165,7 @@
 /* Only free text (a headline, a title, a name, an email) may break inside a word (10.3); it keeps a sensible width, so the wrap scrolls inside itself instead of squeezing a column to one letter. */
 .alphire-admin .admin-table th.cell-long,
 .alphire-admin .admin-table td.cell-long {
-  min-width: 14rem;
+  min-width: 10rem;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -200,12 +200,28 @@
 .alphire-admin .admin-table th .admin-sort:focus-visible {
   outline-color: var(--table-head-ink);
 }
+/* A filter bar is one row and never wraps (8.10): its boxes narrow, Search keeping room for 16 characters. */
 .alphire-admin .table-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-3);
   margin: var(--space-3) 0;
+  min-width: 0;
+}
+.alphire-admin .table-tools > * {
+  min-width: 0;
+}
+.alphire-admin .table-tools input[type="search"],
+.alphire-admin .table-tools input[type="text"] {
+  min-width: calc(16ch + 2 * var(--field-pad-x));
+  max-width: 100%;
+}
+.alphire-admin .table-tools .field-inline {
+  flex-wrap: nowrap;
+}
+.alphire-admin .table-tools .field-inline > span {
+  white-space: nowrap;
 }
 .alphire-admin .row-actions {
   display: flex;
@@ -213,11 +229,24 @@
   align-items: center;
   gap: var(--space-3);
 }
+/* Alphire UX 8.5: when several forms share a row (Users: Change and Remove), their buttons are laid out as one row, and a held error from either one drops to its own line under both. */
+.alphire-admin .row-actions > .row-form,
+.alphire-admin .btn-row > form {
+  display: contents;
+}
+.alphire-admin .row-actions .admin-held-error,
+.alphire-admin .btn-row .admin-held-error {
+  order: 99;
+}
 .alphire-admin .row-form {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: wrap; /* the buttons below never wrap; only a held error drops to its own line (Alphire UX 8.5) */
   align-items: center;
   gap: var(--space-3);
+}
+/* Alphire UX 8.5: a row's actions stay in one row, so the buttons keep their words on one line. */
+.alphire-admin .row-form .btn {
+  white-space: nowrap;
 }
 .alphire-admin .sr-only {
   position: absolute;
@@ -507,6 +536,10 @@
   margin-bottom: var(--space-4);
   overflow-wrap: anywhere;
 }
+.alphire-admin .story ul:not(.public-look *) {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-6, 1.5rem); /* the bullets sit inside the card, not on its border */
+}
 .alphire-admin .story h3:not(.public-look *) {
   margin: 0 0 var(--space-1);
 }
@@ -586,6 +619,31 @@
 .alphire-admin .admin-held-error {
   color: var(--ink-error);
   font-size: var(--text-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* On its own line under the row's buttons, adding nothing to the column's natural width beyond a readable floor of 12rem, so a long message wraps instead of widening the table, and is never squeezed to a word a line. */
+  flex: 0 0 100%;
+  width: 0;
+  min-width: max(100%, 12rem);
+}
+.alphire-admin .text-error {
+  color: var(--ink-error);
+}
+.alphire-admin .form-spaced {
+  margin: var(--space-4) 0 var(--space-6);
+}
+.alphire-admin .form-tight {
+  margin-top: var(--space-2);
+}
+.alphire-admin .form h3:not(.public-look *) {
+  margin: 0;
+}
+.alphire-admin .headline-item {
+  margin: var(--space-3) 0;
+}
+.alphire-admin .json-dump {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .alphire-admin .admin-problems {
   color: var(--ink-error);
@@ -594,6 +652,7 @@
 
 /* The one confirm dialog (Alphire UX 9.1 to 9.3, PP-83): as wide as its words, never a fixed width; its text no wider than 56ch; --bg-surface behind it; a corner × and Escape close it. It is the browser's modal <dialog>, so the page behind it is shut to the keyboard while it is open. */
 .alphire-admin .admin-dialog {
+  white-space: normal; /* a dialog opened from a table cell must not inherit nowrap */
   width: max-content;
   min-width: min(360px, 100%);
   max-width: min(75vw, 100%);

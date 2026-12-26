@@ -385,6 +385,16 @@ category, the attention score, and **how many different outlets cover that
 story's event** (`src/lib/adminStories.js`; a story in no event counts as 1).
 Search engines are asked not to list it.
 
+**How every admin screen looks and behaves** (PP-80 to PP-85). Every screen
+shares one set of rules, in PressPlay's own colours and font: a title row with
+the screen's one main button at its right and at most one line of help under it;
+buttons in four kinds (white, blue, green for Save, red for removing); a label on
+every box; **one message strip** for every result; **one dialog** that asks
+before anything is removed; and **one table** with sort buttons, search and a
+heading row that stays put. A filter bar is always one row. The public site is
+untouched. The rule-by-rule list, and the checks that keep it true, are in
+`docs/ALPHIRE_UX.md`; no admin file may carry a `style` attribute.
+
 **It is locked behind staff sign-in** (PP-45). Each person signs in at
 `/admin/login` with their own email and password, through Supabase Auth; the
 session is kept in a cookie (the `@supabase/ssr` package, using the public

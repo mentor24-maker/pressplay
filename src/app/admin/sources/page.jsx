@@ -82,7 +82,7 @@ export default async function AdminSources() {
   const rows = sourceRows(feeds, countBySource(recent.rows), newest.newest);
   return (
     <>
-      <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet. Nothing here changes anything.`} />
+      <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet, and nothing here changes anything.`} />
       <AdminTable
         columns={COLUMNS}
         rows={rows.map((r) => ({

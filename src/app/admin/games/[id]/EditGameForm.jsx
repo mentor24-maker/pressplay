@@ -69,7 +69,7 @@ function Fields({ shape, payload, values }) {
     );
   }
   return payload.headlines.map((h, i) => (
-    <div key={i} style={{ margin: "10px 0" }}>
+    <div key={i} className="headline-item">
       {h.answer === "fact"
         ? <p>Headline {i + 1} (real, not editable): {h.headline}</p>
         : <Text name={`h${i}.headline`} label={`Headline ${i + 1} (${h.answer === "fiction" ? "Fiction" : "Satire"})`} defaultValue={h.headline} values={values} />}

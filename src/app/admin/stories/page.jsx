@@ -101,8 +101,7 @@ export default async function AdminStories() {
   const { stories, counts } = res;
   return (
     <>
-      <TitleRow title="Stories" note={`The top ${LIMIT} stories of the last ${WINDOW_HOURS} hours, highest score first.`} />
-      <p className="sub">Hide takes a story off the public site and out of new games without deleting it; Unhide puts it back.</p>
+      <TitleRow title="Stories" note={`The top ${LIMIT} stories of the last ${WINDOW_HOURS} hours, highest score first; Hide takes one off the public site and Unhide puts it back.`} />
       {stories.length > 0 && (
         <AdminTable
           columns={COLUMNS}
