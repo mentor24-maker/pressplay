@@ -5,7 +5,7 @@ import {
   ingestAll, resolveBodies, normalizeItem, GUID_BATCH, STORY_RETENTION_DAYS, STORY_ID_PAGE,
   FULL_COPY_BUDGET_MS, PAGE_TIME_NEEDED_MS, BODY_WRITE_BATCH, attentionScore, boostAttention, groupAndBoost,
   STORY_DELETE_BATCH,
-  FUTURE_ALLOWANCE_HOURS,
+  FUTURE_ALLOWANCE_HOURS, snippet,
 } from "./ingest.js";
 import { PAGE_ROWS } from "./events.js";
 import { MAX_PAGES_PER_FEED, MAX_PAGE_ATTEMPTS_PER_FEED, FAILED_LINK_RETRY_HOURS, siteOfLink } from "./fullCopy.js";
@@ -1007,4 +1007,10 @@ test("failed_links is private: RLS on, no policy, no grants to the public keys",
   assert.doesNotMatch(sql, /grant [^;]* on failed_links/i);
   const table = sql.slice(sql.indexOf("create table if not exists failed_links"));
   assert.doesNotMatch(table.slice(0, table.indexOf(");")), /body|text_|html/i, "no column for page text");
+});
+
+test("a trailing 'The post ... appeared first on ...' sentence is cut from the snippet (PP-79)", () => {
+  const t = "Plus: More Homegrown Tap & Dough locations and a new mountain food fest. The post Coming Soon: Snipeburger, Tillie's set February opening date appeared first on Denver Westword.";
+  assert.equal(snippet(t), "Plus: More Homegrown Tap & Dough locations and a new mountain food fest.");
+  assert.equal(snippet("A plain summary. The post office opened."), "A plain summary. The post office opened.");
 });

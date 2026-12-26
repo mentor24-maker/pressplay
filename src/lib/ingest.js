@@ -5,8 +5,8 @@
  * - PUBLISHED (the public `stories` table, the site, games shown to players):
  *   ONLY headline, short snippet, source attribution, timestamp, the facts,
  *   and the link back to the original article. Never full text, never images.
- * - STORED PRIVATELY: full article text, only from outlets that have said yes
- *   (each feed's `fullCopy.allowed` in data/feeds.json, off by default), in
+ * - STORED PRIVATELY: full article text, only from outlets switched on
+ *   (since PP-79 Dane's choice; each feed's `fullCopy.allowed` in data/feeds.json, off by default), in
  *   the private `story_bodies` table, for 30 days. See src/lib/fullCopy.js.
  * Games are built from facts, always attributed and linked to the source.
  */
@@ -76,7 +76,8 @@ export const BODY_WRITE_BATCH = 5;
 
 /** Truncate at a word boundary. */
 export function snippet(text, max = SNIPPET_MAX) {
-  const t = cleanText(text);
+  // WordPress feeds end the excerpt with "The post <title> appeared first on <site>." (PP-79): drop it.
+  const t = cleanText(text).replace(/\s*The post\b.*?\bappeared first on\b[^.]*\.?\s*$/is, "").trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
   return cut.slice(0, cut.lastIndexOf(" ")) + "…";

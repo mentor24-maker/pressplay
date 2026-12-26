@@ -1,6 +1,6 @@
 {
   "_note": "Starter feed list. Verify each publisher's RSS terms of use before production. Add/remove freely — the ingester reads this file. Category ids: top, pol, biz, tec, spt, ent, sci, loc, str",
-  "_fullCopy": "fullCopy.allowed: turn on ONLY once that outlet has said yes to us storing its full articles privately (off when missing). method: \"feed\" reads the full text the feed itself carries; \"page\" fetches the article page, only where its robots.txt allows. See src/lib/fullCopy.js.",
+  "_fullCopy": "fullCopy.allowed: on only for outlets Dane has chosen to copy privately (PP-79, 2026-12-25; the outlet is not asked first). Off when missing. method: \"feed\" reads the full text the feed itself carries; \"page\" fetches the article page, only where its robots.txt allows. Private store only, never published. See src/lib/fullCopy.js.",
   "feeds": [
     { "name": "NPR Top Stories",      "url": "https://feeds.npr.org/1001/rss.xml",                              "category": "top", "fullCopy": { "allowed": false, "method": "page" } },
     { "name": "BBC News",             "url": "https://feeds.bbci.co.uk/news/rss.xml",                           "category": "top", "fullCopy": { "allowed": false, "method": "page" } },
@@ -13,6 +13,12 @@
     { "name": "ScienceDaily",         "url": "https://www.sciencedaily.com/rss/all.xml",                        "category": "sci", "fullCopy": { "allowed": false, "method": "page" } },
     { "name": "The Denver Post",      "url": "https://www.denverpost.com/feed/",                                "category": "loc", "fullCopy": { "allowed": false, "method": "page" } },
     { "name": "BBC News Politics",    "url": "https://feeds.bbci.co.uk/news/politics/rss.xml",                  "category": "pol", "fullCopy": { "allowed": false, "method": "page" } },
-    { "name": "UPI Odd News",         "url": "https://rss.upi.com/news/odd_news.rss",                           "category": "str", "fullCopy": { "allowed": false, "method": "page" } }
+    { "name": "UPI Odd News",         "url": "https://rss.upi.com/news/odd_news.rss",                           "category": "str", "fullCopy": { "allowed": false, "method": "page" } },
+    { "name": "Denverite", "url": "https://denverite.com/feed/", "category": "loc", "fullCopy": { "allowed": false, "method": "page" } },
+    { "name": "Colorado Sun", "url": "https://coloradosun.com/feed/", "category": "loc", "fullCopy": { "allowed": true, "method": "page" } },
+    { "name": "Colorado Public Radio", "url": "https://www.cpr.org/feed/", "category": "loc", "fullCopy": { "allowed": true, "method": "feed" } },
+    { "name": "9NEWS Denver", "url": "https://www.9news.com/feeds/syndication/rss/news/local", "category": "loc", "fullCopy": { "allowed": false, "method": "page" } },
+    { "name": "KDVR FOX31 Denver", "url": "https://kdvr.com/feed/", "category": "loc", "fullCopy": { "allowed": true, "method": "page" } },
+    { "name": "Westword", "url": "https://www.westword.com/rss", "category": "loc", "fullCopy": { "allowed": false, "method": "page" } }
   ]
 }

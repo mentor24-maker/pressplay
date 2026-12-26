@@ -27,6 +27,7 @@
  * PRIVACY: nothing here logs or returns article text or the AI's reply. The
  * result carries the drafted question, options and date, and counts.
  */
+import { loadAiAllowedSources } from "./fullCopy.js";
 import { MODEL, MONTHLY_CAP_USD, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
 
@@ -145,7 +146,7 @@ export const worstCaseCost = (s) => { const input = buildPrompt(s).length + SYST
  * and which of them to skip: { stories, alreadyDrafted, alreadyNoDecision }.
  * `stories` holds only the ones still to ask.
  */
-export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null } = {}) {
+export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null, aiOk = loadAiAllowedSources() } = {}) {
   // `sinceMs` lets the morning timer reach back to the start of the previous Mountain day (PP-67): at 5 AM the
   // current day holds only a few hours of stories. The per-story checks below still stop any story being asked twice.
   const since = new Date(sinceMs ?? dayStartIn(now)).toISOString();
@@ -174,9 +175,10 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null 
   }
 
   if (left.length) {
-    const bodies = await supabase.from("story_bodies").select("story_guid,body").in("story_guid", left.map((s) => s.guid));
+    const bodies = await supabase.from("story_bodies").select("story_guid,body,source").in("story_guid", left.map((s) => s.guid));
     if (bodies.error) throw new Error(`read story bodies: ${bodies.error.message}`);
-    const bodyBy = new Map((bodies.data || []).map((b) => [b.story_guid, b.body]));
+    // Stored text goes to OpenAI only for outlets marked sendToAI (PP-79); the rest stay headline and snippet only.
+    const bodyBy = new Map((bodies.data || []).filter((b) => aiOk.has(b.source)).map((b) => [b.story_guid, b.body]));
     for (const s of left) s.body = bodyBy.get(s.guid) || "";
   }
   return { stories: left, alreadyDrafted, alreadyNoDecision };
@@ -200,7 +202,7 @@ function askModel(client, prompt, signal) {
  */
 export async function draftPredictions(supabase, {
   client = aiClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
-  clock = Date.now, budgetMs = Infinity, sinceMs = null,
+  clock = Date.now, budgetMs = Infinity, sinceMs = null, aiOk = undefined,
 } = {}) {
   const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
@@ -210,7 +212,7 @@ export async function draftPredictions(supabase, {
 
   let found;
   try {
-    found = await storiesToAsk(supabase, now, { sinceMs });
+    found = await storiesToAsk(supabase, now, { sinceMs, aiOk });
   } catch (err) {
     res.errors.push(`local predictions (${err.message})`);
     res.failed = "read stories";

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fullCopyPolicy, htmlToText, bodyFromFeedItem, extractArticleText,
-  robotsAllows, fetchPageBody, retentionCutoff, RETENTION_DAYS, MAX_REDIRECTS, MAX_PAGE_BYTES,
+  robotsAllows, fetchPageBody, aiAllowedSources, retentionCutoff, RETENTION_DAYS, MAX_REDIRECTS, MAX_PAGE_BYTES,
 } from "./fullCopy.js";
 
 test("full copy is off unless a feed says allowed: true with a known method", () => {
@@ -15,11 +15,24 @@ test("full copy is off unless a feed says allowed: true with a known method", ()
   assert.deepEqual(fullCopyPolicy({ fullCopy: { allowed: true, method: "feed" } }), { allowed: true, method: "feed", problem: null });
 });
 
-test("every shipped feed has full copy off", async () => {
+test("only the outlets Dane chose (PP-79) have full copy on", async () => {
   const { readFile } = await import("node:fs/promises");
   const { feeds } = JSON.parse(await readFile(new URL("../../data/feeds.json", import.meta.url), "utf8"));
   assert.ok(feeds.length > 0);
-  for (const f of feeds) assert.equal(fullCopyPolicy(f).allowed, false, `${f.name} must stay off until the outlet says yes`);
+  const chosen = ["Colorado Sun", "Colorado Public Radio", "KDVR FOX31 Denver"];
+  const on = feeds.filter((f) => fullCopyPolicy(f).allowed).map((f) => f.name).sort();
+  assert.deepEqual(on, [...chosen].sort());
+  for (const f of feeds) assert.equal(fullCopyPolicy(f).problem, null, `${f.name} full copy setting is valid`);
+});
+
+test("no outlet's stored text goes to OpenAI unless it says sendToAI (PP-79)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { feeds } = JSON.parse(await readFile(new URL("../../data/feeds.json", import.meta.url), "utf8"));
+  assert.equal(aiAllowedSources(feeds).size, 0, "the three Denver outlets block OpenAI's crawler");
+  const f = { name: "X", fullCopy: { allowed: true, method: "feed", sendToAI: true } };
+  assert.deepEqual([...aiAllowedSources([f])], ["X"]);
+  assert.equal(aiAllowedSources([{ name: "Y", fullCopy: { allowed: true, method: "feed" } }]).size, 0);
+  assert.equal(aiAllowedSources([{ name: "Z", fullCopy: { allowed: false, method: "feed", sendToAI: true } }]).size, 0);
 });
 
 test("feed text keeps paragraphs and drops scripts", () => {

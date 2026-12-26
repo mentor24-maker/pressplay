@@ -67,7 +67,7 @@ event, at most 20. A new story is scored on freshness alone, and
 text or images: the site, the public API and games shown to players carry only
 headline, snippet, facts, attribution and the link out. Full article text is
 stored **privately** (the `story_bodies` table, server-only, kept 30 days) and
-only for outlets that have said yes: each feed's `fullCopy.allowed` in
+only for the outlets switched on (since PP-79 Dane's choice, the outlet is not asked first): each feed's `fullCopy.allowed` in
 `data/feeds.json`, off by default. Never get around a paywall, a login or
 robots.txt. Verify each publisher's RSS terms before production use; replace
 or remove any feed on request.
