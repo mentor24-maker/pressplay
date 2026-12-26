@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { inviteStaff, changeRole, removeAccess } from "./actions";
 import { useReportedAction, HeldError } from "../MessageStrip";
+import { UserMinus } from "lucide-react";
 import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
 
 export function InviteForm() {
@@ -22,7 +23,7 @@ export function InviteForm() {
 export function RoleForm({ userId, role, who = "" }) {
   const [state, action, pending, held] = useReportedAction(`user:${userId}:role`, changeRole, { subject: who });
   return (
-    <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
+    <form action={action} className="row-form">
       <input type="hidden" name="user_id" value={userId} />
       <label className="field-inline"><span>Role</span><select name="role" defaultValue={role}><option value="editor">Editor</option><option value="admin">Admin</option></select></label>
       <button type="submit" className="btn btn-sm" disabled={pending}>Change</button>
@@ -38,10 +39,10 @@ export function RemoveForm({ userId, who = "" }) {
   // The question closes once the step has started, not on the click: the form must still hold its confirm field when it is sent.
   useEffect(() => { if (pending) setAsking(false); }, [pending]);
   return (
-    <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
+    <form action={action} className="row-form">
       <input type="hidden" name="user_id" value={userId} />
       {asking && <input type="hidden" name="confirm" value="yes" />}
-      <button ref={opener} type="button" className="btn btn-sm btn-danger" onClick={() => setAsking(true)} disabled={pending}>Remove Access</button>
+      <button ref={opener} type="button" className="btn btn-sm btn-icon btn-danger" aria-label={`Remove access for ${who || "this person"}`} title={`Remove access for ${who || "this person"}`} onClick={() => setAsking(true)} disabled={pending}><UserMinus aria-hidden="true" size={14} strokeWidth={1} /></button>
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}

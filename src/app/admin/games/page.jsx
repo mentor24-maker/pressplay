@@ -1,7 +1,7 @@
 /**
  * Admin Games manager (PP-48; the old Know Your City-only list was PP-37): every
  * game of every type and status, filterable, with Publish, Unpublish and Retire.
- * Filters are links that set ?type= and ?status=. Sign-in checked in
+ * Filters are two lists that set ?type= and ?status=. Sign-in checked in
  * src/proxy.js and in ../gate.jsx; the buttons' actions check it again.
  */
 import Link from "next/link";
@@ -20,23 +20,27 @@ export const dynamic = "force-dynamic";
 // A What Happens Next? run can take up to 270 seconds.
 export const maxDuration = 300;
 
-function href(type, status) {
-  const q = new URLSearchParams();
-  if (type) q.set("type", type);
-  if (status) q.set("status", status);
-  const s = q.toString();
-  return s ? `/admin/games?${s}` : "/admin/games";
-}
-
-function Filter({ label, values, labels, current, make }) {
+/** Two labelled lists and a Clear button. The choice rides in the page's address (?type= and ?status=), because the dashboard links to it. */
+function Filters({ type, status }) {
   return (
-    <p>
-      <strong>{label}:</strong>{" "}
-      <Link href={make(null)} style={{ fontWeight: current ? "normal" : "bold" }}>All</Link>
-      {values.map((v) => (
-        <span key={v}> · <Link href={make(v)} style={{ fontWeight: current === v ? "bold" : "normal" }}>{labels[v]}</Link></span>
-      ))}
-    </p>
+    <form method="get" className="table-tools">
+      <label className="field-inline">
+        <span>Type</span>
+        <select name="type" defaultValue={type || ""}>
+          <option value="">All</option>
+          {GAME_TYPES.map((v) => <option key={v} value={v}>{TYPE_LABELS[v]}</option>)}
+        </select>
+      </label>
+      <label className="field-inline">
+        <span>Status</span>
+        <select name="status" defaultValue={status || ""}>
+          <option value="">All</option>
+          {GAME_STATUSES.map((v) => <option key={v} value={v}>{STATUS_LABELS[v]}</option>)}
+        </select>
+      </label>
+      <button type="submit" className="btn">Filter</button>
+      {(type || status) && <Link href="/admin/games" className="btn">Clear</Link>}
+    </form>
   );
 }
 
@@ -55,8 +59,7 @@ export default async function AdminGames({ searchParams }) {
         <Link href="/admin/games/new" className="btn btn-primary">New Game</Link>
       </TitleRow>
       <DraftNowButtons drafters={STAFF_DRAFTERS} />
-      <Filter label="Type" values={GAME_TYPES} labels={TYPE_LABELS} current={type} make={(v) => href(v, status)} />
-      <Filter label="Status" values={GAME_STATUSES} labels={STATUS_LABELS} current={status} make={(v) => href(type, v)} />
+      <Filters type={type} status={status} />
       {res.error && <p><strong>Could not read the games:</strong> {res.error}</p>}
       {!res.error && !res.rows.length && <p className="sub">No games match these filters. The list holds the games the drafters have written; choose All above to widen it.</p>}
       {(res.rows || []).map((g) => {
@@ -72,10 +75,10 @@ export default async function AdminGames({ searchParams }) {
               <span>Drafted {formatStoryTime(g.created_at)}</span>
               {g.published_at && <span>Published {formatStoryTime(g.published_at)}</span>}
             </div>
-            <h3 style={{ margin: "0 0 4px" }}><Link href={`/admin/games/${g.id}`}>{title}</Link></h3>
-            <p className="sub" style={{ margin: "0 0 8px" }}>{preview}</p>
+            <h3><Link href={`/admin/games/${g.id}`}>{title}</Link></h3>
+            <p className="sub">{preview}</p>
             {story?.title && (
-              <p className="sub" style={{ margin: "0 0 8px" }}>
+              <p className="sub">
                 From <a href={story.url} target="_blank" rel="noreferrer">{story.title}</a>{story.source ? ` · ${story.source}` : ""}
               </p>
             )}
@@ -90,7 +93,7 @@ export default async function AdminGames({ searchParams }) {
               </ul>
             )}
             {g.type === "predict" && Array.isArray(g.payload?.options) && (
-              <p className="sub" style={{ margin: "0 0 8px" }}>
+              <p className="sub">
                 Options: {g.payload.options.join(" / ")}. Decision due {g.payload.answer_date || "(no date)"}.{" "}
                 {Number.isInteger(g.payload.outcome) ? <strong>Result recorded: {g.payload.options[g.payload.outcome]}.</strong> : "No result recorded yet."}
               </p>

@@ -14,10 +14,20 @@ import { countBySource, sourceRows, QUIET_HOURS, QUIET_MESSAGE } from "@/lib/adm
 import { schemaHint } from "@/lib/schemaHint";
 import { adminGate, supabaseHost } from "../gate";
 import TitleRow from "../TitleRow";
+import AdminTable from "../AdminTable";
 
 export const dynamic = "force-dynamic";
 
 const PAGE = 1000;
+
+const COLUMNS = [
+  { key: "outlet", label: "Outlet" },
+  { key: "category", label: "Category" },
+  { key: "fullCopy", label: "Full Copy" },
+  { key: "added", label: "Added in 24h", type: "number" },
+  { key: "newest", label: "Newest Story Published", type: "date" },
+  { key: "status", label: "Status" },
+];
 
 /** Every story added since `since`, source only, read in pages. */
 async function readRecent(supabase, since) {
@@ -73,25 +83,30 @@ export default async function AdminSources() {
   return (
     <>
       <TitleRow title="Sources" note={`A feed with no story added in the last ${QUIET_HOURS} hours is marked quiet. Nothing here changes anything.`} />
-      <div className="admin-table-scroll"><table style={{ width: "100%", borderCollapse: "collapse" }}>
-        <thead>
-          <tr style={{ textAlign: "left" }}>
-            <th>Outlet</th><th>Category</th><th>Full Copy</th><th>Added in 24h</th><th>Newest Story Published</th><th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.name} style={{ borderTop: "1px solid var(--border-light)", verticalAlign: "top", background: r.quiet ? "var(--status-warn-bg)" : "transparent" }}>
-              <td style={{ padding: "6px 8px 6px 4px" }}>{r.name}</td>
-              <td style={{ padding: "6px 8px" }}>{categoryLabel(r.category)}</td>
-              <td style={{ padding: "6px 8px" }}>{r.fullCopyAllowed ? "Allowed" : "Not allowed"}</td>
-              <td style={{ padding: "6px 8px" }}>{r.added}</td>
-              <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{r.newestPublishedAt ? formatStoryTime(r.newestPublishedAt) : "none yet"}</td>
-              <td style={{ padding: "6px 8px", fontWeight: r.quiet ? 700 : 400 }}>{r.quiet ? QUIET_MESSAGE : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
+      <AdminTable
+        columns={COLUMNS}
+        rows={rows.map((r) => ({
+          id: r.name,
+          quiet: r.quiet,
+          values: {
+            outlet: r.name,
+            category: categoryLabel(r.category),
+            fullCopy: r.fullCopyAllowed ? "Allowed" : "Not allowed",
+            added: r.added,
+            newest: r.newestPublishedAt ? Date.parse(r.newestPublishedAt) : null,
+            status: r.quiet ? QUIET_MESSAGE : "",
+          },
+          cells: {
+            outlet: r.name,
+            category: categoryLabel(r.category),
+            fullCopy: r.fullCopyAllowed ? "Allowed" : "Not allowed",
+            added: r.added,
+            newest: r.newestPublishedAt ? formatStoryTime(r.newestPublishedAt) : "none yet",
+            status: r.quiet ? <strong>{QUIET_MESSAGE}</strong> : "",
+          },
+        }))}
+        initialSort={{ key: "outlet", dir: "asc" }}
+      />
     </>
   );
 }

@@ -60,8 +60,8 @@ test("every question names the thing and says what will happen, and the go-ahead
 test("Cancel, × and Escape change nothing: the trigger buttons never submit, only the go-ahead does", () => {
   const game = read("games/GameButtons.jsx");
   assert.match(game, /type=\{ask \? "button" : "submit"\}/);
-  assert.match(read("users/UserForms.jsx"), /<button ref=\{opener\} type="button" className="btn btn-sm btn-danger" onClick=\{\(\) => setAsking\(true\)\}/);
-  assert.match(read("players/PlayerForms.jsx"), /<button type="button" className="btn btn-sm btn-danger" onClick=\{\(e\) => \{ remember\(e\); setAsking\(true\); \}\}/);
+  assert.match(read("users/UserForms.jsx"), /<button ref=\{opener\} type="button" className="btn btn-sm btn-icon btn-danger"[^>]*onClick=\{\(\) => setAsking\(true\)\}/);
+  assert.match(read("players/PlayerForms.jsx"), /<button type="button" className="btn btn-sm btn-icon btn-danger"[^>]*onClick=\{\(e\) => \{ remember\(e\); setAsking\(true\); \}\}/);
   // The confirm field is in the form only while the question is open.
   assert.match(read("players/PlayerForms.jsx"), /\{asking && <input type="hidden" name="confirm" value="yes" \/>\}/);
   assert.match(read("users/UserForms.jsx"), /\{asking && <input type="hidden" name="confirm" value="yes" \/>\}/);
@@ -112,6 +112,6 @@ test("on Players the keyboard goes back to the button that started the step, nev
   assert.match(t, /const remember = \(e\) => \{ opener\.current = e\.currentTarget; \}/);
   const block = /<button[^>]*value=\{blocked \? "unblock" : "block"\}[^>]*>/.exec(t)?.[0] || "";
   assert.match(block, /onClick=\{remember\}/);
-  const remove = /<button type="button" className="btn btn-sm btn-danger"[^\n]*>Remove<\/button>/.exec(t)?.[0] || "";
+  const remove = /<button type="button" className="btn btn-sm btn-icon btn-danger"[^\n]*<\/button>/.exec(t)?.[0] || "";
   assert.match(remove, /remember\(e\)/);
 });

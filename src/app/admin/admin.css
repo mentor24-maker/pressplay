@@ -129,10 +129,90 @@
   min-width: 0;
 }
 
-/* A wide table scrolls inside its own box, so the page itself never moves sideways and the message strip stays on screen (PP-82). */
-.alphire-admin .admin-table-scroll {
+/* Tables (Alphire UX 8.1 to 8.5, PP-84). One look: a navy heading row that stays put while the rows scroll, in a wrap that scrolls inside itself both ways, so the page never moves sideways and the message strip stays on screen (PP-82). */
+.alphire-admin .table-wrap {
   max-width: 100%;
-  overflow-x: auto;
+  max-height: max(20rem, calc(100vh - 10rem));
+  overflow: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-input);
+}
+.alphire-admin .admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-base);
+}
+.alphire-admin .admin-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--table-head-pad-y) var(--table-cell-pad-x);
+  background: var(--table-head-bg);
+  color: var(--table-head-ink);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.alphire-admin .admin-table td {
+  padding: var(--table-row-pad-y) var(--table-cell-pad-x);
+  border-top: 1px solid var(--border-light);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.alphire-admin .admin-table tbody tr:first-child td {
+  border-top: 0;
+}
+.alphire-admin .admin-table tbody tr:hover td {
+  background: var(--bg-hover);
+}
+.alphire-admin .admin-table tr.row-quiet td {
+  background: var(--status-warn-bg);
+}
+/* A sort button (8.7): the heading cell has no hover colour of its own; the button shows the focus ring. */
+.alphire-admin .admin-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.alphire-admin .admin-table th .admin-sort:focus-visible {
+  outline-color: var(--table-head-ink);
+}
+.alphire-admin .table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.alphire-admin .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.alphire-admin .row-form {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.alphire-admin .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Public-site content shown inside the admin keeps its public look. */
@@ -312,6 +392,17 @@
   padding: 0 var(--btn-pad-x-sm);
   font-size: var(--text-xs);
 }
+/* An icon-only button (3.8): a square, its icon centred, and an aria-label that is its name and tooltip. It still takes a kind. */
+.alphire-admin .btn-icon:not(.public-look *) {
+  width: var(--icon-btn-size);
+  min-width: var(--icon-btn-size);
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+.alphire-admin .btn-icon.btn-sm:not(.public-look *) {
+  width: var(--icon-btn-size-sm);
+  min-width: var(--icon-btn-size-sm);
+}
 .alphire-admin .btn-row {
   display: flex;
   flex-wrap: wrap;
@@ -401,6 +492,13 @@
   border-radius: var(--radius-input);
   padding: var(--space-5);
   margin-bottom: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.alphire-admin .story h3:not(.public-look *) {
+  margin: 0 0 var(--space-1);
+}
+.alphire-admin .story .sub:not(.public-look *) {
+  margin: 0 0 var(--space-3);
 }
 .alphire-admin .meta:not(.public-look *) {
   color: var(--ink-secondary);

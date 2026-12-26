@@ -4,9 +4,18 @@ import { InviteForm, RoleForm, RemoveForm } from "./UserForms";
 import { currentUser } from "@/lib/supabaseServer";
 import { staffState } from "@/lib/staffUsers";
 import TitleRow from "../TitleRow";
+import AdminTable from "../AdminTable";
 import { ArrivedMessage } from "../MessageStrip";
 
 export const dynamic = "force-dynamic";
+
+const COLUMNS = [
+  { key: "email", label: "Email" },
+  { key: "role", label: "Role" },
+  { key: "state", label: "State" },
+  { key: "added", label: "Added", type: "date" },
+  { key: "actions", label: "Actions", sortable: false },
+];
 
 /** Every Auth account, by id (the list is small: staff only plus readers, at most a few pages). */
 async function accountsById(supabase) {
@@ -41,26 +50,32 @@ export default async function AdminUsers({ searchParams }) {
     <>
       <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />
       {done === "removed" && <ArrivedMessage source="user:removed" text={`${who ? `${who}: Access` : "Access"} removed. Their account stays, but every admin page now refuses them.`} />}
-      <div className="admin-table-scroll"><table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <thead><tr><th align="left">Email</th><th align="left">Role</th><th align="left">State</th><th align="left">Added</th><th align="left">Actions</th></tr></thead>
-        <tbody>
-          {(rows || []).map((r) => {
+      {(rows || []).length > 0 && (
+        <AdminTable
+          columns={COLUMNS}
+          rows={rows.map((r) => {
             const account = accounts.get(r.user_id);
             const mine = me?.id === r.user_id;
-            return (
-              <tr key={r.user_id} style={{ borderTop: "1px solid var(--border-light)" }}>
-                <td>{account?.email || "(account not found)"}{mine ? " (you)" : ""}</td>
-                <td>{r.role}</td>
-                <td>{staffState(account)}</td>
-                <td>{new Date(r.created_at).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" })}</td>
-                <td>
-                  {mine ? <span className="sub">You cannot change your own access.</span> : <><RoleForm userId={r.user_id} role={r.role} who={account?.email} /> <RemoveForm userId={r.user_id} who={account?.email} /></>}
-                </td>
-              </tr>
-            );
+            const email = account?.email || "(account not found)";
+            const state = staffState(account);
+            return {
+              id: r.user_id,
+              values: { email, role: r.role, state, added: Date.parse(r.created_at) },
+              cells: {
+                email: `${email}${mine ? " (you)" : ""}`,
+                role: r.role,
+                state,
+                added: new Date(r.created_at).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" }),
+                actions: mine
+                  ? <span className="sub">You cannot change your own access.</span>
+                  : <div className="row-actions"><RoleForm userId={r.user_id} role={r.role} who={account?.email} /> <RemoveForm userId={r.user_id} who={account?.email} /></div>,
+              },
+            };
           })}
-        </tbody>
-      </table></div>
+          initialSort={{ key: "added", dir: "asc" }}
+          search="Users"
+        />
+      )}
       {!(rows || []).length && <p className="sub">Nobody has been added to staff yet, so this list is empty. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
       <h2>Invite Someone</h2>
       <InviteForm />

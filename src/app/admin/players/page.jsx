@@ -4,8 +4,17 @@ import { PlayerButtons } from "./PlayerForms";
 import { buildPlayers } from "@/lib/adminPlayers";
 import { parseAdminEmails } from "@/lib/staffRole";
 import TitleRow from "../TitleRow";
+import AdminTable from "../AdminTable";
 
 export const dynamic = "force-dynamic";
+
+const COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "email", label: "Email" },
+  { key: "joined", label: "Joined", type: "date" },
+  { key: "lastSignIn", label: "Last Sign-In", type: "date" },
+  { key: "actions", label: "Actions", sortable: false },
+];
 
 const when = (v) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" }) : "never");
 
@@ -57,25 +66,27 @@ export default async function AdminPlayers({ searchParams }) {
     <>
       <TitleRow title="Players" note="People who registered to play. Staff are managed on the Users page." />
       <p className="sub">Blocking stops a player signing in; removing deletes their account for good.</p>
-      <form method="get" className="btn-row" style={{ margin: "12px 0" }}>
+      <form method="get" className="table-tools">
         <label className="field-inline"><span>Search Players</span><input type="search" name="q" defaultValue={q} placeholder="Name or email" className="w-short" /></label>
         <button type="submit" className="btn">Search</button>
         {q && <a href="/admin/players" className="btn">Clear</a>}
       </form>
-      <div className="admin-table-scroll"><table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Joined</th><th align="left">Last Sign-In</th><th align="left">Actions</th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} style={{ borderTop: "1px solid var(--border-light)" }}>
-              <td>{r.name}{r.blocked ? " (blocked)" : ""}</td>
-              <td>{r.email}</td>
-              <td>{when(r.joined)}</td>
-              <td>{when(r.lastSignIn)}</td>
-              <td><PlayerButtons userId={r.id} blocked={r.blocked} who={r.email || r.name} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
+      {rows.length > 0 && (
+        <AdminTable
+          columns={COLUMNS}
+          rows={rows.map((r) => ({
+            id: r.id,
+            values: { name: r.name, email: r.email, joined: r.joined ? Date.parse(r.joined) : null, lastSignIn: r.lastSignIn ? Date.parse(r.lastSignIn) : null },
+            cells: {
+              name: `${r.name}${r.blocked ? " (blocked)" : ""}`,
+              email: r.email,
+              joined: when(r.joined),
+              lastSignIn: when(r.lastSignIn),
+              actions: <PlayerButtons userId={r.id} blocked={r.blocked} who={r.email || r.name} />,
+            },
+          }))}
+        />
+      )}
       {!rows.length && <p className="sub">{q ? "No players match that search." : "No one has registered to play yet."}</p>}
     </>
   );
