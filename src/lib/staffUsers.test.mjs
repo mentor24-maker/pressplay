@@ -114,7 +114,12 @@ function fake({ account, getError, clearError, clearSticks = true, deleteError, 
       updateUserById: async (_id, { app_metadata }) => {
         state.calls.push("update");
         if (clearError) return { error: clearError };
-        if (clearSticks) state.account = { ...state.account, app_metadata };
+        if (clearSticks) {
+          // Like Supabase: merge the sent fields into the notes; a null deletes the field.
+          const merged = { ...state.account.app_metadata };
+          for (const [k, v] of Object.entries(app_metadata)) { if (v === null) delete merged[k]; else merged[k] = v; }
+          state.account = { ...state.account, app_metadata: merged };
+        }
         return { error: null };
       },
     } },
@@ -181,6 +186,14 @@ test("removeStaffAccess: an offer is withdrawn (other fields kept) and the row r
   assert.deepEqual(f.state.account.app_metadata, { keep: 1 });
   assert.deepEqual(f.state.calls, ["update", "delete"]);
   assert.deepEqual(f.state.rows, []);
+});
+
+test("removeStaffAccess: no offer and the row cannot be deleted does not claim an offer was withdrawn", async () => {
+  const f = fake({ account: { id: "u1", email: "sam@example.com", app_metadata: {} }, deleteError: { message: "locked" } });
+  const r = await run(f);
+  assert.match(r.error, /Nothing was removed.*Try again/);
+  assert.doesNotMatch(r.error, /offer is withdrawn/);
+  assert.deepEqual(f.state.rows, ["u1"]);
 });
 
 test("removeStaffAccess: an account that no longer exists has no offer, so the row is removed", async () => {

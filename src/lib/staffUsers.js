@@ -120,17 +120,21 @@ export async function removeStaffAccess({ supabase, targetId, adminEmailsSetting
   if (account && isListedAdmin(account.email, adminEmailsSetting)) return { error: LISTED_ADMIN_MESSAGE };
 
   const meta = account?.app_metadata;
+  let withdrew = false;
   if (meta && meta.pending_staff_role) {
-    const { pending_staff_role: _r, pending_staff_at: _t, ...rest } = meta;
-    const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: rest });
+    // Supabase MERGES app_metadata: a field left out stays, only a field sent as null is deleted.
+    const { error: clearError } = await supabase.auth.admin.updateUserById(targetId, { app_metadata: { pending_staff_role: null, pending_staff_at: null } });
     if (clearError) return { error: `${STILL_THERE} Their waiting staff offer could not be withdrawn (${clearError.message}), so they are still on the list. Try again.` };
     const back = await readAccount(supabase, targetId);
     if (back.error || back.account?.app_metadata?.pending_staff_role) {
       return { error: `${STILL_THERE} The withdrawal of their waiting staff offer could not be confirmed, so they are still on the list. Try again.` };
     }
+    withdrew = true;
   }
 
-  const gone = "Their waiting staff offer is withdrawn, but their staff row is still there. Press Remove Access again to finish.";
+  const gone = withdrew
+    ? "Their waiting staff offer is withdrawn, but their staff row is still there. Press Remove Access again to finish."
+    : `${STILL_THERE} Their staff row is still there. Try again.`;
   const { error } = await supabase.from("staff").delete().eq("user_id", targetId);
   if (error) return { error: `${gone} (${error.message})` };
   const { data: left, error: readError } = await supabase.from("staff").select("user_id").eq("user_id", targetId).maybeSingle();
