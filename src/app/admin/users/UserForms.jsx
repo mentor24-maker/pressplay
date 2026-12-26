@@ -1,7 +1,9 @@
 "use client";
-/** The Users page's forms (PP-47). Each reports its plain result or error to the admin's message strip, naming the person (PP-82). */
+/** The Users page's forms (PP-47). Remove Access asks first in the admin's confirm dialog (PP-83). Each reports its plain result or error to the admin's message strip, naming the person (PP-82). */
+import { useEffect, useState } from "react";
 import { inviteStaff, changeRole, removeAccess } from "./actions";
 import { useReportedAction, HeldError } from "../MessageStrip";
+import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
 
 export function InviteForm() {
   const [state, action, pending, held] = useReportedAction("user:invite", inviteStaff, { subject: "Invite" });
@@ -31,10 +33,23 @@ export function RoleForm({ userId, role, who = "" }) {
 
 export function RemoveForm({ userId, who = "" }) {
   const [state, action, pending, held] = useReportedAction(`user:${userId}:remove`, removeAccess, { subject: who });
+  const [asking, setAsking] = useState(false);
+  const opener = useReturnFocus(pending);
+  // The question closes once the step has started, not on the click: the form must still hold its confirm field when it is sent.
+  useEffect(() => { if (pending) setAsking(false); }, [pending]);
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
       <input type="hidden" name="user_id" value={userId} />
-      <button type="submit" className="btn btn-sm btn-danger" disabled={pending}>Remove Access</button>
+      {asking && <input type="hidden" name="confirm" value="yes" />}
+      <button ref={opener} type="button" className="btn btn-sm btn-danger" onClick={() => setAsking(true)} disabled={pending}>Remove Access</button>
+      <ConfirmDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={`Remove access for ${who || "this person"}?`}
+        goAhead={<button type="submit" className="btn btn-danger" disabled={pending}>Remove Access</button>}
+      >
+        Every admin page will refuse them. Their account stays, and you can invite them again later.
+      </ConfirmDialog>
       <HeldError source={`user:${userId}:remove`} text={held} />
     </form>
   );

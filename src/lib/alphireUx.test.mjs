@@ -309,8 +309,8 @@ test("Save, Publish, Approve and Publish, Record the Result and Send Invite are 
   want("users/UserForms.jsx", "Remove Access", "red");
   want("users/UserForms.jsx", "Change", "white");
   want("players/PlayerForms.jsx", "Remove", "red");
-  want("players/PlayerForms.jsx", "Yes, Remove", "red");
-  want("players/PlayerForms.jsx", "Cancel", "white");
+  want("players/PlayerForms.jsx", "Remove Player", "red"); // the dialog's go-ahead (PP-83)
+  want("ConfirmDialog.jsx", "Cancel", "white");
   want("stories/StoryButtons.jsx", "Unhide", "white");
   want("stories/StoryButtons.jsx", "Hide", "white");
   const game = readFileSync(join(adminDir, "games/GameButtons.jsx"), "utf8");

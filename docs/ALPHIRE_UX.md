@@ -21,8 +21,8 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
 
-Messages (7) are in (PP-82, below). Tables (8) and dialogs (9) follow in
-later tickets of the same series. Until they land, the admin's older styles for
+Messages (7) are in (PP-82) and dialogs (9) are in (PP-83), both below. Tables (8) follow in
+a later ticket of the same series. Until they land, the admin's older styles for
 them stay.
 
 ## Where the values live
@@ -175,3 +175,25 @@ are not in it.
 
 No typed-in colour exceptions yet. Add each one here, with the reason, and to
 `COLOUR_EXCEPTIONS` in the test if it is a typed-in colour.
+
+## Dialogs (PP-83)
+
+Alphire UX 9.1 to 9.3. **One shared dialog**, `src/app/admin/ConfirmDialog.jsx`,
+asks before approving a satire game, Unpublish, Retire, removing a player and
+Remove Access. Nothing in the admin uses the browser's own `confirm(`, `alert(`
+or `prompt(` any more (`src/lib/adminDialogs.test.mjs` fails if one comes back).
+
+- It is the browser's modal `<dialog>`: as wide as its words (`width:
+  max-content`, never fixed), text no wider than 56ch, `--bg-surface` behind it,
+  a corner × and Escape to close. While it is open the keyboard cannot leave it,
+  and when it closes, or once the step it started ends, the keyboard goes back to the button that opened it.
+- Each question names the game or person and says what will happen. The satire
+  question still says every invented headline has been read.
+- The go-ahead's colour follows 3.9: Retire and the removals red, Approve and
+  Publish green, Unpublish blue; Cancel is white and has the keyboard first.
+- Cancel, × and Escape change nothing. The button on the page only opens the
+  dialog; only the go-ahead inside it sends the form.
+- The server refuses a removal that did not come through the dialog: a player's
+  removal and now Remove Access both need `confirm=yes`.
+- Publish and Hide, which never asked, still do not. Removing a block in the
+  page editor is not saved until Save is pressed, so it does not ask.

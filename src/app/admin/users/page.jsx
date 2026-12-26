@@ -26,7 +26,7 @@ export default async function AdminUsers({ searchParams }) {
   const me = await currentUser();
   const sp = await searchParams;
   const done = sp?.done;
-  const who = typeof sp?.who === "string" ? sp.who.slice(0, 200) : "";
+  const uid = typeof sp?.uid === "string" ? sp.uid.slice(0, 80) : "";
   const { data: rows, error } = await supabase.from("staff").select("user_id, role, created_at").order("created_at", { ascending: true });
   if (error) return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the staff list: {error.message}</strong></p></>;
   let accounts;
@@ -35,6 +35,8 @@ export default async function AdminUsers({ searchParams }) {
   } catch (e) {
     return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
   }
+  // The removed person's email comes from the server's own list, by id; nothing in the address is shown as words.
+  const who = uid ? accounts.get(uid)?.email || "" : "";
   return (
     <>
       <TitleRow title="Users" note="Staff who can use the admin. A person joins only when an admin invites them here." />

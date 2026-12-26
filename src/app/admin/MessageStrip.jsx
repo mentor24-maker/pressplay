@@ -160,7 +160,7 @@ export function ArrivedMessage({ source, text, param = "done" }) {
   useEffect(() => {
     dispatch({ type: "show", source, kind: "success", text });
     const url = new URL(window.location.href);
-    for (const key of [param, "who"]) url.searchParams.delete(key);
+    for (const key of [param, "uid"]) url.searchParams.delete(key);
     // Null, not the current history state: the state holds Next's own record of the address, and keeping it would leave the router believing the marker is still there.
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [source, text, param, dispatch]);

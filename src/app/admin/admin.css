@@ -480,3 +480,39 @@
   color: var(--ink-error);
   padding-left: var(--space-5);
 }
+
+/* The one confirm dialog (Alphire UX 9.1 to 9.3, PP-83): as wide as its words, never a fixed width; its text no wider than 56ch; --bg-surface behind it; a corner × and Escape close it. It is the browser's modal <dialog>, so the page behind it is shut to the keyboard while it is open. */
+.alphire-admin .admin-dialog {
+  width: max-content;
+  min-width: min(360px, 100%);
+  max-width: min(75vw, 100%);
+  margin: auto;
+  padding: var(--space-5) var(--space-6);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-container);
+}
+.alphire-admin .admin-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink-primary) 45%, transparent);
+}
+.alphire-admin .admin-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.alphire-admin .admin-dialog-head h2 {
+  margin: 0;
+  min-width: 0;
+  max-width: 56ch;
+  overflow-wrap: anywhere;
+  font-size: var(--text-lg);
+}
+.alphire-admin .admin-dialog-body {
+  max-width: 56ch;
+  margin: var(--space-4) 0 var(--space-5);
+}
+.alphire-admin .admin-dialog-foot {
+  justify-content: flex-end;
+}
