@@ -1,12 +1,11 @@
 "use client";
 /** The Players page's buttons (PP-62). Remove asks "Really remove?" before it does anything. Results go to the admin's message strip, naming the player (PP-82). */
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { playerAction } from "./actions";
-import { useResult, HeldError } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 export function PlayerButtons({ userId, blocked, who = "" }) {
-  const [state, action, pending] = useActionState(playerAction, null);
-  const held = useResult(`player:${userId}`, state, pending, { subject: who });
+  const [state, action, pending, held] = useReportedAction(`player:${userId}`, playerAction, { subject: who });
   const [confirming, setConfirming] = useState(false);
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>

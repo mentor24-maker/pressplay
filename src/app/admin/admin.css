@@ -427,7 +427,7 @@
 /* The message strip (Alphire UX 7.1) and a Save's small card (7.2, PP-82). In normal flow at the top of the page area, kept in view while the reader scrolls, so a row's message shows where they are. */
 .alphire-admin .admin-strip-slot {
   position: sticky;
-  top: 0;
+  top: var(--admin-header-h, 120px);
   z-index: 5;
 }
 .alphire-admin .admin-strip {

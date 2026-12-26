@@ -1,6 +1,6 @@
 "use client";
-/** The admin's one message strip (PP-82, Alphire UX 7.1 and 7.2). The rules for what shows and when are in src/lib/adminMessages.js; every admin form reports its result through useResult below, and none draws a result of its own (src/lib/adminMessages.test.mjs fails if one does). */
-import { createContext, useContext, useEffect, useReducer, useState } from "react";
+/** The admin's one message strip (PP-82, Alphire UX 7.1 and 7.2). The rules for what shows and when are in src/lib/adminMessages.js; every admin form runs its action through useReportedAction below, and none draws a result of its own (src/lib/adminMessages.test.mjs fails if one does). */
+import { createContext, useActionState, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import { reduce, emptyState, lastsMs, heldError, withSubject, SAVED_MS } from "@/lib/adminMessages";
 
 const StateContext = createContext(emptyState());
@@ -38,8 +38,24 @@ function SavedCard({ text }) {
 export function MessageStrip() {
   const { current } = useContext(StateContext);
   const dispatch = useContext(DispatchContext);
+  const slot = useRef(null);
+  // The public site's header sticks to the top of every page, the admin's too, and sits above the strip; the strip sticks just under it, whatever height the header has at this width (the review of PP-82 found it hidden behind it).
+  useEffect(() => {
+    const header = document.querySelector("header.nav");
+    const el = slot.current;
+    if (!header || !el) return undefined;
+    const place = () => el.style.setProperty("--admin-header-h", `${header.getBoundingClientRect().height}px`);
+    place();
+    const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    watcher?.observe(header);
+    window.addEventListener("resize", place);
+    return () => {
+      watcher?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, []);
   return (
-    <div className="admin-strip-slot" aria-live="polite">
+    <div className="admin-strip-slot" aria-live="polite" ref={slot}>
       {current && current.kind === "saved" && <SavedCard key={current.seq} text={current.text} />}
       {current && current.kind !== "saved" && (
         <div key={current.seq} className={`admin-strip admin-strip-${current.kind}`} role={current.kind === "error" ? "alert" : "status"}>
@@ -52,33 +68,41 @@ export function MessageStrip() {
 }
 
 /**
- * Reports one form's or button's result to the strip. Call it with the form's own state and pending flag:
- *   const held = useResult("hide:" + guid, state, pending, { subject: `Story "${title}"` });
+ * Runs a form's or button's action and reports its result to the strip. It stands where useActionState stood:
+ *   const [state, run, pending, held] = useReportedAction("hide:" + guid, hideAction, { subject: `Story "${title}"` });
+ * The reports are sent by the action itself, to the strip's own state in the admin frame, never from an effect inside the form: a Publish or Remove makes the page redraw without the button, and a form that has left the page can no longer send anything (the review of PP-82 found exactly that).
  * - `subject` names the thing, so the message says which game, story, person or page.
  * - `working` is the line shown while the step runs; it goes the moment the step ends, however it ends (done, refused, failed, or the row leaving the page).
  * - `saved: true` makes a success the small card of a Save (Alphire UX 7.2).
- * - `errorText` is the one line the strip gets for a failure whose full list stays beside the form (Today's Five).
- * Returns the text of this form's own error when another message has taken the strip, to write again beside the form with <HeldError />, else null.
+ * - `errorText` is the one line the strip gets for a failure whose full list stays beside the form (Today's Five): a string, or a function given the result.
+ * The fourth value is the text of this form's own error when another message has taken the strip, to write again beside the form with <HeldError />, else null.
  */
-export function useResult(source, state, pending, { subject = "", working = "", saved = false, errorText = "" } = {}) {
+export function useReportedAction(source, action, { subject = "", working = "", saved = false, errorText = "" } = {}) {
   const all = useContext(StateContext);
   const dispatch = useContext(DispatchContext);
-
+  // The newest action and options, read when the action runs, so the wrapper below never changes between draws.
+  const latest = useRef({ action, subject, working, saved, errorText });
   useEffect(() => {
-    if (!pending) return undefined;
-    dispatch({ type: "start", source, text: working || withSubject(subject, "Working…") });
-    return () => dispatch({ type: "end", source });
-  }, [pending, source, subject, working, dispatch]);
-
-  useEffect(() => {
-    if (!state) return;
-    if (state.error) dispatch({ type: "show", source, kind: "error", text: errorText || withSubject(subject, state.error) });
-    else if (state.message) dispatch({ type: "show", source, kind: saved ? "saved" : "success", text: withSubject(subject, state.message) });
-    // Only a new result counts, never a re-draw of the same one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
-
-  return heldError(all, source);
+    latest.current = { action, subject, working, saved, errorText };
+  });
+  const reported = useCallback(
+    async (previous, formData) => {
+      const o = latest.current;
+      dispatch({ type: "start", source, text: o.working || withSubject(o.subject, "Working…") });
+      let result;
+      try {
+        result = await o.action(previous, formData);
+      } finally {
+        dispatch({ type: "end", source });
+      }
+      if (result?.error) dispatch({ type: "show", source, kind: "error", text: (typeof o.errorText === "function" ? o.errorText(result) : o.errorText) || withSubject(o.subject, result.error) });
+      else if (result?.message) dispatch({ type: "show", source, kind: o.saved ? "saved" : "success", text: withSubject(o.subject, result.message) });
+      return result;
+    },
+    [source, dispatch],
+  );
+  const [state, run, pending] = useActionState(reported, null);
+  return [state, run, pending, heldError(all, source)];
 }
 
 /** A form's own error, written again beside it when another message took its place in the strip; its × (or trying the action again) removes it. */
@@ -100,7 +124,8 @@ export function ArrivedMessage({ source, text, param = "done" }) {
     dispatch({ type: "show", source, kind: "success", text });
     const url = new URL(window.location.href);
     for (const key of [param, "who"]) url.searchParams.delete(key);
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    // Null, not the current history state: the state holds Next's own record of the address, and keeping it would leave the router believing the marker is still there.
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [source, text, param, dispatch]);
   return null;
 }

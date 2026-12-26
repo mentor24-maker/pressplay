@@ -1,13 +1,11 @@
 "use client";
 /** The "New Page" form on /admin/pages (PP-49). */
-import { useActionState } from "react";
 import { createPageAction } from "./actions";
 import TitleRow from "../TitleRow";
-import { useResult, HeldError } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 export default function NewPageForm() {
-  const [state, run, pending] = useActionState(createPageAction, null);
-  const held = useResult("page:new", state, pending, { subject: "New page" });
+  const [state, run, pending, held] = useReportedAction("page:new", createPageAction, { subject: "New page" });
   return (
     <>
       <TitleRow title="Pages">

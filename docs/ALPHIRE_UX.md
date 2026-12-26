@@ -104,7 +104,7 @@ Hidden from the public site."). An error stays until its ×; success closes
 after four seconds; after a Save a small card says so and fades after three
 seconds; a working line ("Drafting…") stays until its step ends, however it
 ends. The rules for what shows and when are one pure file,
-`src/lib/adminMessages.js`; every form reports through `useResult` and draws no
+`src/lib/adminMessages.js`; every form runs its action through `useReportedAction` and draws no
 result of its own (a test fails if one does).
 
 - **An error is never lost.** When another message takes the strip, the error is

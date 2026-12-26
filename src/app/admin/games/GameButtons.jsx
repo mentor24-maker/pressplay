@@ -1,13 +1,11 @@
 "use client";
 /** One game's Publish / Unpublish / Retire buttons (PP-48). Each reports its result to the admin's message strip, naming the game (PP-82). */
-import { useActionState } from "react";
 import { publishAction, unpublishAction, retireAction, recordOutcomeAction } from "./actions";
-import { useResult, HeldError } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 function GameForm({ action, id, status, label, confirm, kind = "", subject }) {
-  const [state, run, pending] = useActionState(action, null);
   const source = `game:${id}:${label}`;
-  const held = useResult(source, state, pending, { subject });
+  const [state, run, pending, held] = useReportedAction(source, action, { subject });
   return (
     <form action={run}>
       <input type="hidden" name="id" value={id} />
@@ -27,9 +25,8 @@ function GameForm({ action, id, status, label, confirm, kind = "", subject }) {
 
 /** For a published What Happens Next? question: pick the option that happened and say so (PP-42). */
 function OutcomeForm({ id, status, options, outcome, note, subject }) {
-  const [state, run, pending] = useActionState(recordOutcomeAction, null);
   const source = `game:${id}:outcome`;
-  const held = useResult(source, state, pending, { subject });
+  const [state, run, pending, held] = useReportedAction(source, action, { subject });
   return (
     <form action={run} className="form" style={{ marginTop: "var(--space-2)" }}>
       <input type="hidden" name="id" value={id} />

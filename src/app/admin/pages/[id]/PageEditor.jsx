@@ -1,9 +1,9 @@
 "use client";
 /** One page's editor form (PP-49). Blocks are edited in the browser and sent whole when you click Save; the server checks every one again. */
 import Link from "next/link";
-import { useState, useActionState } from "react";
+import { useState } from "react";
 import { savePageAction, publishPageAction, unpublishPageAction } from "../actions";
-import { useResult, HeldError } from "../../MessageStrip";
+import { useReportedAction, HeldError } from "../../MessageStrip";
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { HEADLINES_MAX, BLOCK_TYPES, BLOCK_LABELS, blankBlock, moveBlock, removeBlock } from "@/lib/sitePages";
 
@@ -14,26 +14,23 @@ export default function PageEditor({ page, gameOptions = [] }) {
   const [adding, setAdding] = useState("heading");
   const [updatedAt, setUpdatedAt] = useState(page.updated_at);
   const [lastSaved, setLastSaved] = useState(() => JSON.stringify([page.title, page.slug, page.blocks || []]));
-  const [saved, save, saving] = useActionState(async (prev, formData) => {
+  const subject = `Page "${page.title}"`;
+  const [saved, save, saving, heldSave] = useReportedAction(`page:${page.id}:save`, async (prev, formData) => {
     const res = await savePageAction(prev, formData);
     if (res?.updatedAt) {
       setUpdatedAt(res.updatedAt);
       setLastSaved(JSON.stringify([formData.get("title"), formData.get("slug"), JSON.parse(formData.get("blocks") || "[]")]));
     }
     return res;
-  }, null);
-  const subject = `Page "${page.title}"`;
-  const heldSave = useResult(`page:${page.id}:save`, saved, saving, { subject, saved: true });
+  }, { subject, saved: true });
   const dirty = JSON.stringify([title, slug, blocks]) !== lastSaved;
   // Publish and Unpublish also move updated_at; keep it, or the next Save is refused as "changed since you opened it".
   const statusAction = page.status === "published" ? unpublishPageAction : publishPageAction;
-  const [changed, change, changing] = useActionState(async (prev, formData) => {
+  const [changed, change, changing, heldChange] = useReportedAction(`page:${page.id}:status`, async (prev, formData) => {
     const res = await statusAction(prev, formData);
     if (res?.updatedAt) setUpdatedAt(res.updatedAt);
     return res;
-  }, null);
-
-  const heldChange = useResult(`page:${page.id}:status`, changed, changing, { subject });
+  }, { subject });
 
   const edit = (i, patch) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const apply = (res) => { if (res.ok) setBlocks(res.blocks); };

@@ -1,8 +1,8 @@
 "use client";
 /** The New game form (PP-74). Its whole state travels as JSON in one hidden field; src/lib/adminGames.js checkNewQuiz does the checking. A refused save leaves the state alone, so nothing typed is lost. */
-import { useState, useActionState, startTransition } from "react";
+import { useState, startTransition } from "react";
 import { createGameAction } from "../actions";
-import { useResult, HeldError } from "../../MessageStrip";
+import { useReportedAction, HeldError } from "../../MessageStrip";
 
 const KINDS = { daily_news: "Daily News Quiz", know_your_city: "Know Your City" };
 const blankQuestion = () => ({ question: "", options: ["", "", "", ""], answer: null, explanation: "", url: "" });
@@ -11,8 +11,7 @@ export default function NewGameForm() {
   const [kind, setKind] = useState("daily_news");
   const [title, setTitle] = useState(KINDS.daily_news);
   const [questions, setQuestions] = useState([blankQuestion()]);
-  const [state, run, pending] = useActionState(createGameAction, null);
-  const held = useResult("game:new", state, pending, { subject: `New game "${title}"`, saved: true });
+  const [state, run, pending, held] = useReportedAction("game:new", createGameAction, { subject: `New game "${title}"`, saved: true });
 
   const setQ = (i, patch) => setQuestions((qs) => qs.map((q, k) => (k === i ? { ...q, ...patch } : q)));
   const setOpt = (i, j, v) => setQuestions((qs) => qs.map((q, k) => (k === i ? { ...q, options: q.options.map((o, m) => (m === j ? v : o)) } : q)));

@@ -1,12 +1,10 @@
 "use client";
 /** The Users page's forms (PP-47). Each reports its plain result or error to the admin's message strip, naming the person (PP-82). */
-import { useActionState } from "react";
 import { inviteStaff, changeRole, removeAccess } from "./actions";
-import { useResult, HeldError } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 export function InviteForm() {
-  const [state, action, pending] = useActionState(inviteStaff, null);
-  const held = useResult("user:invite", state, pending, { subject: "Invite" });
+  const [state, action, pending, held] = useReportedAction("user:invite", inviteStaff, { subject: "Invite" });
   return (
     <form action={action} className="form">
       <label className="field"><span>Email</span><input type="email" name="email" required className="w-short" /></label>
@@ -20,8 +18,7 @@ export function InviteForm() {
 }
 
 export function RoleForm({ userId, role, who = "" }) {
-  const [state, action, pending] = useActionState(changeRole, null);
-  const held = useResult(`user:${userId}:role`, state, pending, { subject: who });
+  const [state, action, pending, held] = useReportedAction(`user:${userId}:role`, changeRole, { subject: who });
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
       <input type="hidden" name="user_id" value={userId} />
@@ -33,8 +30,7 @@ export function RoleForm({ userId, role, who = "" }) {
 }
 
 export function RemoveForm({ userId, who = "" }) {
-  const [state, action, pending] = useActionState(removeAccess, null);
-  const held = useResult(`user:${userId}:remove`, state, pending, { subject: who });
+  const [state, action, pending, held] = useReportedAction(`user:${userId}:remove`, removeAccess, { subject: who });
   return (
     <form action={action} className="btn-row" style={{ display: "inline-flex" }}>
       <input type="hidden" name="user_id" value={userId} />

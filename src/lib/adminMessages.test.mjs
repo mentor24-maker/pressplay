@@ -79,6 +79,30 @@ test("an error that arrives while a working line shows is kept, then written bes
   assert.equal(heldError(s, "game:3"), "Could not.");
 });
 
+test("a step still running is not forgotten: its working line comes back when the message on top of it closes", () => {
+  const draft = { type: "start", source: "draft:a", text: "Drafting…" };
+  // start(draft), success(story), expire: the draft is unfinished, so its line returns.
+  let s = run(draft, ok("story:1", "Hidden."));
+  assert.equal(s.current.text, "Hidden.");
+  s = reduce(s, { type: "expire", seq: s.current.seq });
+  assert.equal(s.current.kind, "working");
+  assert.equal(s.current.text, "Drafting…");
+  // An error closed with its × gives the line back too, and ending the step then clears it.
+  s = run(draft, err("game:1", "No."), { type: "dismiss" });
+  assert.equal(s.current.text, "Drafting…");
+  assert.equal(reduce(s, { type: "end", source: "draft:a" }).current, null);
+  // A second Draft Now covers the first; when the second ends the first is back, and when both end the strip is empty.
+  s = run(draft, { type: "start", source: "draft:b", text: "Drafting b…" });
+  assert.equal(s.current.text, "Drafting b…");
+  s = reduce(s, { type: "end", source: "draft:b" });
+  assert.equal(s.current.text, "Drafting…");
+  assert.equal(reduce(s, { type: "end", source: "draft:a" }).current, null);
+  // Ending a step whose message has already been replaced does not disturb the message on show.
+  s = run(draft, ok("story:1", "Hidden."), { type: "end", source: "draft:a" });
+  assert.equal(s.current.text, "Hidden.");
+  assert.equal(reduce(s, { type: "expire", seq: s.current.seq }).current, null);
+});
+
 test("messages name their thing", () => {
   assert.equal(withSubject('Story "Big Fire"', "Hidden from the public site."), 'Story "Big Fire": Hidden from the public site.');
   assert.equal(withSubject("", "Saved."), "Saved.");
@@ -97,13 +121,14 @@ const rel = (p) => p.slice(adminDir.length + 1);
 /** The sign-in, register and accept pages have no admin frame yet, so no strip: their error stays beside the form (PP-82's recorded exception, docs/ALPHIRE_UX.md). */
 const OWN_ERROR_BESIDE_FORM = ["login/LoginForm.jsx", "register/RegisterForm.jsx", "accept/AcceptForm.jsx"];
 
-test("every admin form that runs an action reports through useResult, and none keeps a result of its own", () => {
-  const forms = files(adminDir).filter((p) => p.endsWith(".jsx") && /useActionState/.test(readFileSync(p, "utf8")) && !OWN_ERROR_BESIDE_FORM.includes(rel(p)));
+test("every admin form that runs an action runs its action through useReportedAction, and none keeps a result of its own", () => {
+  const forms = files(adminDir).filter((p) => p.endsWith(".jsx") && /useReportedAction|useActionState/.test(readFileSync(p, "utf8")) && !OWN_ERROR_BESIDE_FORM.includes(rel(p)) && rel(p) !== "MessageStrip.jsx");
   assert.ok(forms.length >= 9, `expected the admin's forms, found ${forms.length}`);
   for (const p of forms) {
     const text = readFileSync(p, "utf8");
-    assert.match(text, /useResult\(/, `${rel(p)} must report its result to the strip with useResult`);
-    assert.doesNotMatch(text, /role="(alert|status)"/, `${rel(p)} draws its own result: use useResult and <HeldError />`);
+    assert.match(text, /useReportedAction\(/, `${rel(p)} must report its result to the strip with useReportedAction`);
+    assert.doesNotMatch(text, /useActionState/, `${rel(p)} runs an action without reporting it: use useReportedAction`);
+    assert.doesNotMatch(text, /role="(alert|status)"/, `${rel(p)} draws its own result: use useReportedAction and <HeldError />`);
     assert.doesNotMatch(text, /function Result\b/, `${rel(p)} keeps its own Result component`);
   }
 });
@@ -125,7 +150,23 @@ test("Today's Five keeps its full list of problems beside the form and sends the
 test("the Users page says access was removed once: the marker leaves the address after it shows", () => {
   const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
   assert.match(strip, /searchParams\.delete\(key\)/);
-  assert.match(strip, /history\.replaceState/);
+  assert.match(strip, /history\.replaceState\(null,/, "Next's own history state must not be passed back, or its router does not learn the new address");
   assert.match(readFileSync(join(adminDir, "users/page.jsx"), "utf8"), /<ArrivedMessage /);
   assert.doesNotMatch(readFileSync(join(adminDir, "users/page.jsx"), "utf8"), /role="status"/);
+});
+
+test("a result is sent by the action itself, never from an effect in the form that the page may remove", () => {
+  const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
+  const hook = strip.slice(strip.indexOf("export function useReportedAction"), strip.indexOf("export function HeldError"));
+  assert.match(hook, /await o\.action\(/);
+  assert.match(hook, /type: "show"/);
+  assert.doesNotMatch(hook, /useEffect\([^)]*\[state\]/, "a result sent from an effect is lost when the form leaves the page");
+  assert.doesNotMatch(strip, /export function useResult\b/);
+});
+
+test("the strip sticks below the public site's header, not behind it", () => {
+  const strip = readFileSync(join(adminDir, "MessageStrip.jsx"), "utf8");
+  assert.match(strip, /header\.nav/);
+  const css = readFileSync(join(adminDir, "admin.css"), "utf8");
+  assert.match(css, /\.admin-strip-slot \{[^}]*top: var\(--admin-header-h/s);
 });

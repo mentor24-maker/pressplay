@@ -19,3 +19,14 @@ visible where you are and a save never jumps the page. The sign-in, register and
 accept pages keep their error beside the form because they have no admin frame
 yet. The public site is untouched. A new test fails if any admin form draws a
 result of its own.
+
+### Sent back once, fixed
+
+Review found four real faults, all now fixed:
+
+- **Results lost when a button vanished.** Publish, Unpublish, Retire and a player's Remove redraw the page without the button, and the button was the thing that told the strip the result. Now the action itself reports to the strip, so the result shows whether or not the button is still there.
+- **The strip hid behind the site's header** once the page was scrolled. It now sticks just under the header, at any screen width.
+- **"Access removed" came back** after another action and a reload. The page now clears its own marker properly, so it is said once.
+- **A slow step's "Drafting…" line could be lost** when another message covered it. The strip now remembers every step still running and puts the line back when the message on top closes.
+
+What was checked, and how: the real admin screens were opened in Chrome against a made-up local stand-in for the database (no live data). Seen working there: Hide and Unhide on Stories (named, closes by itself, visible under the header when scrolled, also at phone width); Publish, Unpublish and Retire on Games (each result stays after its button is gone); Remove Access on Users (said once, gone after a reload); Send Invite. A player's Remove showed its result too, but the stand-in could not finish that removal, so it showed an error rather than a success. The "Drafting…" fix was not tried in the browser (Draft Now needs the live AI service); it is covered by new tests of the rule file only.

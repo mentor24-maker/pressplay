@@ -1,13 +1,11 @@
 "use client";
 /** The Draft Now block at the top of Admin > Games (PP-70): one button per playable game's drafter. A run can take over four minutes, so its working line stays in the message strip until the run ends, and the drafter's report line lands there too (PP-82). */
-import { useActionState } from "react";
 import { draftNowAction } from "./actions";
-import { useResult, HeldError } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 function DraftForm({ name, label }) {
-  const [state, run, pending] = useActionState(draftNowAction, null);
   const source = `draft:${name}`;
-  const held = useResult(source, state, pending, { subject: label, working: `${label}: Drafting… this can take a few minutes.` });
+  const [state, run, pending, held] = useReportedAction(source, draftNowAction, { subject: label, working: `${label}: Drafting… this can take a few minutes.` });
   return (
     <form action={run}>
       <input type="hidden" name="drafter" value={name} />
