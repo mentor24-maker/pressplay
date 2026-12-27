@@ -5,6 +5,8 @@
  * A game with an `href` is playable and its card opens that page; a game with
  * none shows a "Coming soon" card. When a game's page lands (PP-41 and the
  * tickets after it), add its `href` here and nothing else changes.
+ * `color` is the game's pale colour and `ink` its strong one, for outlines and
+ * buttons (PP-93; publicLook.test.mjs keeps `ink` dark enough).
  */
 export const GAMES = Object.freeze([
   {
@@ -15,6 +17,7 @@ export const GAMES = Object.freeze([
     blurb: "Five questions. Thoughtful explanations. One smarter daily ritual.",
     image: "/home/daily-quiz.jpg",
     color: "#EDF2FF",
+    ink: "#3557CC",
     href: "/daily-news-quiz",
   },
   {
@@ -24,7 +27,8 @@ export const GAMES = Object.freeze([
     title: "What Happens Next?",
     blurb: "Lock your pick. Come back for the result. Learn from the evidence.",
     image: "/home/what-happens-next.jpg",
-    color: "#FFF4E4",
+    color: "#FFF0DA",
+    ink: "#A84B08",
     href: "/what-happens-next",
   },
   {
@@ -34,7 +38,8 @@ export const GAMES = Object.freeze([
     title: "Know Your City",
     blurb: "Explore your place, find its stories, and build your local knowledge.",
     image: "/home/know-your-city.jpg",
-    color: "#E8F6F0",
+    color: "#E0F5EC",
+    ink: "#0B7356",
     href: "/know-your-city",
   },
   {
@@ -44,7 +49,8 @@ export const GAMES = Object.freeze([
     title: "Fact, Fiction, or Satire",
     blurb: "Real headline, made-up story, or a joke? Make the call, then see why.",
     image: "/home/fact-fiction-satire.png",
-    color: "#F3EBFB",
+    color: "#F1E6FC",
+    ink: "#7436C4",
     href: "/fact-fiction-satire",
   },
 ]);

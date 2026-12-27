@@ -375,6 +375,23 @@ What the homepage shows depends on the database:
 The page is rebuilt at most every **5 minutes**, so a new ingestion run can
 take up to five minutes to appear.
 
+### The public site's look (PP-93)
+
+- **Playing happens in a royal blue panel**: a 1px `#4169E1` border, 25px
+  corners and a very pale blue background (`--panel`). The four games, the
+  registration box and the sign-in box use it.
+- **Royal blue is the site's blue** (`--blue`) for buttons, links and most
+  outlines. The logo keeps its own brighter blue.
+- **Each game has a colour**, a pale `color` and a strong `ink` in
+  `src/lib/games.js`: blue, amber, green and violet. They colour its card on the
+  home and Games pages and the band at the top of its page
+  (`src/components/GameHeader.jsx`).
+- **No light grey borders.** `src/lib/publicLook.test.mjs` fails when an outline
+  or text colour is under 4.5 to 1 on its background.
+
+The values are at the top of `src/app/globals.css`. The admin screens have
+their own (`docs/ALPHIRE_UX.md`).
+
 ### The sample newspaper page (`/newspaper-demo`, PP-89)
 
 What a newspaper editor is shown first: a made-up paper, the Prairie Junction
