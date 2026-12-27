@@ -5,8 +5,9 @@ rulebook, the one set of rules every Alphire app's screens share: how a screen
 works, its sizes and its spacing. Each app keeps **its own colours, font and
 corners** (Dane, 2026-12-25: "shared rules but let each app keep its own
 colors"), so the admin is recognisably PressPlay: its navy, its blue, its Inter
-font. The **public site** does not follow the rulebook: it has a brand of its
-own and is left exactly as it was.
+font. The **public site** does not follow the rulebook: it has a look of its
+own (PP-93, `docs/OVERVIEW.md`), which shares one rule with it: no light grey
+borders.
 
 Cite a rule as "Alphire UX 4.1". The rulebook lives in the private alphire-ux
 repository (on the Mini at `/Users/daneofearth/WebApps/alphire-ux/docs/RULEBOOK.md`).
@@ -38,8 +39,9 @@ uses:
   spacing, control, field and table sizes. The same as Alphire's, and pinned by
   the test. Never edited by hand.
 - **Look** (the block marked `PressPlay look`): every colour, the font and the
-  corners. PressPlay's own, taken from the palette in `globals.css` (`--navy`,
-  `--blue`, `--paper`, `--line`, `--muted` and the Inter font). Change them
+  corners. PressPlay's own. Navy, the page colour, the muted slate and the Inter
+  font come from the palette in `globals.css`; the blues are typed in here, so
+  the public site's royal blue (PP-93) does not change the admin. Change them
   freely, as long as text stays readable (below).
 
 Also:

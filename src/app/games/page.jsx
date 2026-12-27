@@ -17,7 +17,7 @@ export default function GamesPage() {
       <p className="sub">Short, daily and built from the news. Pick one and play.</p>
       <div className="gamelist">
         {GAMES.map((g) => (
-          <article key={g.slug} className="gamerow" style={{ background: g.color }}>
+          <article key={g.slug} className="gamerow" style={{ "--game": g.color, "--game-ink": g.ink }}>
             <div className="gcimg">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={g.image} alt="" loading="lazy" />

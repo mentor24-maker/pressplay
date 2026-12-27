@@ -22,9 +22,9 @@ export default function GameCards() {
           </>
         );
         return g.href ? (
-          <Link key={g.slug} href={g.href} className="gamecard" style={{ background: g.color }}>{inner}</Link>
+          <Link key={g.slug} href={g.href} className="gamecard" style={{ "--game": g.color, "--game-ink": g.ink }}>{inner}</Link>
         ) : (
-          <div key={g.slug} className="gamecard soon" style={{ background: g.color }}>{inner}</div>
+          <div key={g.slug} className="gamecard soon" style={{ "--game": g.color, "--game-ink": g.ink }}>{inner}</div>
         );
       })}
     </div>

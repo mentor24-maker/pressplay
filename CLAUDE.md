@@ -44,8 +44,9 @@ project; never mixed.
 ## The admin's look
 
 The admin screens (`/admin`) follow the Alphire UX rulebook's shared rules in
-PressPlay's own colours, font and corners; the public site does not and must not
-change. Read `docs/ALPHIRE_UX.md` before touching either: the
+PressPlay's own colours, font and corners. The public site does not: it has its
+own look (`docs/OVERVIEW.md`, "The public site's look"), and an admin change
+must not alter it. Read `docs/ALPHIRE_UX.md` before touching either: the
 admin's values live in `src/app/admin/admin.css` under the `.alphire-admin` class
 only, and `npm run verify` checks them.
 

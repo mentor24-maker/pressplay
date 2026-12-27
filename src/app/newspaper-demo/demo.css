@@ -1,6 +1,6 @@
 /* The sample newspaper page (PP-89). Its colours replace PressPlay's under the same names, so the real game component takes the paper's look. */
 body:has(.paperdemo) > .topstrip,body:has(.paperdemo) > header.nav,body:has(.paperdemo) > footer{display:none}
-.paperdemo{--navy:#1B1B19;--text:#1B1B19;--muted:#5A5A54;--line:#D5D5CE;--paper:#FFFFFF;--card:#FFFFFF;--blue:#1E5B45;--blue-deep:#123E2E;--blue-soft:#E4EFE9;--teal:#2F8F6B;--teal-dark:#1E5B45;--teal-soft:#E0F1E8;--serif:var(--font-serif),Georgia,"Times New Roman",serif;background:#fff;color:var(--text);min-height:100vh}
+.paperdemo{--navy:#1B1B19;--text:#1B1B19;--muted:#5A5A54;--line:#6B6B63;--paper:#FFFFFF;--card:#FFFFFF;--blue:#1E5B45;--blue-deep:#123E2E;--blue-soft:#E4EFE9;--teal:#2F8F6B;--teal-dark:#1E5B45;--teal-soft:#E0F1E8;--serif:var(--font-serif),Georgia,"Times New Roman",serif;background:#fff;color:var(--text);min-height:100vh}
 .pd-notice{background:#1B1B19;color:#fff;text-align:center;font-size:13px;padding:8px 16px}
 .pd-masthead{text-align:center;border-bottom:3px double var(--text);padding:26px 16px 12px}
 .pd-name{font-family:var(--serif);font-weight:700;font-size:clamp(28px,5.4vw,56px);line-height:1.08;letter-spacing:-.02em}
@@ -50,7 +50,7 @@ body:has(.paperdemo) > .topstrip,body:has(.paperdemo) > header.nav,body:has(.pap
 .pr-tiles span{display:block;font-size:13px;line-height:1.4;color:var(--muted);min-height:2.8em}
 .pr-chart{position:relative}
 .pr-top{position:absolute;left:0;top:0;font-size:12px;line-height:1;color:var(--muted)}
-.pr-bars{display:flex;height:150px;margin-left:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--muted)}
+.pr-bars{display:flex;height:150px;margin-left:28px;border-top:1px solid #D5D5CE;/* a chart gridline, quiet on purpose; not a box */border-bottom:1px solid var(--muted)}
 .pr-day{flex:1;position:relative;display:flex;align-items:flex-end;padding:0 1px}
 .pr-day i{display:block;width:100%;max-width:22px;margin:0 auto;background:var(--blue);border-radius:4px 4px 0 0}
 .pr-day:hover i{background:var(--teal)}
