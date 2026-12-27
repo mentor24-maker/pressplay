@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The alphire-ux commit the shared values were taken from, and the SHA-256 of them (docs/ALPHIRE_UX.md says how it is made). */
-export const ALPHIRE_COMMIT = "648c593cd33138be1b38d6eaa78cfc1c0d451b41";
+export const ALPHIRE_COMMIT = "645b647abfc026788b9220ad39cb2d42da56ae8b";
 export const ALPHIRE_SHA256 = "28cdbcdb4f4adce3aba5e7020130406829c1603a11b9fbd6aae36280e34d3452";
 export const ADMIN_CLASS = ".alphire-admin";
 /** Files under src/app/admin/ allowed to hold a typed-in colour: path (from src/app/admin/) -> why. None today. */
@@ -28,7 +28,6 @@ export const LOOK_NAMES = [
   "--ink-warning",
   "--ink-error",
   "--link-ink",
-  "--border-light",
   "--border-strong",
   "--border-black",
   "--bg-page",
@@ -188,6 +187,23 @@ test("text is readable on its background everywhere in the look (at least 4.5 to
     if (ratio < 4.5) poor.push(`${fg} on ${bg} is ${ratio.toFixed(2)} to 1`);
   }
   assert.deepEqual(poor, [], `unreadable text pairs: ${poor.join("; ")}`);
+});
+
+/** Border colours that are not a box's outline: a filled button's edge is its own fill, and the open page's mark in the menu is a selection. */
+const NOT_OUTLINES = /^--(btn-(blue|green|danger)|tab-selected)/;
+
+test("no border is light grey: every outline and dividing line reaches 4.5 to 1 on every background (Alphire UX 2.7)", () => {
+  const look = tokensIn(adminCss, LOOK_BEGIN, LOOK_END);
+  const names = new Set(["--border-strong", "--btn-secondary-border", "--btn-secondary-hover-border", "--btn-secondary-disabled-border"]);
+  for (const m of withoutComments(adminCss).matchAll(/[;{\s]border(?:-(?:top|right|bottom|left))?(?:-color)?\s*:([^;}]*)/g)) {
+    for (const v of m[1].matchAll(/var\((--[a-z0-9-]+)/g)) if (!NOT_OUTLINES.test(v[1])) names.add(v[1]);
+  }
+  const pale = [];
+  for (const name of names) for (const bg of ["--bg-page", "--bg-surface", "--bg-input", "--bg-hover"]) {
+    const ratio = contrast(colourOf(name, look), colourOf(bg, look));
+    if (ratio < 4.5) pale.push(`${name} on ${bg} is ${ratio.toFixed(2)} to 1`);
+  }
+  assert.deepEqual(pale, [], `borders too pale: ${pale.join("; ")}`);
 });
 
 test("the contrast check itself measures correctly", () => {

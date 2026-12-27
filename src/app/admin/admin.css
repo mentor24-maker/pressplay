@@ -61,8 +61,7 @@
   --ink-warning: #b45309;
   --ink-error: var(--btn-danger-flat);
   --link-ink: var(--blue-deep);
-  --border-light: var(--line);
-  --border-strong: #b8c6d0;
+  --border-strong: var(--muted); /* every border and dividing line: dark, never light grey (Alphire UX 2.7) */
   --border-black: var(--navy);
   --bg-page: var(--paper);
   --bg-surface: var(--card);
@@ -91,9 +90,9 @@
   --btn-secondary-ink: var(--ink-primary);
   --btn-secondary-border: var(--border-strong);
   --btn-secondary-hover-bg: var(--bg-hover);
-  --btn-secondary-hover-border: var(--ink-secondary);
+  --btn-secondary-hover-border: var(--ink-primary);
   --btn-secondary-disabled-ink: #94a3b8;
-  --btn-secondary-disabled-border: var(--border-light);
+  --btn-secondary-disabled-border: var(--border-strong);
   --message-success: #2f855a;
   --message-error: #c53030;
   --message-info: var(--blue);
@@ -136,7 +135,7 @@
   overflow: auto;
   scroll-padding-top: 3rem; /* a little taller than the sticky heading row, so a tabbed-to button is never left under it */
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-input);
 }
 .alphire-admin .admin-table {
@@ -159,7 +158,7 @@
 }
 .alphire-admin .admin-table td {
   padding: var(--table-row-pad-y) var(--table-cell-pad-x);
-  border-top: 1px solid var(--border-light);
+  border-top: 1px solid var(--border-strong);
   vertical-align: top;
 }
 /* Only free text (a headline, a title, a name, an email) may break inside a word (10.3); it keeps a sensible width, so the wrap scrolls inside itself instead of squeezing a column to one letter. */
@@ -271,7 +270,7 @@
 .alphire-admin .admin-menu {
   width: 10rem;
   flex-shrink: 0;
-  border-right: 1px solid var(--border-light);
+  border-right: 1px solid var(--border-strong);
   padding: var(--space-5) var(--space-4) var(--space-5) 0;
 }
 .alphire-admin .admin-menu ul {
@@ -487,7 +486,7 @@
   font-weight: 400;
 }
 .alphire-admin fieldset:not(.public-look *) {
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-input);
   display: grid;
   gap: var(--space-3);
@@ -505,7 +504,7 @@
 .alphire-admin select:not(.public-look *),
 .alphire-admin textarea:not(.public-look *) {
   background: var(--bg-input);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-input);
   color: var(--ink-primary);
   font-family: inherit;
@@ -530,7 +529,7 @@
 
 .alphire-admin .story:not(.public-look *) {
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-input);
   padding: var(--space-5);
   margin-bottom: var(--space-4);
@@ -562,9 +561,10 @@
   padding: 0 var(--space-3);
   text-transform: none;
 }
+.alphire-admin .setup code:not(.public-look *) { border-color: var(--border-strong); }
 .alphire-admin .setup:not(.public-look *) {
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-input);
   margin-top: var(--space-5);
   padding: var(--space-5);
@@ -660,7 +660,7 @@
   padding: var(--space-5) var(--space-6);
   background: var(--bg-surface);
   color: var(--ink-primary);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-container);
 }
 .alphire-admin .admin-dialog::backdrop {
