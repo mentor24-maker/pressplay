@@ -30,6 +30,7 @@
 import { loadAiAllowedSources } from "./fullCopy.js";
 import { MODEL, MONTHLY_CAP_USD, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
+import { gameStories, TONE_RULE } from "./gameTone.js";
 
 /** Most output tokens one draft may use; part of every booking. */
 export const MAX_OUTPUT_TOKENS = 2000;
@@ -58,7 +59,9 @@ If it is one, write:
 - "question": one neutral "what happens next?" question about that decision, answerable from public record once it is made. No loaded words, no opinion.
 - "options": two to four distinct, mutually exclusive answers that together cover the likely outcomes (for example "Passes", "Fails", "Postponed").
 - "answer_date": the date the answer will be known, as YYYY-MM-DD. Use the date the article gives; do not invent one.
-- "decision": true.`;
+- "decision": true.
+
+${TONE_RULE} If this article is not suitable, answer "decision": false.`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const SCHEMA = {
@@ -142,7 +145,7 @@ export function buildPrompt(s) {
 export const worstCaseCost = (s) => { const input = buildPrompt(s).length + SYSTEM.length + 2000; return priced(input, MAX_OUTPUT_TOKENS, input); };
 
 /**
- * Today's Local stories, newest first, each with its full copy if stored,
+ * Today's Local stories fit for a game (gameTone.js), newest first, each with its full copy if stored,
  * and which of them to skip: { stories, alreadyDrafted, alreadyNoDecision }.
  * `stories` holds only the ones still to ask.
  */
@@ -154,7 +157,7 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null,
   const { data, error } = await supabase.from("stories").select("id,guid,title,url,source,snippet,published_at,category")
     .eq("category", "loc").gte("published_at", since).lte("published_at", until).is("hidden_at", null).order("published_at", { ascending: false });
   if (error) throw new Error(`read stories: ${error.message}`);
-  const today = (data || []).filter((s) => s.category === "loc");
+  const today = gameStories((data || []).filter((s) => s.category === "loc"));
   if (!today.length) return { stories: [], alreadyDrafted: 0, alreadyNoDecision: 0 };
 
   const games = await supabase.from("games").select("story_id").eq("type", "predict").in("story_id", today.map((s) => s.id));

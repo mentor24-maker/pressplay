@@ -45,6 +45,7 @@ import {
   MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
+import { TONE_RULE } from "./gameTone.js";
 
 export { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES };
 export const MIN_QUESTIONS = 3;
@@ -65,7 +66,9 @@ Keep ONLY the stories whose headline or snippet itself names a specific Denver-a
 - "clue": the headline (or, if the place is only in the snippet, the snippet) with every mention of the place replaced by ${BLANK}, so the clue never shows the place;
 - "options": 3 or 4 real Denver-area places, all different, exactly one of them the right place, spelled as in the story;
 - "answer": the 0-based index of the right place in "options";
-- neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.`;
+- neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
+
+${TONE_RULE}`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const NEIGHBORHOOD_SCHEMA = {

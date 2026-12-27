@@ -37,6 +37,7 @@ import {
   aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
+import { gameStories, READ_AHEAD, TONE_RULE } from "./gameTone.js";
 
 export const LOCAL_CATEGORY = "loc";
 export const LOOKBACK_HOURS = 48;
@@ -57,7 +58,9 @@ Write between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions. Each question:
 - has 3 or 4 short, plausible "options", exactly one of them right, and "answer" is the 0-based index of the right one;
 - has a one-line "explanation" of the right answer, drawn from the headline or snippet;
 - is neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
-Use a different story for each question where you can.`;
+Use a different story for each question where you can.
+
+${TONE_RULE}`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const QUIZ_SCHEMA = {
@@ -132,7 +135,7 @@ export function readQuiz(answer, stories) {
   return { questions, dropped };
 }
 
-/** The local stories to draft from: `loc`, published in the last LOOKBACK_HOURS, highest score first. */
+/** The local stories to draft from: `loc`, published in the last LOOKBACK_HOURS, fit for a game (gameTone.js), highest score first. */
 export async function localStories(supabase, now = Date.now(), limit = MAX_STORIES) {
   const since = new Date(now - LOOKBACK_HOURS * 36e5).toISOString();
   const until = new Date(now).toISOString();
@@ -144,9 +147,9 @@ export async function localStories(supabase, now = Date.now(), limit = MAX_STORI
     .is("hidden_at", null)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
-    .limit(limit);
+    .limit(limit * READ_AHEAD);
   if (error) throw new Error(error.message);
-  return data || [];
+  return gameStories(data, limit);
 }
 
 /** The local quiz already created today (Mountain time), or null. */
