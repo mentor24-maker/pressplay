@@ -75,11 +75,11 @@ const seed = () => ["n1", "n2", "n3", "n4", "n5", "n6"].map((g, i) => story(g, {
 const q = (guid, extra = {}) => ({ question: `About ${guid}?`, options: ["A", "B", "C", "D"], answer: 1, explanation: `Because ${guid}.`, story_guid: guid, ...extra });
 const GOOD = { questions: ["n1", "n2", "n3", "n4", "n5", "n6"].map((g) => q(g)) };
 
-function fakeAI(answer = GOOD, { usage = { prompt_tokens: 1200, completion_tokens: 900 } } = {}) {
+function fakeAI(answer = GOOD, { usage = { input_tokens: 1200, output_tokens: 900 } } = {}) {
   const requests = [];
   return {
     requests,
-    chat: { completions: { create: async (params) => { requests.push(params); return { usage, choices: [{ finish_reason: "stop", message: { content: JSON.stringify(answer) } }] }; } } },
+    messages: { create: async (params) => { requests.push(params); return { usage, stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }] }; } },
   };
 }
 
@@ -97,11 +97,11 @@ test("a run saves one draft Daily News Quiz from national stories, with links fr
   assert.equal(g.payload.questions[0].url, "https://example.com/n1/", "the link is the story's own, never the AI's");
   assert.equal(g.payload.questions[0].source, "Reuters");
   assert.deepEqual(r.drafted, { id: g.id, questions: 5 });
-  const sent = ai.requests[0].messages[1].content;
+  const sent = ai.requests[0].messages[0].content;
   assert.ok(!sent.includes("Guid: l1") && !sent.includes("Guid: s1"), "local and strange-but-true stories are not sent");
   assert.equal(db.t.ai_spend[0].purpose, SPEND_PURPOSE);
   assert.equal(db.t.ai_spend[0].outcome, "written");
-  assert.equal(db.t.ai_spend[0].cost_usd, costOf({ prompt_tokens: 1200, completion_tokens: 900 }));
+  assert.equal(db.t.ai_spend[0].cost_usd, costOf({ input_tokens: 1200, output_tokens: 900 }));
   assert.match(quizReportLine(r), /^Daily news quiz drafted: game \d+, 5 questions;/);
   assert.ok(!JSON.stringify(r).includes(SECRET));
 });
@@ -120,7 +120,7 @@ test("at most seven questions are kept, and fewer than five good ones saves noth
   assert.match(r2.notDrafted, /only 4 good question/);
 });
 
-test("fewer than five national stories, or one already drafted today, never asks OpenAI", async () => {
+test("fewer than five national stories, or one already drafted today, never asks Claude", async () => {
   const ai = fakeAI();
   const few = fakeDb({ stories: seed().slice(0, 4) });
   const r = await draftDailyNewsQuiz(few, { client: ai, now: NOW });
@@ -141,7 +141,7 @@ test("the monthly cap stops the call and releases the booking", async () => {
 });
 
 test("no key or no database turns the step off", async () => {
-  assert.match((await draftDailyNewsQuiz(fakeDb(), { client: null, now: NOW })).off, /OPENAI_API_KEY/);
+  assert.match((await draftDailyNewsQuiz(fakeDb(), { client: null, now: NOW })).off, /ANTHROPIC_API_KEY/);
   assert.match((await draftDailyNewsQuiz(null, { client: fakeAI(), now: NOW })).off, /no database/);
 });
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   draftLocalSatire, readSatire, satireReportLine, buildSatirePrompt, satireWorstCaseCost,
   SATIRE_SCHEMA, SPEND_PURPOSE, SATIRE_TITLE, REAL_COUNT, MAX_HEADLINE_CHARS,
@@ -85,17 +85,15 @@ const localSeed = () => [
 const pick = (guid, extra = {}) => ({ story_guid: guid, ...extra });
 const GOOD = { real: [pick("l1"), pick("l2"), pick("l3")], fiction: FICTION, satire: SATIRE };
 
-function fakeAI(answer = GOOD, { usage = { prompt_tokens: 1200, completion_tokens: 300 }, stop = "stop", throws = null, refusal = null } = {}) {
+function fakeAI(answer = GOOD, { usage = { input_tokens: 1200, output_tokens: 300 }, stop = "end_turn", throws = null, refusal = null } = {}) {
   const requests = [];
   return {
     requests,
-    chat: {
-      completions: {
-        create: async (params) => {
-          requests.push(params);
-          if (throws) throw throws;
-          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof answer === "string" ? answer : JSON.stringify(answer) } }] };
-        },
+    messages: {
+      create: async (params) => {
+        requests.push(params);
+        if (throws) throw throws;
+        return { usage, stop_reason: refusal ? "refusal" : stop, content: refusal ? [] : [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }] };
       },
     },
   };
@@ -140,16 +138,16 @@ test("a run with local stories saves one draft satire round whose real links com
   // The request: headline and snippet only, the structured shape, no top story.
   const [req] = ai.requests;
   assert.equal(req.model, MODEL);
-  assert.deepEqual(req.response_format.json_schema.schema, SATIRE_SCHEMA);
-  assert.equal(req.response_format.json_schema.strict, true);
-  assert.ok(req.messages[1].content.includes("Guid: l1"));
-  assert.ok(!req.messages[1].content.includes("Guid: t1"));
+  assert.deepEqual(req.output_config.format.schema, SATIRE_SCHEMA);
+  assert.equal(req.output_config.format.type, "json_schema");
+  assert.ok(req.messages[0].content.includes("Guid: l1"));
+  assert.ok(!req.messages[0].content.includes("Guid: t1"));
 
   // Spend: booked, then settled at the real cost.
   const [spend] = db.t.ai_spend;
   assert.equal(spend.purpose, SPEND_PURPOSE);
   assert.equal(spend.outcome, "written");
-  assert.equal(spend.cost_usd, costOf({ prompt_tokens: 1200, completion_tokens: 300 }));
+  assert.equal(spend.cost_usd, costOf({ input_tokens: 1200, output_tokens: 300 }));
   assert.equal(spend.month, "2026-12");
   assert.match(satireReportLine(r), /^Local satire drafted: game \d+, 3 real and 2 invented headlines \(invented ones flagged for an editor\); \$0\.00 of \$10\.00 spent this month\.$/);
 });
@@ -211,7 +209,7 @@ test("a bad invented headline fails the run and saves nothing", async () => {
   assert.doesNotMatch(satireReportLine(r), /drafted:/);
 });
 
-test("a second run the same Mountain-time day asks OpenAI nothing and saves nothing", async () => {
+test("a second run the same Mountain-time day asks Claude nothing and saves nothing", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
   await draftLocalSatire(db, { client: ai, now: NOW });
@@ -251,7 +249,7 @@ test("a quiz or poll draft from today does not count as today's satire round", a
   assert.ok(r.drafted);
 });
 
-test("fewer than three local stories: OpenAI is not asked and nothing is booked", async () => {
+test("fewer than three local stories: Claude is not asked and nothing is booked", async () => {
   const db = fakeDb({ stories: [story("l1"), story("l2"), story("t1", { category: "top" }), story("old", { hoursAgo: 49 })] });
   const ai = fakeAI();
   const r = await draftLocalSatire(db, { client: ai, now: NOW });
@@ -273,32 +271,32 @@ test("over the $10 cap (fact sheets included): no call is made, the booking is c
   assert.match(satireReportLine(r), /STOPPED, the monthly cap is reached \(\$10\.00 of \$10\.00/);
 });
 
-test("the booking is written before OpenAI is asked, at the worst case", async () => {
+test("the booking is written before Claude is asked, at the worst case", async () => {
   const db = fakeDb({ stories: localSeed() });
   let bookedFirst = null;
   const ai = fakeAI();
-  const create = ai.chat.completions.create;
-  ai.chat.completions.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
+  const create = ai.messages.create;
+  ai.messages.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
   await draftLocalSatire(db, { client: ai, now: NOW });
   assert.equal(bookedFirst, true);
-  assert.ok(satireWorstCaseCost(localSeed()) > costOf({ prompt_tokens: 1200, completion_tokens: 300 }));
+  assert.ok(satireWorstCaseCost(localSeed()) > costOf({ input_tokens: 1200, output_tokens: 300 }));
   assert.ok(satireWorstCaseCost(localSeed()) < MONTHLY_CAP_USD);
 });
 
 test("a refused call is not charged and fails the run; a dropped call keeps its worst case", async () => {
   const refused = fakeDb({ stories: localSeed() });
-  const err = new OpenAI.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
+  const err = new Anthropic.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
   const r = await draftLocalSatire(refused, { client: fakeAI(GOOD, { throws: err }), now: NOW });
-  assert.equal(r.failed, "ask OpenAI");
+  assert.equal(r.failed, "ask Claude");
   assert.equal(refused.t.ai_spend[0].outcome, "api_error");
   assert.equal(refused.t.ai_spend[0].cost_usd, 0);
 
   const dropped = fakeDb({ stories: localSeed() });
   const d = await draftLocalSatire(dropped, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
-  assert.equal(d.failed, "ask OpenAI");
+  assert.equal(d.failed, "ask Claude");
   assert.equal(dropped.t.ai_spend[0].outcome, "no_answer");
   assert.equal(dropped.t.ai_spend[0].cost_usd, undefined);
-  assert.match(satireReportLine(d), /A step FAILED \(ask OpenAI\)/);
+  assert.match(satireReportLine(d), /A step FAILED \(ask Claude\)/);
 });
 
 test("an answer that is not JSON, or was cut off, saves nothing and fails", async () => {
@@ -322,7 +320,7 @@ test("a save that does not stick fails the run, never a success line", async () 
   }
 });
 
-test("a failed read or booking stops the run before OpenAI, saying so", async () => {
+test("a failed read or booking stops the run before Claude, saying so", async () => {
   for (const [fail, step] of [[{ "games:select": true }, "read today's round"], [{ "stories:select": true }, "read stories"], [{ "ai_spend:insert": true }, "book spend"]]) {
     const ai = fakeAI();
     const r = await draftLocalSatire(fakeDb({ stories: localSeed() }, { fail }), { client: ai, now: NOW });
@@ -331,7 +329,7 @@ test("a failed read or booking stops the run before OpenAI, saying so", async ()
   }
 });
 
-test("a dry run asks OpenAI and settles the spend, but saves nothing to games", async () => {
+test("a dry run asks Claude and settles the spend, but saves nothing to games", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
   const r = await draftLocalSatire(db, { client: ai, now: NOW, dryRun: true });
@@ -350,8 +348,8 @@ test("no key or no database: the step is off and calls nothing", async () => {
   assert.equal(noDb.off, "no database (no Supabase keys are set)");
   assert.equal(ai.requests.length, 0);
   const r = await draftLocalSatire(fakeDb(), { client: null });
-  assert.equal(r.off, "no OPENAI_API_KEY is set");
-  assert.equal(satireReportLine(r), "Local satire: not run (no OPENAI_API_KEY is set).");
+  assert.equal(r.off, "no ANTHROPIC_API_KEY is set");
+  assert.equal(satireReportLine(r), "Local satire: not run (no ANTHROPIC_API_KEY is set).");
 });
 
 test("nothing returned or reported carries story text or the AI's headlines", async () => {

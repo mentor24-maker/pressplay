@@ -1,9 +1,9 @@
 /**
  * PressPlay Today — a daily "Complete the Local Headline" game, drafted by
- * OpenAI from local stories (PP-32).
+ * Claude from local stories (PP-32).
  *
  * WHAT IT DOES: takes the highest-scoring Local stories (category `loc`) of
- * the last LOOKBACK_HOURS, and asks OpenAI, for each headline, which one key
+ * the last LOOKBACK_HOURS, and asks Claude, for each headline, which one key
  * word to hide and three believable wrong words to offer beside it. The good
  * items (3 to 5) are saved to `games` as ONE draft quiz (type 'quiz', status
  * 'draft', payload.format = 'headline', payload.local = true). Nothing
@@ -11,7 +11,7 @@
  * later ticket.
  *
  * HEADLINE ONLY: the Local feed (The Denver Post) has not given full-copy
- * permission (data/feeds.json), so OpenAI sees each story's guid and
+ * permission (data/feeds.json), so Claude sees each story's guid and
  * headline, nothing else.
  *
  * CHECKED, NEVER TRUSTED: an item is kept only if it names a guid that was
@@ -23,7 +23,7 @@
  * items: nothing is saved.
  *
  * ONE A DAY: if a headline game was already created today, Mountain time
- * (STORY_TIME_ZONE), the step stops before calling OpenAI.
+ * (STORY_TIME_ZONE), the step stops before calling Claude.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend` (purpose
@@ -31,7 +31,7 @@
  * total is read back, and over MONTHLY_CAP_USD the booking is cancelled and
  * the step stops. Afterwards the booking settles to the real cost.
  *
- * DRY RUN: asks OpenAI (booked and settled the same way, outcome 'proposed')
+ * DRY RUN: asks Claude (booked and settled the same way, outcome 'proposed')
  * and returns the items, but writes nothing to `games`.
  *
  * PRIVACY: errors and the summary line carry counts, ids and dollars only.
@@ -63,7 +63,7 @@ Pick between ${MIN_ITEMS} and ${MAX_ITEMS} headlines, a different one for each i
 - "wrong": exactly ${WRONG_WORDS} believable wrong words, each a single word that fits the same blank grammatically, different from the answer and from each other, and none of them also making the headline true;
 - neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.`;
 
-/** The JSON shape OpenAI must answer in (structured outputs). */
+/** The JSON shape Claude must answer in (structured outputs). */
 export const HEADLINE_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -111,7 +111,7 @@ export function findWord(headline, word) {
 }
 
 /**
- * Small words that never make a fair blank: the prompt asks OpenAI to avoid
+ * Small words that never make a fair blank: the prompt asks Claude to avoid
  * them, and this list is the check that it did.
  */
 export const SMALL_WORDS = new Set([
@@ -190,18 +190,18 @@ export async function todaysHeadlineGame(supabase, now = Date.now()) {
 }
 
 function askModel(client, stories, signal) {
-  return askAI(client, { system: SYSTEM, user: buildHeadlinePrompt(stories), schema: HEADLINE_SCHEMA, name: "local_headline", maxTokens: HEADLINE_MAX_OUTPUT_TOKENS, signal });
+  return askAI(client, { system: SYSTEM, user: buildHeadlinePrompt(stories), schema: HEADLINE_SCHEMA, maxTokens: HEADLINE_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The headline-game step. Never throws. `client` is anything with
  * chat.completions.create(params, { signal }); null means no
- * OPENAI_API_KEY and the step is off, saying so. `dryRun` asks OpenAI but
+ * ANTHROPIC_API_KEY and the step is off, saying so. `dryRun` asks Claude but
  * writes nothing to `games`.
  * Returns { off, dryRun, already, stories, items, drafted, notDrafted, dropped, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - already: null, or the id of today's headline game (nothing was asked)
- * - items: the good items OpenAI drafted (saved or, on a dry run, not)
+ * - items: the good items Claude drafted (saved or, on a dry run, not)
  * - drafted: null, or { id, items } for the saved draft
  * - notDrafted: null, or why no game was saved (too few stories, too few good items)
  * - capped: null, or { month, spent, cap } when the cap stopped it
@@ -215,7 +215,7 @@ export async function draftLocalHeadline(supabase, { client = aiClient(), now = 
     return res;
   };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
 
   // 1. One a day.
   try {
@@ -265,7 +265,7 @@ export async function draftLocalHeadline(supabase, { client = aiClient(), now = 
     return res;
   }
 
-  // 4. Ask OpenAI.
+  // 4. Ask Claude.
   let reply;
   try {
     reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
@@ -274,7 +274,7 @@ export async function draftLocalHeadline(supabase, { client = aiClient(), now = 
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;
@@ -335,7 +335,7 @@ export function headlineReportLine(r) {
   let line;
   if (r.dryRun && r.items.length) line = `Local headline: ${r.items.length} items drafted, nothing saved (dry run)`;
   else if (r.drafted) line = `Local headline: drafted game ${r.drafted.id}, ${r.drafted.items} items`;
-  else if (r.already) line = `Local headline: today's is already drafted (game ${r.already}); OpenAI was not asked`;
+  else if (r.already) line = `Local headline: today's is already drafted (game ${r.already}); Claude was not asked`;
   else if (r.capped) line = `Local headline: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Local headline: nothing saved, ${r.notDrafted}`;
   else line = "Local headline: nothing saved";

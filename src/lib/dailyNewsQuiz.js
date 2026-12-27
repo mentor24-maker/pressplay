@@ -2,7 +2,7 @@
  * PressPlay Today — the Daily News Quiz: drafting it and the page's data (PP-43).
  *
  * WHAT IT DOES: takes the highest-ranked NATIONAL stories (every category
- * except Local and Strange but True) of the last LOOKBACK_HOURS, asks OpenAI
+ * except Local and Strange but True) of the last LOOKBACK_HOURS, asks Claude
  * for 5 to 7 multiple-choice questions, and saves them to `games` as ONE draft
  * (type 'quiz', status 'draft', payload.format = 'daily_news'). Nothing
  * publishes from a draft: staff approve it in the admin Games manager
@@ -133,7 +133,7 @@ export async function todaysDailyNewsQuiz(supabase, now = Date.now()) {
 }
 
 function askModel(client, stories, signal) {
-  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, name: "daily_news_quiz", maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
+  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
@@ -149,7 +149,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
 
   try {
     const today = await todaysDailyNewsQuiz(supabase, now);
@@ -195,7 +195,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;
@@ -244,7 +244,7 @@ export function quizReportLine(r) {
   if (r.off) return `Daily news quiz: not run (${r.off}).`;
   let line;
   if (r.drafted) line = `Daily news quiz drafted: game ${r.drafted.id}, ${r.drafted.questions} questions`;
-  else if (r.already) line = `Daily news quiz: today's is already drafted (game ${r.already}); OpenAI was not asked`;
+  else if (r.already) line = `Daily news quiz: today's is already drafted (game ${r.already}); Claude was not asked`;
   else if (r.capped) line = `Daily news quiz: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Daily news quiz: nothing saved, ${r.notDrafted}`;
   else line = "Daily news quiz: nothing saved";

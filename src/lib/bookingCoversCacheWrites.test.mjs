@@ -17,7 +17,7 @@ const stories = [1, 2, 3, 4, 5].map(story);
 
 // A call that writes all its input to the cache and uses every output token is the dearest a call gets.
 const dearest = (promptChars, maxOut) =>
-  costOf({ prompt_tokens: promptChars, prompt_tokens_details: { cache_write_tokens: promptChars }, completion_tokens: maxOut });
+  costOf({ cache_creation_input_tokens: promptChars, output_tokens: maxOut });
 
 const cases = [
   ["daily news quiz", newsQuizBooking(stories), buildQuizPrompt(stories).length, NEWS_MAX],

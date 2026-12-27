@@ -7,11 +7,12 @@
  *   A feed is turned on only by Dane's choice. Since PP-79 (2026-12-25) he has
  *   chosen to copy a few Denver outlets without asking them first, as sample
  *   data; they stay private and robots.txt is still honoured.
- * - STORED IS NOT SENT TO OPENAI (Dane's choice A on PP-79, 2026-12-25): stored
- *   text goes to OpenAI only for a feed that also says `"sendToAI": true`
- *   inside its `fullCopy`. Missing = never. The Colorado Sun, KDVR and
- *   Colorado Public Radio all block OpenAI's crawler (GPTBot) in robots.txt, so
- *   they are samples for us only; OpenAI sees their headlines and snippets.
+ * - STORED IS NOT SENT TO THE AI (Dane's choice A on PP-79, 2026-12-25): stored
+ *   text goes to Claude only for a feed that also says `"sendToAI": true`
+ *   inside its `fullCopy`. Missing = never. The Colorado Sun and
+ *   Colorado Public Radio block both OpenAI's and Anthropic's crawlers in
+ *   robots.txt (checked 2026-12-27), so they and KDVR are samples for us only;
+ *   Claude sees their headlines and snippets.
  * - It goes in the private `story_bodies` table, which only the server's
  *   service-role key can read. Never the public `stories` table, never the
  *   site, never the public API, never game text shown to players.
@@ -69,7 +70,7 @@ export function fullCopyPolicy(feed) {
 }
 
 /**
- * Names of the outlets whose stored text may be sent to OpenAI: only an
+ * Names of the outlets whose stored text may be sent to Claude: only an
  * explicit `fullCopy.sendToAI: true` on a feed that is also allowed. Everything
  * else is kept for us alone.
  */
