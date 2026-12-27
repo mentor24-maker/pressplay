@@ -384,6 +384,8 @@ PressPlay's header and footer, says that the paper is made up, is not in the
 menu and asks search engines to skip it. The story and questions are written
 by hand in `src/lib/newspaperDemo.js`; a test checks that each answer is stated
 in the paragraph its link points to.
+The quiz sits in its own panel, in PressPlay's colour and not the paper's: a 1px
+royal blue border (`#4169E1`), 25px corners and a very pale blue background.
 
 ### The sample results page (`/newspaper-demo/results`, PP-90)
 

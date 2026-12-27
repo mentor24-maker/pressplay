@@ -51,7 +51,7 @@ export default function NewspaperDemo() {
           <ul>
             <li>The questions would come from your own reporting, and each answer would send the reader back to the story.</li>
             <li>AI would draft the game. Your editor would change or approve it, and nothing would be published without that.</li>
-            <li>It would carry your name, type and colors, as this one does for the Courier.</li>
+            <li>It would carry your name and type, as this one does for the Courier, in colors you choose.</li>
           </ul>
           <p><Link href="/newspaper-demo/results">See the results page: who played, came back and returned to the story</Link></p>
           <p><a href="https://www.pressplay.today/publishers/">Talk to PressPlay about a pilot</a></p>
