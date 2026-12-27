@@ -1,4 +1,4 @@
-## 2026-12-27 — There is nothing to show a newspaper editor: add a sample newspaper article page with a game anyone can play without signing up (#PRNUM)
+## 2026-12-27 — There is nothing to show a newspaper editor: add a sample newspaper article page with a game anyone can play without signing up (#86)
 
 Every game sat on a PressPlay page behind a sign-up box, so an editor could not see what a game would look like in their own paper.
 
