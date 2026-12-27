@@ -42,6 +42,7 @@ import {
   MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
+import { TONE_RULE } from "./gameTone.js";
 
 export { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES };
 export const MIN_ITEMS = 3;
@@ -61,7 +62,9 @@ Pick between ${MIN_ITEMS} and ${MAX_ITEMS} headlines, a different one for each i
 - "story_guid": the headline's exact guid;
 - "answer": ONE key word copied exactly from that headline, spelled as it appears there: a word a reader who follows local news could fill in, such as a place, a person's surname, a number or the main action. Never a small word like "the", "a", "of", "to", "in";
 - "wrong": exactly ${WRONG_WORDS} believable wrong words, each a single word that fits the same blank grammatically, different from the answer and from each other, and none of them also making the headline true;
-- neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.`;
+- neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
+
+${TONE_RULE}`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const HEADLINE_SCHEMA = {

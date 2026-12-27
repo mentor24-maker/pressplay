@@ -621,6 +621,11 @@ warning marker, the README ("do not weaken"), the ingestion code
 each publisher's RSS terms before going live, and remove any feed a publisher
 asks to be removed.
 
+**Tone of the games** (PP-88, `src/lib/gameTone.js`). No game is drafted from
+a death, a violent crime, a war or a tragedy: such stories are removed before
+the AI is asked, and the AI is told to prefer lighter subjects. The news
+lists still show every story.
+
 ---
 
 ## 7. The work loop

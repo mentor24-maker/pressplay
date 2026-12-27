@@ -33,10 +33,13 @@ import {
   MODEL, MONTHLY_CAP_USD, priced, CALL_LIMIT_MS,
   aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
+import { gameStories, TONE_RULE } from "./gameTone.js";
 
 export const LOCAL_CATEGORY = "loc";
 /** The same window the admin page uses. */
 export const LOOKBACK_HOURS = 48;
+/** Top stories read, so one fit for a game is found below any grim ones. */
+const READ_ROWS = 60;
 export const MIN_CHOICES = 3;
 export const MAX_CHOICES = 4;
 /** Most output tokens (thinking included) one poll may use; part of the booking. */
@@ -58,7 +61,9 @@ export const POLL_SYSTEM = `You write a one-question opinion poll for readers in
 Write ONE "question" asking readers what they think about the issue the story raises, and ${MIN_CHOICES} or ${MAX_CHOICES} short answer "choices". Rules:
 ${NEUTRALITY_RULES.map((r) => `- ${r}`).join("\n")}
 - Stick to what the headline and snippet say; add no facts from elsewhere.
-- Every choice is different from the others; no "other" or "don't know" choice.`;
+- Every choice is different from the others; no "other" or "don't know" choice.
+
+${TONE_RULE} If this story is not suitable, give an empty "question" and no "choices".`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const POLL_SCHEMA = {
@@ -106,7 +111,7 @@ export function readPoll(answer) {
   return { question, choices };
 }
 
-/** The day's top Local story: `loc`, published in the last LOOKBACK_HOURS, highest score, ties to the newest. Null when none. */
+/** The day's top Local story: `loc`, published in the last LOOKBACK_HOURS, fit for a game (gameTone.js), highest score, ties to the newest. Null when none. */
 export async function topLocalStory(supabase, now = Date.now()) {
   const since = new Date(now - LOOKBACK_HOURS * 36e5).toISOString();
   const until = new Date(now).toISOString();
@@ -118,9 +123,9 @@ export async function topLocalStory(supabase, now = Date.now()) {
     .is("hidden_at", null)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
-    .limit(1);
+    .limit(READ_ROWS);
   if (error) throw new Error(error.message);
-  return (data && data[0]) || null;
+  return gameStories(data, 1)[0] || null;
 }
 
 /** The poll already drafted for this story, or null. */

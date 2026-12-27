@@ -21,6 +21,7 @@ import {
   aiClient, askAI, isApiError, readReply, usageRow, monthOf, spentThisMonth, storySet,
 } from "./factSheets.js";
 import { buildQuizPrompt, dayIn } from "./localQuiz.js";
+import { gameStories, READ_AHEAD, TONE_RULE } from "./gameTone.js";
 
 export const PAGE_PATH = "/daily-news-quiz";
 export const FORMAT = "daily_news";
@@ -43,7 +44,9 @@ Write between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions. Each question:
 - has 3 or 4 short, plausible "options", exactly one of them right, and "answer" is the 0-based index of the right one;
 - has a one-line "explanation" of the right answer, drawn from the headline or snippet;
 - is neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
-Use a different story for each question where you can.`;
+Use a different story for each question where you can.
+
+${TONE_RULE}`;
 
 export const QUIZ_SCHEMA = {
   type: "object",
@@ -97,7 +100,7 @@ export function readQuiz(answer, stories) {
   return { questions, dropped };
 }
 
-/** The national stories to draft from: published in the last LOOKBACK_HOURS, not Local or Strange but True, highest score first. */
+/** The national stories to draft from: published in the last LOOKBACK_HOURS, not Local or Strange but True, fit for a game (gameTone.js), highest score first. */
 export async function nationalStories(supabase, now = Date.now(), limit = MAX_STORIES) {
   const since = new Date(now - LOOKBACK_HOURS * 36e5).toISOString();
   const until = new Date(now).toISOString();
@@ -108,9 +111,9 @@ export async function nationalStories(supabase, now = Date.now(), limit = MAX_ST
     .is("hidden_at", null)
     .order("attention", { ascending: false })
     .order("published_at", { ascending: false })
-    .limit(limit * 4);
+    .limit(limit * 2 * READ_AHEAD);
   if (error) throw new Error(error.message);
-  return (data || []).filter((s) => !EXCLUDED_CATEGORIES.includes(s.category)).slice(0, limit);
+  return gameStories((data || []).filter((s) => !EXCLUDED_CATEGORIES.includes(s.category)), limit);
 }
 
 /** True for a games row that is a Daily News Quiz. */

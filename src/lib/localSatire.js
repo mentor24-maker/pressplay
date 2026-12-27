@@ -43,6 +43,7 @@
  */
 import { MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
 import { LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
+import { TONE_RULE } from "./gameTone.js";
 
 /** Real headlines in a round: Claude picks this many; fewer than MIN_REAL good ones saves nothing. */
 export const REAL_COUNT = 3;
@@ -62,7 +63,9 @@ const SYSTEM = `You help build a daily "Fact, Fiction, or Satire" guessing game 
 1. "real": choose exactly ${REAL_COUNT} of the stories whose headlines will make a good round, and give each one's exact guid. Give only guids; never rewrite a real headline.
 2. "fiction": write ONE made-up headline that sounds like real Denver local news and could plausibly be true, but is not. It must not describe any of the stories sent, must not name a real, identifiable private person, and must not accuse any real person or organisation of wrongdoing.
 3. "satire": write ONE headline set in Denver that is clearly a joke, in the style of a satirical news site: absurd enough that a careful reader can tell it is not real news. Gentle humour about the city, its weather, traffic, sports or habits; no jokes at the expense of real people, groups or tragedies.
-Both invented headlines are short, one line, written like a newspaper headline, and different from each other and from the real ones.`;
+Both invented headlines are short, one line, written like a newspaper headline, and different from each other and from the real ones.
+
+${TONE_RULE}`;
 
 /** The JSON shape Claude must answer in (structured outputs). */
 export const SATIRE_SCHEMA = {
