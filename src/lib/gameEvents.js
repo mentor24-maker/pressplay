@@ -45,14 +45,18 @@ export function sameSite(origin, host) {
   try { return Boolean(host) && new URL(origin).host === host; } catch { return false; }
 }
 
-/** Saves one event. { ok: true }, { ok: true, full: true } past the day's limit, or { ok: false, error }. */
+/**
+ * Saves one event: { ok: true }, { ok: true, full: true } past the day's limit, or { ok: false, error }.
+ * The check and the save are one step in the database (save_game_event in
+ * supabase/schema.sql), so a burst of requests cannot slip past the limit.
+ */
 export async function saveEvent(supabase, event, now = new Date()) {
-  const day = mountainDay(now);
-  const { count, error } = await supabase.from("game_events").select("id", { count: "exact", head: true }).eq("game", event.game).eq("day", day);
-  if (error || typeof count !== "number") return { ok: false, error: error?.message || "the day's count could not be read" };
-  if (count >= MAX_EVENTS_PER_DAY) return { ok: true, full: true };
-  const saved = await supabase.from("game_events").upsert({ ...event, day }, { onConflict: "game,visitor,day,kind", ignoreDuplicates: true });
-  return saved.error ? { ok: false, error: saved.error.message } : { ok: true };
+  const { data, error } = await supabase.rpc("save_game_event", {
+    p_game: event.game, p_visitor: event.visitor, p_kind: event.kind, p_day: mountainDay(now), p_max: MAX_EVENTS_PER_DAY,
+  });
+  if (error) return { ok: false, error: error.message };
+  if (data === "full") return { ok: true, full: true };
+  return data === "saved" ? { ok: true } : { ok: false, error: "the database gave no clear answer" };
 }
 
 /**
@@ -73,12 +77,14 @@ export function summarise(rows, days) {
       daysPlayed.set(visitor, (daysPlayed.get(visitor) ?? new Set()).add(day));
     }
   }
+  // Finishing or following the link only counts for someone whose start is also in the window.
+  const ofPlayers = (set) => [...set].filter((v) => people.start.has(v)).length;
   return {
     readers: people.view.size,
     players: people.start.size,
-    finished: people.finish.size,
+    finished: ofPlayers(people.finish),
     cameBack: [...daysPlayed.values()].filter((d) => d.size > 1).length,
-    toStory: people.story.size,
+    toStory: ofPlayers(people.story),
     daily: days.map((day) => ({ day, players: perDay.get(day).size })),
     hitLimit: [...rowsPerDay.values()].some((n) => n >= MAX_EVENTS_PER_DAY),
   };

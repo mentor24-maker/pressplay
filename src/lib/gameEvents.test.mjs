@@ -46,15 +46,20 @@ function fakeDb(answer) {
 }
 const event = { game: "courier-quiz", kind: "start", visitor: A };
 
-test("an event is saved once a day, stops at the day's limit, and a failure is reported", async () => {
-  const db = fakeDb((c) => (c.upsert ? { error: null } : { count: 3, error: null }));
-  assert.deepEqual(await saveEvent(db, event, new Date("2026-12-28T05:00:00Z")), { ok: true });
-  assert.deepEqual(db.calls[1].upsert, [{ ...event, day: "2026-12-27" }, { onConflict: "game,visitor,day,kind", ignoreDuplicates: true }]);
-  const full = fakeDb(() => ({ count: MAX_EVENTS_PER_DAY, error: null }));
-  assert.deepEqual(await saveEvent(full, event), { ok: true, full: true });
-  assert.equal(full.calls.length, 1, "nothing is written past the limit");
-  assert.equal((await saveEvent(fakeDb(() => ({ count: null, error: null })), event)).ok, false);
-  assert.equal((await saveEvent(fakeDb((c) => (c.upsert ? { error: { message: "no" } } : { count: 0 })), event)).error, "no");
+test("an event is saved in one database step, stops at the day's limit, and a failure is reported", async () => {
+  const rpc = (answer) => { const calls = []; return { calls, rpc: async (name, args) => { calls.push([name, args]); return answer; } }; };
+  const ok = rpc({ data: "saved", error: null });
+  assert.deepEqual(await saveEvent(ok, event, new Date("2026-12-28T05:00:00Z")), { ok: true });
+  assert.deepEqual(ok.calls, [["save_game_event", { p_game: "courier-quiz", p_visitor: A, p_kind: "start", p_day: "2026-12-27", p_max: MAX_EVENTS_PER_DAY }]]);
+  assert.deepEqual(await saveEvent(rpc({ data: "full", error: null }), event), { ok: true, full: true });
+  assert.equal((await saveEvent(rpc({ data: null, error: null }), event)).ok, false);
+  assert.equal((await saveEvent(rpc({ data: null, error: { message: "no" } }), event)).error, "no");
+});
+
+test("a finish or story link with no start in the window is not counted", () => {
+  const days = daysEnding("2026-12-27", 2);
+  const r = summarise([{ visitor: A, kind: "finish", day: "2026-12-27" }, { visitor: A, kind: "story", day: "2026-12-27" }, { visitor: B, kind: "start", day: "2026-12-27" }, { visitor: B, kind: "finish", day: "2026-12-27" }], days);
+  assert.deepEqual({ players: r.players, finished: r.finished, toStory: r.toStory }, { players: 1, finished: 1, toStory: 0 });
 });
 
 test("the report reads every page of rows, and a failed read is an error, not zeros", async () => {
