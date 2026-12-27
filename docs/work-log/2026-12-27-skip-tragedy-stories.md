@@ -1,4 +1,4 @@
-## 2026-12-27 — The game drafters write questions about killings and tragedies: make every drafter skip them and favor lighter stories
+## 2026-12-27 — The game drafters write questions about killings and tragedies: make every drafter skip them and favor lighter stories (#85)
 
 The first real drafts were accurate but grim: "What time was the victim shot?" is not a question a newspaper would put in front of its readers, and the opinion poll was built on a fatal shooting.
 

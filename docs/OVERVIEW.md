@@ -612,10 +612,7 @@ PressPlay is being built for the news outlets that own the stories.
   yes, in the server-only `story_bodies` table, for 30 days (see "Full copy,
   kept private" in section 1).
 
-Games are to be built from facts in the story, always credited and linked. No game
-is drafted from a death, a violent crime, a war or a tragedy
-(`src/lib/gameTone.js`, PP-88): such stories are removed before the AI is
-asked, and the AI is told to prefer lighter subjects.
+Games are to be built from facts in the story, always credited and linked.
 The rule is written in four places: the database design
 (`supabase/schema.sql`) states it in its opening comment, and three carry a
 warning marker, the README ("do not weaken"), the ingestion code
@@ -623,6 +620,11 @@ warning marker, the README ("do not weaken"), the ingestion code
 (`src/lib/fullCopy.js`, "do not weaken casually"). The README adds: check
 each publisher's RSS terms before going live, and remove any feed a publisher
 asks to be removed.
+
+**Tone of the games** (PP-88, `src/lib/gameTone.js`). No game is drafted from
+a death, a violent crime, a war or a tragedy: such stories are removed before
+the AI is asked, and the AI is told to prefer lighter subjects. The news
+lists still show every story.
 
 ---
 
