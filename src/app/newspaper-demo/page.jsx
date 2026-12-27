@@ -41,7 +41,7 @@ export default function NewspaperDemo() {
         <section className="pd-game" id="courier-quiz" aria-labelledby="pd-game-title">
           <h2 id="pd-game-title">{GAME_NAME}: how closely did you read?</h2>
           <p className="pd-gamenote">Five questions on this story. No sign-up needed.</p>
-          <KnowYourCityGame questions={questions} name={GAME_NAME} />
+          <KnowYourCityGame questions={questions} name={GAME_NAME} closingLine="That was a sample game about one made-up story." />
         </section>
       </main>
       <aside className="pd-editors" aria-labelledby="pd-editors-title">
