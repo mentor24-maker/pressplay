@@ -78,6 +78,15 @@ on focus. There is no paler border value. A filled button's edge is its own
 fill, the blue mark beside the open page in the menu is a selection mark (4.49
 to 1 on its pale blue), and the page preview keeps the public site's lines.
 
+### Dashboard pods (PP-94)
+
+Each dashboard section sits in a pod: a soft gradient from `--pod-from`
+(`#DCE6FF`) to `--pod-to` (the public panel blue), a 2px `--border-strong`
+border, and `--radius-container` corners. The 2px border is an exception to the
+1px of rule 2.7, made at Dane's request for the pods only; every other border
+stays 1px. Text and borders reach 4.5 to 1 on both gradient ends, which
+`alphireUx.test.mjs` checks.
+
 ## Public content inside the admin
 
 The page preview (`/admin/pages/[id]/preview`) draws a public page inside the
@@ -167,7 +176,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 2.4 | Met | Every text and background pair is 4.5 to 1 or better; darker blue and green used where the brand colour is too pale (table above) | alphireUx.test (contrast check) |
 | 2.5 | Exception | The font is PressPlay's own, Inter, not Alphire's system font (0.3) | alphireUx.test (look names) |
 | 2.6 | Met | PressPlay's own names (`--blue-deep` etc.) are in the look block | alphireUx.test |
-| 2.7 | Met | Every border and dividing line is `--border-strong`, `#536272`, at least 4.5 to 1 on every admin background (PP-91) | alphireUx.test (no border is light grey); looked at in a browser |
+| 2.7 | Met, with one exception | Dashboard pods have a 2px border, not 1px, at Dane's request (PP-94); every border and dividing line is `--border-strong`, `#536272`, at least 4.5 to 1 on every admin background (PP-91) | alphireUx.test (no border is light grey); looked at in a browser |
 | 3.1, 3.2 | Met | Every button takes `btn` plus one kind | alphireUx.test (button kinds, colours) |
 | 3.3, 3.4 | Met | Two heights and the shared shape, set once in admin.css; every worded button in a table row is `btn-sm` (Hide, Unhide, Block, Unblock, Change) | alphireUx.test (four kinds and two sizes) |
 | 3.5 | Met | Disabled is a colour; no `opacity` | alphireUx.test (no opacity) |
@@ -213,7 +222,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 10.6 | Met | Real buttons and links; no images in the admin | Review |
 | 10.7 | Met | Public content in the page preview is wrapped in `.public-look` | Review of admin.css |
 | 10.8 | Met | Focus, hover and selection each have a designed look | Review of admin.css |
-| 10.9 | Met | The dashboard's links are a list; there is no tall card of a few words | Review |
+| 10.9 | Met | The dashboard is a set of pods (PP-94): the three counts side by side, the rest in an auto-fitting grid, each pod's words and figures in a list or a row, so no tall card holds a few words | Review; looked at in a browser |
 | 10.10 | Not decided | Phones are not covered by the rulebook yet; nothing new was added for them | Review |
 
 How it was audited: every rule above was read against the code of each screen listed in the PP-85 ticket, and the checks named in the last column run in `npm run verify`. See the pull request for what was opened in a browser.

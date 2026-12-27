@@ -92,110 +92,156 @@ export default async function AdminDashboard() {
     role === "admin" ? readTables(supabase) : null,
   ]);
 
+  const pct = ai && !ai.error ? Math.round((ai.spent / MONTHLY_CAP_USD) * 100) : 0;
+
   return (
     <>
       <TitleRow title="Dashboard" />
 
-      <h2>Drafts Waiting</h2>
-      {drafts.error ? <Failed what="the drafts" error={drafts.error} /> : (
-        <p><strong>{drafts.count ?? 0}</strong> · <Link href="/admin/games?status=draft">Open Drafts</Link></p>
-      )}
-
-      <h2>Results Due</h2>
-      {due.error ? <Failed what="the results due" error={due.error} /> : (
-        <p><strong>{due.count ?? 0}</strong> past their decision date with no result · <Link href="/admin/games?type=predict&status=published">Record Results</Link></p>
-      )}
-
-      <h2>Games Published Today</h2>
-      {today.error ? <Failed what="today's games" error={today.error} /> : (
-        <p><strong>{today.count ?? 0}</strong> since midnight Mountain time · <Link href="/admin/games">Open Games</Link></p>
-      )}
-
-      {ai && (
-        <>
-          <h2>AI Spend This Month</h2>
-          {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
+      <div className="pod-counts">
+        <section className="pod">
+          <h2>Drafts Waiting</h2>
+          {drafts.error ? <Failed what="the drafts" error={drafts.error} /> : (
             <>
-              <p><strong>${ai.spent.toFixed(2)} of ${MONTHLY_CAP_USD.toFixed(2)}</strong> spent ({Math.round((ai.spent / MONTHLY_CAP_USD) * 100)}%)</p>
-              <p>{ai.calls} {ai.calls === 1 ? "call" : "calls"} · {ai.overCap} over the cap · {ai.errors} ended with an error</p>
-              <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
+              <p className="pod-figure">{drafts.count ?? 0}</p>
+              <p className="pod-note"><Link href="/admin/games?status=draft">Open Drafts</Link></p>
             </>
           )}
-        </>
-      )}
+        </section>
 
-      {runs && (
-        <>
-          <h2>Game Drafters Today</h2>
-          {runs.error ? (
-            <p><strong>Could not read the drafter runs:</strong> {schemaHint(runs.error) || runs.error.message}</p>
-          ) : (
-            <ul>
-              {runs.lines.map((l) => (
-                <li key={l.drafter}>
-                  <code>{l.drafter}</code> · {l.ranAt ? `${formatStoryTime(l.ranAt)} · ` : ""}
-                  {l.outcome === "failed" ? <strong className="text-error">{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
-                    : <>{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}{l.summary ? `: ${l.summary}` : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}</>}
-                </li>
-              ))}
-            </ul>
+        <section className="pod">
+          <h2>Results Due</h2>
+          {due.error ? <Failed what="the results due" error={due.error} /> : (
+            <>
+              <p className="pod-figure">{due.count ?? 0}</p>
+              <p className="pod-note">past their decision date with no result</p>
+              <p className="pod-note"><Link href="/admin/games?type=predict&status=published">Record Results</Link></p>
+            </>
           )}
-        </>
-      )}
+        </section>
 
-      {tables && (
-        <>
-          <h2>Setup Check</h2>
-          <ul>
-            {checkSetup(process.env).map((k) => (
-              <li key={k.name}>
-                <code>{k.name}</code> ·{" "}
-                {k.set ? "set" : <strong className="text-error">missing: {k.breaks}</strong>}
-              </li>
-            ))}
-            {tables.map((t) => (
-              <li key={t.table}>
-                <code>{t.table}</code> table ·{" "}
-                {t.error ? <strong className="text-error">could not be read: {t.error.hint || t.error.message}</strong> : "can be read"}
+        <section className="pod">
+          <h2>Games Published Today</h2>
+          {today.error ? <Failed what="today's games" error={today.error} /> : (
+            <>
+              <p className="pod-figure">{today.count ?? 0}</p>
+              <p className="pod-note">since midnight Mountain time</p>
+              <p className="pod-note"><Link href="/admin/games">Open Games</Link></p>
+            </>
+          )}
+        </section>
+      </div>
+
+      <div className="pod-grid">
+        {runs && (
+          <section className="pod">
+            <h2>Game Drafters Today</h2>
+            {runs.error ? (
+              <p><strong>Could not read the drafter runs:</strong> {schemaHint(runs.error) || runs.error.message}</p>
+            ) : (
+              <ul className="pod-list">
+                {runs.lines.map((l) => (
+                  <li key={l.drafter}>
+                    <code>{l.drafter}</code>
+                    {l.outcome === "failed" ? <strong className="text-error">{outcomeLabel(l.outcome)}{l.error ? `: ${l.error}` : ""}</strong>
+                      : <span className="pod-state">{outcomeLabel(l.outcome, MONTHLY_CAP_USD)}</span>}
+                    {l.outcome !== "failed" && (l.ranAt || l.summary || (l.outcome === "capped" && l.error)) && (
+                      <span className="pod-detail">
+                        {l.ranAt ? formatStoryTime(l.ranAt) : ""}{l.ranAt && l.summary ? " · " : ""}{l.summary ? l.summary : ""}{l.outcome === "capped" && l.error ? ` (${l.error})` : ""}
+                      </span>
+                    )}
+                    {l.outcome === "failed" && l.ranAt && <span className="pod-detail">{formatStoryTime(l.ranAt)}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {(ai || tables) && (
+          <div className="pod-stack">
+            {ai && (
+              <section className="pod">
+                <h2>AI Spend This Month</h2>
+                {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
+                  <>
+                    <p className="pod-figure">${ai.spent.toFixed(2)}</p>
+                    <p className="pod-note">of ${MONTHLY_CAP_USD.toFixed(2)} spent ({pct}%)</p>
+                    <progress className="pod-bar" max="100" value={Math.min(100, Math.max(0, pct))} aria-label={`${pct}% of the monthly cap spent`}>{pct}%</progress>
+                    <dl className="pod-facts">
+                      <div><dt>{ai.calls === 1 ? "call" : "calls"}</dt><dd>{ai.calls}</dd></div>
+                      <div><dt>over the cap</dt><dd>{ai.overCap}</dd></div>
+                      <div><dt>ended with an error</dt><dd>{ai.errors}</dd></div>
+                    </dl>
+                    <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
+                  </>
+                )}
+              </section>
+            )}
+
+            {tables && (
+              <section className="pod">
+                <h2>Setup Check</h2>
+                <ul className="pod-list">
+                  {checkSetup(process.env).map((k) => (
+                    <li key={k.name}>
+                      <code>{k.name}</code>
+                      {k.set ? <span className="pod-state pod-state-ok">set</span> : <strong className="text-error">missing: {k.breaks}</strong>}
+                    </li>
+                  ))}
+                  {tables.map((t) => (
+                    <li key={t.table}>
+                      <span><code>{t.table}</code> table</span>
+                      {t.error ? <strong className="text-error">could not be read: {t.error.hint || t.error.message}</strong> : <span className="pod-state pod-state-ok">can be read</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+          </div>
+        )}
+
+        <section className="pod pod-wide">
+          <h2>Public Game Pages</h2>
+          <ul className="pod-list">
+            {pages.map((p) => (
+              <li key={p.slug}>
+                <Link href={p.href}>{p.name}</Link>
+                {p.playing && <span className="pod-state pod-state-ok">playing</span>}
+                {p.error ? <strong className="text-error">Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
+                  : p.playing ? (
+                    <span className="pod-detail">
+                      <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
+                      {p.playing.count > 1 ? ` (${p.playing.count} questions shown)` : ""}
+                      {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
+                    </span>
+                  ) : (
+                    <strong className="text-error">Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open Drafts</Link></strong>
+                  )}
               </li>
             ))}
           </ul>
-        </>
-      )}
+        </section>
 
-      <h2>Public Game Pages</h2>
-      <ul>
-        {pages.map((p) => (
-          <li key={p.slug}>
-            <Link href={p.href}>{p.name}</Link> ·{" "}
-            {p.error ? <strong className="text-error">Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
-              : p.playing ? (
-                <>
-                  <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
-                  {p.playing.count > 1 ? ` (${p.playing.count} questions shown)` : ""}
-                  {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
-                </>
-              ) : (
-                <strong className="text-error">Nothing published: players see “{p.empty}.” <Link href={p.draftsHref}>Open Drafts</Link></strong>
-              )}
-          </li>
-        ))}
-      </ul>
-
-      <h2>Newest Stories</h2>
-      {newest.error ? <Failed what="the newest stories" error={newest.error} /> : (
-        <>
-          {!(newest.data || []).length && <p className="sub">No stories yet.</p>}
-          <ul>
-            {(newest.data || []).map((s) => (
-              <li key={s.guid}>
-                <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a> · {s.source} · {formatStoryTime(s.published_at)}
-              </li>
-            ))}
-          </ul>
-          <p><Link href="/admin/stories">Open Stories</Link></p>
-        </>
-      )}
+        <section className="pod pod-wide">
+          <h2>Newest Stories</h2>
+          {newest.error ? <Failed what="the newest stories" error={newest.error} /> : (
+            <>
+              {!(newest.data || []).length && <p className="sub">No stories yet.</p>}
+              <ul className="pod-list pod-stories">
+                {(newest.data || []).map((s) => (
+                  <li key={s.guid}>
+                    <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
+                    <span className="pod-detail">{s.source} · {formatStoryTime(s.published_at)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p><Link href="/admin/stories">Open Stories</Link></p>
+            </>
+          )}
+        </section>
+      </div>
     </>
   );
 }
