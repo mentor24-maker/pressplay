@@ -374,6 +374,16 @@ What the homepage shows depends on the database:
 The page is rebuilt at most every **5 minutes**, so a new ingestion run can
 take up to five minutes to appear.
 
+### The sample newspaper page (`/newspaper-demo`, PP-89)
+
+What a newspaper editor is shown first: a made-up paper, the Prairie Junction
+Courier, with an original story and a five-question quiz under it. It uses the
+real quiz component, but no account is needed to play. The page hides
+PressPlay's header and footer, says that the paper is made up, is not in the
+menu and asks search engines to skip it. The story and questions are written
+by hand in `src/lib/newspaperDemo.js`; a test checks that each answer is stated
+in the paragraph its link points to.
+
 ### The admin page (`/admin`)
 
 Since #23 (29 November 2026) there is a second page, `/admin`, for whoever

@@ -43,7 +43,9 @@ export default function KnowYourCityGame({ questions, name = "Know Your City" })
       {answered && (
         <div className="reveal">
           <p><strong>{picked === q.answer ? "Correct." : "Not quite."}</strong> {q.explanation}</p>
-          {q.url && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
+          {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
+          {q.url?.startsWith("#") && <p><a href={q.url}>See it in the story</a></p>}
+          {q.url && !q.url.startsWith("#") && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>
             <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); }}>
               {index + 1 < questions.length ? "Next question" : "See my score"}
