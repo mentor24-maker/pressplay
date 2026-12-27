@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import {
-  writeFactSheets as writeFactSheetsReal, eventsDue as eventsDueReal, readAnswer, spentThisMonth, costOf, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
+  writeFactSheets as writeFactSheetsReal, eventsDue as eventsDueReal, readAnswer, spentThisMonth, costOf, readReply, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
   MONTHLY_CAP_USD, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LONG_PROMPT_TOKENS, MODEL, SCHEMA, MAX_UNFINISHED_TRIES, CALL_LIMIT_MS, RUN_BUDGET_MS,
 } from "./factSheets.js";
 
-// Existing tests assume every outlet may be sent to OpenAI; the sendToAI filter (PP-79) is tested on its own below.
+// Existing tests assume every outlet may be sent to Claude; the sendToAI filter (PP-79) is tested on its own below.
 const everyOutlet = { has: () => true };
 const writeFactSheets = (db, opts = {}) => writeFactSheetsReal(db, { aiOk: everyOutlet, ...opts });
 const eventsDue = (db, aiOk = everyOutlet) => eventsDueReal(db, aiOk);
@@ -105,30 +105,28 @@ const GOOD = {
 };
 
 /**
- * A stand-in for the OpenAI client's chat call: answers with `answer`,
+ * A stand-in for the Claude client's chat call: answers with `answer`,
  * counts and keeps each request and its signal. `hang` never answers until
  * the call's signal stops it, like a reply that takes too long.
  */
-function fakeAI(answer = GOOD, { usage = { prompt_tokens: 5000, completion_tokens: 2000 }, stop = "stop", throws = null, refusal = null, hang = false } = {}) {
+function fakeAI(answer = GOOD, { usage = { input_tokens: 5000, output_tokens: 2000 }, stop = "end_turn", throws = null, refusal = null, hang = false } = {}) {
   const requests = [];
   const signals = [];
   return {
     requests,
     signals,
-    chat: {
-      completions: {
-        create: async (params, opts = {}) => {
-          requests.push(params);
-          signals.push(opts.signal);
-          // A real call holds a connection open; the stand-in holds a timer, so the test waits for the signal.
-          if (hang) {
-            const hold = setInterval(() => {}, 1000);
-            await new Promise((_, no) => opts.signal.addEventListener("abort", () => { clearInterval(hold); no(new OpenAI.APIUserAbortError()); }, { once: true }));
-          }
-          if (throws) throw throws;
-          const a = typeof answer === "function" ? answer(params) : answer;
-          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof a === "string" ? a : JSON.stringify(a) } }] };
-        },
+    messages: {
+      create: async (params, opts = {}) => {
+        requests.push(params);
+        signals.push(opts.signal);
+        // A real call holds a connection open; the stand-in holds a timer, so the test waits for the signal.
+        if (hang) {
+          const hold = setInterval(() => {}, 1000);
+          await new Promise((_, no) => opts.signal.addEventListener("abort", () => { clearInterval(hold); no(new Anthropic.APIUserAbortError()); }, { once: true }));
+        }
+        if (throws) throw throws;
+        const a = typeof answer === "function" ? answer(params) : answer;
+        return { usage, stop_reason: refusal ? "refusal" : stop, content: refusal ? [] : [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: typeof a === "string" ? a : JSON.stringify(a) }] };
       },
     },
   };
@@ -161,15 +159,15 @@ test("an event with three outlets gets a fact sheet whose every fact names its o
   const [req] = ai.requests;
   assert.equal(req.model, MODEL);
   assert.ok(ai.signals[0] instanceof AbortSignal, "the streamed call carries its time limit");
-  assert.deepEqual(req.response_format.json_schema.schema, SCHEMA);
-  assert.equal(req.response_format.json_schema.strict, true);
-  for (const s of ["NPR", "BBC", "AP"]) assert.ok(req.messages[1].content.includes(`Outlet: ${s}`));
-  assert.ok(req.messages[1].content.includes(BODY_SECRET));
+  assert.deepEqual(req.output_config.format.schema, SCHEMA);
+  assert.equal(req.output_config.format.type, "json_schema");
+  for (const s of ["NPR", "BBC", "AP"]) assert.ok(req.messages[0].content.includes(`Outlet: ${s}`));
+  assert.ok(req.messages[0].content.includes(BODY_SECRET));
 
   // Spend: booked, then settled at the real cost.
   const [spend] = db.t.ai_spend;
   assert.equal(spend.outcome, "written");
-  assert.equal(spend.cost_usd, costOf({ prompt_tokens: 5000, completion_tokens: 2000 }));
+  assert.equal(spend.cost_usd, costOf({ input_tokens: 5000, output_tokens: 2000 }));
   assert.equal(spend.month, "2026-11");
 });
 
@@ -194,7 +192,7 @@ test("a new story joining the event makes it due again", async () => {
   assert.equal(due[0].stories.length, 4);
 });
 
-test("an outlet not marked sendToAI is left out of what OpenAI is sent, so its event is not due (PP-79)", async () => {
+test("an outlet not marked sendToAI is left out of what Claude is sent, so its event is not due (PP-79)", async () => {
   const s = seed();
   assert.ok((await eventsDueReal(fakeDb(s), everyOutlet)).length > 0, "due when every outlet may be sent");
   assert.deepEqual(await eventsDueReal(fakeDb(s), new Set()), []);
@@ -229,7 +227,7 @@ test("an event left with no stories is skipped", async () => {
 test("the check splits off a story about a different event, and the sheet is written from the rest", async () => {
   const db = fakeDb(seed({ extra: [story("z", "CNN", "Denver Broncos win in overtime", 1)] }));
   const answer = (params) => {
-    const ids = [...params.messages[1].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)];
+    const ids = [...params.messages[0].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)];
     const cnn = ids.find(([, , o]) => o === "CNN")[1];
     const rest = ids.filter(([, id]) => id !== cnn).map(([, id]) => id);
     return { ...GOOD, belongs: rest, outsiders: [{ ids: [cnn], reason: "a football game" }], facts: [{ fact: "The council approved a budget.", sources: rest }], disagreements: [] };
@@ -269,7 +267,7 @@ test("the cap: no call is made once the month's spend has reached $10, and the s
   const db = fakeDb(s);
   const ai = fakeAI();
   const r = await writeFactSheets(db, { client: ai, now: NOW });
-  assert.equal(ai.requests.length, 0, "OpenAI was not called");
+  assert.equal(ai.requests.length, 0, "Claude was not called");
   assert.deepEqual(r.capped, { month: "2026-11", spent: 10, cap: MONTHLY_CAP_USD });
   assert.equal(db.t.ai_spend.at(-1).outcome, "over_cap");
   assert.equal(db.t.ai_spend.at(-1).cost_usd, 0, "the cancelled booking no longer counts");
@@ -309,9 +307,9 @@ test("the cap is checked before every call, so a run stops partway through when 
   // Room for one call's worst case, not two.
   s.ai_spend = [{ id: 900, month: "2026-11", reserved_usd: "0", cost_usd: String(MONTHLY_CAP_USD - worstCaseCost(5000)), outcome: "written" }];
   const db = fakeDb(s);
-  const ai = fakeAI((p) => (p.messages[1].content.includes("Storm")
+  const ai = fakeAI((p) => (p.messages[0].content.includes("Storm")
     ? { ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] }
-    : GOOD), { usage: { prompt_tokens: 1000, completion_tokens: 15000 } });
+    : GOOD), { usage: { input_tokens: 1000, output_tokens: 15000 } });
   const r = await writeFactSheets(db, { client: ai, now: NOW });
   assert.equal(ai.requests.length, 1);
   assert.equal(r.written, 1);
@@ -321,26 +319,26 @@ test("the cap is checked before every call, so a run stops partway through when 
 
 test("every booking is the worst case, so a call can never cost more than it booked", () => {
   const chars = 40000;
-  const realistic = costOf({ prompt_tokens: Math.ceil(chars / 4) + 1500, completion_tokens: 16000 });
+  const realistic = costOf({ input_tokens: Math.ceil(chars / 4) + 1500, output_tokens: 16000 });
   assert.ok(worstCaseCost(chars) >= realistic);
 });
 
-test("the worst case of the longest event allowed covers a prompt billed at the higher price (over 272,000 tokens)", () => {
+test("the worst case of the longest event allowed covers a prompt billed at the higher price (over 100,000 tokens)", () => {
   // The booking counts one token per character; the real count is lower, so it is never below the bill.
-  const realistic = costOf({ prompt_tokens: Math.ceil(MAX_INPUT_CHARS / 2.5) + 1500, completion_tokens: MAX_OUTPUT_TOKENS });
+  const realistic = costOf({ input_tokens: Math.ceil(MAX_INPUT_CHARS / 2.5) + 1500, output_tokens: MAX_OUTPUT_TOKENS });
   assert.ok(MAX_INPUT_CHARS + 2000 > LONG_PROMPT_TOKENS, "the booking for the longest event is at the long-prompt price");
   assert.ok(worstCaseCost(MAX_INPUT_CHARS) >= realistic);
 });
 
 test("an event whose prompt could be over the line is booked at the long-prompt price, one just under at the short price", () => {
   const over = LONG_PROMPT_TOKENS - 2000 + 1; // characters; the booking adds 2,000 for the instructions
-  assert.equal(worstCaseCost(over), costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: MAX_OUTPUT_TOKENS }));
-  assert.ok(worstCaseCost(over) > worstCaseCost(over - 1) * 1.5, "crossing the line doubles the input price and raises the output price");
-  assert.equal(worstCaseCost(over - 1), costOf({ prompt_tokens: LONG_PROMPT_TOKENS, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS }, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(over), costOf({ cache_creation_input_tokens: LONG_PROMPT_TOKENS + 1, output_tokens: MAX_OUTPUT_TOKENS }));
+  assert.ok(worstCaseCost(over) > worstCaseCost(over - 1) * 1.5, "crossing the line raises both prices five times");
+  assert.equal(worstCaseCost(over - 1), costOf({ cache_creation_input_tokens: LONG_PROMPT_TOKENS, output_tokens: MAX_OUTPUT_TOKENS }));
 });
 
 test("a small event is still booked at the cheap rate", () => {
-  assert.equal(worstCaseCost(5000), costOf({ prompt_tokens: 5000 + 2000, prompt_tokens_details: { cache_write_tokens: 5000 + 2000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(worstCaseCost(5000), costOf({ cache_creation_input_tokens: 5000 + 2000, output_tokens: MAX_OUTPUT_TOKENS }));
   assert.ok(worstCaseCost(5000) < 0.01);
 });
 
@@ -375,9 +373,17 @@ test("a refusal is a failure with its reason, settled invalid, and nothing is st
   assert.equal(db.t.ai_spend[0].outcome, "invalid");
 });
 
+test("the answer is read past any thinking, and one that missed the JSON shape or is empty is a failure", () => {
+  const text = { type: "text", text: "{}" };
+  assert.deepEqual(readReply({ stop_reason: "end_turn", content: [{ type: "thinking", thinking: "", signature: "s" }, text] }), { text: "{}", failure: null });
+  assert.deepEqual(readReply({ stop_reason: "schema_enforcement_failed", content: [text] }), { text: null, failure: "the answer did not fit the JSON shape" });
+  assert.equal(readReply({ stop_reason: "end_turn", content: [] }).text, null);
+  assert.equal(readReply(undefined).text, null);
+});
+
 test("a reply cut off at the token limit is refused", async () => {
   const db = fakeDb(seed());
-  const r = await writeFactSheets(db, { client: fakeAI(GOOD, { stop: "length" }), now: NOW });
+  const r = await writeFactSheets(db, { client: fakeAI(GOOD, { stop: "max_tokens" }), now: NOW });
   assert.equal(r.failed, "read answer");
   assert.match(r.errors.join(" "), /cut off at the output limit/);
   assert.equal(db.t.ai_spend[0].outcome, "invalid");
@@ -387,9 +393,9 @@ test("a reply cut off at the token limit is refused", async () => {
 test("an API error is not charged and is tried again; a lost connection keeps its worst-case booking", async () => {
   const s = seed();
   const db = fakeDb(s);
-  const apiErr = new OpenAI.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
+  const apiErr = new Anthropic.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
   const r = await writeFactSheets(db, { client: fakeAI(GOOD, { throws: apiErr }), now: NOW });
-  assert.equal(r.failed, "ask OpenAI");
+  assert.equal(r.failed, "ask Claude");
   assert.equal(db.t.ai_spend[0].outcome, "api_error");
   assert.equal(db.t.ai_spend[0].cost_usd, 0);
   assert.equal((await eventsDue(db)).length, 1, "tried again next run");
@@ -403,7 +409,7 @@ test("an API error is not charged and is tried again; a lost connection keeps it
 
 test("without an API key or a database, the step does not run and says why", async () => {
   const noKey = await writeFactSheets(fakeDb(seed()), { client: null, now: NOW });
-  assert.equal(reportLine(noKey), "Fact sheets: not run (no OPENAI_API_KEY is set).");
+  assert.equal(reportLine(noKey), "Fact sheets: not run (no ANTHROPIC_API_KEY is set).");
   const noDb = await writeFactSheets(null, { client: fakeAI(), now: NOW });
   assert.equal(noDb.off, "no database (dry run)");
 });
@@ -435,7 +441,7 @@ test("a reply that takes too long is stopped at the call's limit, counts at its 
   const slow = fakeAI(GOOD, { hang: true });
   for (let run = 0; run < MAX_UNFINISHED_TRIES + 2; run++) {
     const r = await writeFactSheets(db, { client: slow, now: NOW, callLimitMs: 20 });
-    if (run < MAX_UNFINISHED_TRIES) assert.equal(r.failed, "ask OpenAI");
+    if (run < MAX_UNFINISHED_TRIES) assert.equal(r.failed, "ask Claude");
     else assert.equal(r.due, 0, "it waits for a new story instead of paying again");
   }
   assert.equal(slow.requests.length, MAX_UNFINISHED_TRIES);
@@ -465,7 +471,7 @@ test("a new call starts only if a whole one still fits in the run, so the run is
   const clock = () => t;
   const ai = fakeAI((p) => {
     t += 100_000; // each call takes 100 s
-    return p.messages[1].content.includes("Storm")
+    return p.messages[0].content.includes("Storm")
       ? { ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] }
       : GOOD;
   });
@@ -526,7 +532,7 @@ test("old sheet stories the check moves to another event do not count for the ol
 test("outsiders that report the same other event are moved together into one event", async () => {
   const db = fakeDb(seed({ extra: [story("y", "CNN", "Putin to host Xi", 1), story("z", "Fox", "Xi to visit Moscow", 1)] }));
   const answer = (params) => {
-    const ids = Object.fromEntries([...params.messages[1].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)].map(([, id, o]) => [o, id]));
+    const ids = Object.fromEntries([...params.messages[0].content.matchAll(/<article id="(S\d+)">\nOutlet: (\w+)/g)].map(([, id, o]) => [o, id]));
     return { ...GOOD, belongs: [ids.NPR, ids.BBC, ids.AP], outsiders: [{ ids: [ids.CNN, ids.Fox], reason: "a visit, not sanctions" }], facts: [{ fact: "x", sources: [ids.NPR, ids.BBC] }], disagreements: [] };
   };
   const r = await writeFactSheets(db, { client: fakeAI(answer), now: NOW });
@@ -562,23 +568,23 @@ test("article text and the facts never appear in the result, the report or the e
 
 test("helpers: month, cost, fingerprint, prompt", () => {
   assert.equal(monthOf(Date.parse("2026-12-01T03:00:00Z")), "2026-12");
-  assert.equal(MODEL, "gpt-6-luna");
+  assert.equal(MODEL, "claude-haiku-5-5");
   assert.equal(MONTHLY_CAP_USD, 10);
-  assert.equal(costOf({ prompt_tokens: 100000, completion_tokens: 100000 }), 0.06, "at or under 272,000 prompt tokens: $0.10 / $0.50");
-  assert.equal(costOf({ prompt_tokens: 272000, completion_tokens: 0 }), 0.0272, "272,000 is still the short price");
-  assert.equal(costOf({ prompt_tokens: 1e6, completion_tokens: 1e6 }), 0.95, "over 272,000 prompt tokens: $0.20 / $0.75 for the whole request");
-  assert.equal(costOf({ prompt_tokens: 60000, prompt_tokens_details: { cached_tokens: 50000 }, completion_tokens: 1000, completion_tokens_details: { reasoning_tokens: 800 } }), 0.0065, "cached input is never priced below the input price, and reasoning tokens are part of the output count");
+  assert.equal(costOf({ input_tokens: 100000, output_tokens: 100000 }), 0.06, "at or under 100,000 prompt tokens: $0.10 / $0.50");
+  assert.equal(costOf({ input_tokens: 50001, cache_read_input_tokens: 50000, output_tokens: 0 }), 0.0500005, "cached input counts toward the 100,000 line");
+  assert.equal(costOf({ input_tokens: 1e6, output_tokens: 1e6 }), 3, "over 100,000 prompt tokens: $0.50 / $2.50 for the whole request");
+  assert.equal(costOf({ input_tokens: 10000, cache_read_input_tokens: 50000, output_tokens: 1000 }), 0.0065, "cached input is never priced below the input price, and reasoning tokens are part of the output count");
   assert.equal(storySet(["b", "a"]), storySet(["a", "b"]));
   assert.match(buildPrompt([{ source: "NPR", title: "T", published_at: "p", body: "B" }]), /<article id="S1">\nOutlet: NPR\nHeadline: T/);
   assert.equal(readAnswer(GOOD, seed().stories.map((s) => ({ ...s, body: "" }))).ok, true);
 });
 
-test("tokens written to OpenAI's cache cost more than plain input, and the worst case covers them", () => {
-  const plain = costOf({ prompt_tokens: 10000, completion_tokens: 1000 });
-  const written = costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: 1000 });
+test("tokens written to Claude's cache cost more than plain input, and the worst case covers them", () => {
+  const plain = costOf({ input_tokens: 10000, output_tokens: 1000 });
+  const written = costOf({ cache_creation_input_tokens: 10000, output_tokens: 1000 });
   assert.ok(written > plain);
-  assert.equal(written, (10000 * 0.25 + 1000 * 0.5) / 1e6);
-  assert.equal(costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 4000 }, completion_tokens: 0 }), (6000 * 0.1 + 4000 * 0.25) / 1e6);
-  assert.ok(worstCaseCost(8000) >= costOf({ prompt_tokens: 10000, prompt_tokens_details: { cache_write_tokens: 10000 }, completion_tokens: MAX_OUTPUT_TOKENS }));
-  assert.equal(costOf({ prompt_tokens: LONG_PROMPT_TOKENS + 1, prompt_tokens_details: { cache_write_tokens: LONG_PROMPT_TOKENS + 1 }, completion_tokens: 0 }), ((LONG_PROMPT_TOKENS + 1) * 0.5) / 1e6);
+  assert.equal(written, (10000 * 0.2 + 1000 * 0.5) / 1e6);
+  assert.equal(costOf({ input_tokens: 6000, cache_creation_input_tokens: 4000, output_tokens: 0 }), (6000 * 0.1 + 4000 * 0.2) / 1e6);
+  assert.ok(worstCaseCost(8000) >= costOf({ cache_creation_input_tokens: 10000, output_tokens: MAX_OUTPUT_TOKENS }));
+  assert.equal(costOf({ cache_creation_input_tokens: LONG_PROMPT_TOKENS + 1, output_tokens: 0 }), ((LONG_PROMPT_TOKENS + 1) * 1) / 1e6);
 });

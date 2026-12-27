@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   draftLocalPoll, readPoll, pollReportLine, buildPollPrompt, pollWorstCaseCost, topLocalStory,
   POLL_SCHEMA, POLL_SYSTEM, NEUTRALITY_RULES, SPEND_PURPOSE, POLL_TITLE,
@@ -74,17 +74,15 @@ const localSeed = () => [story("l1", { attention: 90 }), story("l2", { attention
 
 const GOOD = { question: "QUESTION-TEXT: should the city do this?", choices: ["Yes, go ahead", "Yes, but slower", "No, not at all", "Only with a public vote"] };
 
-function fakeAI(answer = GOOD, { usage = { prompt_tokens: 400, completion_tokens: 300 }, stop = "stop", throws = null, refusal = null } = {}) {
+function fakeAI(answer = GOOD, { usage = { input_tokens: 400, output_tokens: 300 }, stop = "end_turn", throws = null, refusal = null } = {}) {
   const requests = [];
   return {
     requests,
-    chat: {
-      completions: {
-        create: async (params) => {
-          requests.push(params);
-          if (throws) throw throws;
-          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof answer === "string" ? answer : JSON.stringify(answer) } }] };
-        },
+    messages: {
+      create: async (params) => {
+        requests.push(params);
+        if (throws) throw throws;
+        return { usage, stop_reason: refusal ? "refusal" : stop, content: refusal ? [] : [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }] };
       },
     },
   };
@@ -107,16 +105,16 @@ test("a run saves one draft poll on the top Local story, its link taken from the
 
   const [req] = ai.requests;
   assert.equal(req.model, MODEL);
-  assert.deepEqual(req.messages[0], { role: "developer", content: POLL_SYSTEM });
-  assert.deepEqual(req.response_format.json_schema.schema, POLL_SCHEMA);
-  assert.equal(req.response_format.json_schema.strict, true);
-  assert.ok(req.messages[1].content.includes("Headline l1"));
-  assert.ok(!req.messages[1].content.includes("Headline t1"), "a Top story is never sent");
+  assert.equal(req.system, POLL_SYSTEM);
+  assert.deepEqual(req.output_config.format.schema, POLL_SCHEMA);
+  assert.equal(req.output_config.format.type, "json_schema");
+  assert.ok(req.messages[0].content.includes("Headline l1"));
+  assert.ok(!req.messages[0].content.includes("Headline t1"), "a Top story is never sent");
 
   const [spend] = db.t.ai_spend;
   assert.equal(spend.purpose, SPEND_PURPOSE);
   assert.equal(spend.outcome, "written");
-  assert.equal(spend.cost_usd, costOf({ prompt_tokens: 400, completion_tokens: 300 }));
+  assert.equal(spend.cost_usd, costOf({ input_tokens: 400, output_tokens: 300 }));
   assert.match(pollReportLine(r), new RegExp(`^Drafted poll \\(game ${g.id}\\) on "Headline l1" from The Denver Post, 4 choices; \\$\\d+\\.\\d\\d of \\$10\\.00 spent this month\\.$`));
 });
 
@@ -142,7 +140,7 @@ test("no Local story in the last 48 hours: nothing is asked, booked or written, 
   assert.match(pollReportLine(r), /^Local poll: nothing saved, no Local story in the last 48 hours; \$0\.00 of \$10\.00/);
 });
 
-test("a second run on the same story asks OpenAI nothing and saves nothing", async () => {
+test("a second run on the same story asks Claude nothing and saves nothing", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
   await draftLocalPoll(db, { client: ai, now: NOW });
@@ -152,7 +150,7 @@ test("a second run on the same story asks OpenAI nothing and saves nothing", asy
   assert.equal(ai.requests.length, 1);
   assert.equal(db.t.games.length, 1);
   assert.equal(db.t.ai_spend.length, 1);
-  assert.match(pollReportLine(again), /^Local poll: nothing saved, the story "Headline l1" from The Denver Post already has a poll \(game \d+\); OpenAI was not asked/);
+  assert.match(pollReportLine(again), /^Local poll: nothing saved, the story "Headline l1" from The Denver Post already has a poll \(game \d+\); Claude was not asked/);
 });
 
 test("a quiz on the same story, or a poll on another story, does not count as this story's poll", async () => {
@@ -212,32 +210,32 @@ test("over the $10 cap (fact sheets included): no call is made, the booking is c
   assert.match(pollReportLine(r), /STOPPED, the monthly cap is reached \(\$10\.00 of \$10\.00 in 2026-12\); no call was made/);
 });
 
-test("the booking is written before OpenAI is asked, at the worst case", async () => {
+test("the booking is written before Claude is asked, at the worst case", async () => {
   const db = fakeDb({ stories: localSeed() });
   let bookedFirst = null;
   const ai = fakeAI();
-  const create = ai.chat.completions.create;
-  ai.chat.completions.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
+  const create = ai.messages.create;
+  ai.messages.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
   await draftLocalPoll(db, { client: ai, now: NOW });
   assert.equal(bookedFirst, true);
-  assert.ok(pollWorstCaseCost(localSeed()[0]) > costOf({ prompt_tokens: 400, completion_tokens: 300 }));
+  assert.ok(pollWorstCaseCost(localSeed()[0]) > costOf({ input_tokens: 400, output_tokens: 300 }));
   assert.ok(pollWorstCaseCost(localSeed()[0]) < 1);
 });
 
 test("a refused call is not charged and fails the run; a dropped call keeps its worst case", async () => {
   const refused = fakeDb({ stories: localSeed() });
-  const err = new OpenAI.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
+  const err = new Anthropic.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
   const r = await draftLocalPoll(refused, { client: fakeAI(GOOD, { throws: err }), now: NOW });
-  assert.equal(r.failed, "ask OpenAI");
+  assert.equal(r.failed, "ask Claude");
   assert.equal(refused.t.ai_spend[0].outcome, "api_error");
   assert.equal(refused.t.ai_spend[0].cost_usd, 0);
 
   const dropped = fakeDb({ stories: localSeed() });
   const d = await draftLocalPoll(dropped, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
-  assert.equal(d.failed, "ask OpenAI");
+  assert.equal(d.failed, "ask Claude");
   assert.equal(dropped.t.ai_spend[0].outcome, "no_answer");
   assert.equal(dropped.t.ai_spend[0].cost_usd, undefined);
-  assert.match(pollReportLine(d), /A step FAILED \(ask OpenAI\)/);
+  assert.match(pollReportLine(d), /A step FAILED \(ask Claude\)/);
 });
 
 test("an answer that is not JSON, or was cut off, saves nothing and fails", async () => {
@@ -262,7 +260,7 @@ test("a save that does not stick fails the run, never a success line", async () 
   }
 });
 
-test("a failed read or booking stops the run before OpenAI, saying so", async () => {
+test("a failed read or booking stops the run before Claude, saying so", async () => {
   for (const [fail, step] of [[{ "stories:select": true }, "read stories"], [{ "games:select": true }, "read existing poll"], [{ "ai_spend:insert": true }, "book spend"]]) {
     const ai = fakeAI();
     const r = await draftLocalPoll(fakeDb({ stories: localSeed() }, { fail }), { client: ai, now: NOW });
@@ -274,8 +272,8 @@ test("a failed read or booking stops the run before OpenAI, saying so", async ()
 test("no key or no database: the step is off and calls nothing", async () => {
   assert.equal((await draftLocalPoll(null, { client: fakeAI() })).off, "no database (dry run)");
   const r = await draftLocalPoll(fakeDb(), { client: null });
-  assert.equal(r.off, "no OPENAI_API_KEY is set");
-  assert.equal(pollReportLine(r), "Local poll: not run (no OPENAI_API_KEY is set).");
+  assert.equal(r.off, "no ANTHROPIC_API_KEY is set");
+  assert.equal(pollReportLine(r), "Local poll: not run (no ANTHROPIC_API_KEY is set).");
 });
 
 test("nothing returned or reported carries story text or the AI's poll", async () => {

@@ -1,16 +1,16 @@
 /**
- * PressPlay Today — a neutral fact sheet per news event, written by OpenAI (PP-5).
+ * PressPlay Today — a neutral fact sheet per news event, written by Claude (PP-5).
  *
  * WHAT IT DOES: for each event (src/lib/events.js) whose stories have full
- * copy (story_bodies) from two or more outlets, send that copy to OpenAI and
+ * copy (story_bodies) from two or more outlets, send that copy to Claude and
  * store what comes back in the PRIVATE `fact_sheets` table: a list of facts,
  * each naming the outlets that report it, and a list of points where the
  * outlets disagree. No opinion, no loaded wording. The site never reads it;
  * it is the input for drafting games later.
  *
- * ONLY FULL COPY THAT MAY GO TO OPENAI: a story with no stored body, or whose
+ * ONLY FULL COPY THAT MAY GO TO THE AI: a story with no stored body, or whose
  * outlet is not marked sendToAI (data/feeds.json fullCopy; PP-79: the Colorado
- * Sun, KDVR and CPR block OpenAI's crawler, so none is marked) is left out entirely. Headlines and snippets are
+ * Sun, KDVR and CPR block AI crawlers, so none is marked) is left out entirely. Headlines and snippets are
  * not enough to write facts from, and they are not what Dane asked for.
  *
  * THE CHECK FIRST (Dane's choice "A" on PP-4): events.js groups stories by a
@@ -32,7 +32,7 @@
  * The month is the calendar month in UTC.
  *
  * NO REPEAT SPENDING: an event is sent again only when a story has JOINED it
- * since its sheet, or since the last attempt OpenAI answered. Losing stories
+ * since its sheet, or since the last attempt Claude answered. Losing stories
  * (their copy expires from story_bodies after 30 days) is not a change, and a
  * sheet is never replaced by one written from fewer stories. A call that got
  * no answer (it ran out of time, the connection dropped) or whose sheet could
@@ -48,20 +48,16 @@
  * facts. Results and errors carry counts, event keys and story guids only.
  */
 import { createHash } from "node:crypto";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import { moveStory } from "./events.js";
 import { GUID_BATCH } from "./ingest.js";
 import { loadAiAllowedSources } from "./fullCopy.js";
 
+/** The cheapest current Claude model; it answers in a fixed JSON shape (structured outputs). Checked 2026-12-27 (PP-87). */
+export const MODEL = "claude-haiku-5-5";
 /**
- * The cheapest current OpenAI model with fixed JSON answers (Structured
- * Outputs), per https://developers.openai.com/api/docs/models/gpt-6-luna,
- * checked 2026-12-20.
- */
-export const MODEL = "gpt-6-luna";
-/**
- * US dollars per million tokens, OpenAI's list price for MODEL, from
- * https://developers.openai.com/api/docs/pricing, checked 2026-12-20.
+ * US dollars per million tokens, Anthropic's list price for MODEL, checked
+ * 2026-12-27 (https://platform.claude.com/docs/en/about-claude/pricing).
  * A request whose prompt (every input token, cached ones included) is over
  * LONG_PROMPT_TOKENS pays the `long` prices for the WHOLE request, output
  * included.
@@ -69,14 +65,14 @@ export const MODEL = "gpt-6-luna";
 export const PRICE_PER_MTOK = {
   input: 0.1,
   output: 0.5,
-  // Writing the prompt to OpenAI's cache costs more than reading it plain: the
-  // 12-hour write rate is the highest, and organisations without zero-data
-  // retention default to prompt_cache_retention "24h", so writes can happen on
-  // our calls unasked. Priced at that rate (same page, checked 2026-12-20).
-  cacheWrite: 0.25,
-  long: { input: 0.2, output: 0.75, cacheWrite: 0.5 },
+  // Writing the prompt to Anthropic's cache costs more than reading it plain.
+  // It only happens when a request asks for it, and ours never do; bookings
+  // still assume the dearest write (the 1-hour one, twice the input price), so
+  // turning caching on later could not slip past the cap.
+  cacheWrite: 0.2,
+  long: { input: 0.5, output: 2.5, cacheWrite: 1 },
 };
-export const LONG_PROMPT_TOKENS = 272_000;
+export const LONG_PROMPT_TOKENS = 100_000;
 export const MONTHLY_CAP_USD = 10;
 /** Most output tokens (thinking included) one fact sheet may use; part of every booking. */
 export const MAX_OUTPUT_TOKENS = 16000;
@@ -84,13 +80,13 @@ export const MAX_OUTPUT_TOKENS = 16000;
 export const MAX_INPUT_CHARS = 300000;
 /** Events sent per run at most; the time budget below usually allows fewer. */
 export const MAX_EVENTS_PER_RUN = 3;
-/** The longest one call to OpenAI may run before it is stopped. */
+/** The longest one call to Claude may run before it is stopped. */
 export const CALL_LIMIT_MS = 200_000;
-/** How long one run may spend calling OpenAI: inside the route's 300 s, with room to store the result. */
+/** How long one run may spend calling Claude: inside the route's 300 s, with room to store the result. */
 export const RUN_BUDGET_MS = 270_000;
 /** Calls tried for the same stories that got no answer or could not be stored, before the event waits for a new story. */
 export const MAX_UNFINISHED_TRIES = 2;
-/** Outcomes where OpenAI answered and the answer was dealt with: not sent again for the same stories. */
+/** Outcomes where Claude answered and the answer was dealt with: not sent again for the same stories. */
 export const ANSWERED = ["written", "no_sheet", "invalid", "kept_fuller"];
 /** Outcomes where the money may be spent but nothing came of it: tried again, up to MAX_UNFINISHED_TRIES. */
 export const UNFINISHED = ["booked", "no_answer", "write_failed"];
@@ -101,22 +97,24 @@ export const PAGE_ROWS = 1000;
 export const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
 
 /**
- * What a call cost, in dollars, from the token counts OpenAI reports.
- * `prompt_tokens` already includes cached input, which is billed at no more
- * than the input price, so counting it all at the input price is never below
- * the real cost. `completion_tokens` already includes the reasoning tokens
- * (`completion_tokens_details.reasoning_tokens` is a part of it, billed as
- * output), so thinking is paid for here too.
+ * Every input token of a call. Anthropic counts plain input, cache writes and
+ * cache reads apart, so the prompt's real length is the three together.
+ */
+const inputOf = (usage) => (usage?.input_tokens || 0) + (usage?.cache_creation_input_tokens || 0) + (usage?.cache_read_input_tokens || 0);
+
+/**
+ * What a call cost, in dollars, from the token counts Anthropic reports.
+ * Cached input is billed below the input price, so counting it at the input
+ * price is never below the real cost. `output_tokens` already includes the
+ * thinking, billed as output, so thinking is paid for here too.
  */
 export function costOf(usage = {}) {
-  const input = usage?.prompt_tokens || 0;
-  const written = Math.min(input, usage?.prompt_tokens_details?.cache_write_tokens || 0);
-  return priced(input, usage?.completion_tokens || 0, written);
+  return priced(inputOf(usage), usage?.output_tokens || 0, usage?.cache_creation_input_tokens || 0);
 }
 
 /** The ai_spend fields a settled call carries: its real cost and token counts. */
 export function usageRow(usage) {
-  return { cost_usd: costOf(usage), input_tokens: usage?.prompt_tokens ?? null, output_tokens: usage?.completion_tokens ?? null };
+  return { cost_usd: costOf(usage), input_tokens: usage ? inputOf(usage) : null, output_tokens: usage?.output_tokens ?? null };
 }
 
 /**
@@ -134,8 +132,8 @@ export function priced(inputTokens, outputTokens, cacheWriteTokens = 0) {
  * text does not go under one character per token), plus room for the instructions, plus every output token
  * allowed, at the price that count is billed at, with every input token
  * counted as a cache write (the dearest way input is billed). Counting this high matters
- * at LONG_PROMPT_TOKENS: over it the WHOLE request costs more (input
- * doubles, output goes up by half), so a booking that guessed a prompt just under the line would not be the
+ * at LONG_PROMPT_TOKENS: over it the WHOLE request costs five
+ * times as much, so a booking that guessed a prompt just under the line would not be the
  * worst case. Bookings settle to the real cost afterwards, so the margin
  * costs nothing.
  */
@@ -158,7 +156,7 @@ Then, using ONLY the articles in "belongs":
 
 Every id you give must be one of the article ids above.`;
 
-/** The JSON shape OpenAI must answer in (strict structured outputs). */
+/** The JSON shape Claude must answer in (strict structured outputs). */
 export const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -262,45 +260,47 @@ export function readAnswer(answer, stories) {
 }
 
 /**
- * The default way to ask OpenAI: the official SDK, with no automatic retries.
+ * The default way to ask Claude: the official SDK, with no automatic retries.
  * Its own timeout is longer than any call may run, so the call is bounded by
  * the signal askAI passes (CALL_LIMIT_MS), never by the SDK.
  */
-export function aiClient(apiKey = process.env.OPENAI_API_KEY) {
+export function aiClient(apiKey = process.env.ANTHROPIC_API_KEY) {
   if (!apiKey) return null;
-  return new OpenAI({ apiKey, timeout: 600_000, maxRetries: 0 });
+  return new Anthropic({ apiKey, timeout: 600_000, maxRetries: 0 });
 }
 
-/** True when OpenAI itself answered with an error (a 4xx or 5xx), as opposed to a call that timed out or lost its connection. */
-export const isApiError = (err) => err instanceof OpenAI.APIError && typeof err.status === "number";
+/** True when Anthropic itself answered with an error (a 4xx or 5xx), as opposed to a call that timed out or lost its connection. */
+export const isApiError = (err) => err instanceof Anthropic.APIError && typeof err.status === "number";
 
 /**
- * Ask OpenAI for one answer in `schema`'s JSON shape (strict). Reasoning
- * effort is medium unless `effort` says otherwise; `maxTokens` caps the answer AND the thinking. `signal`
- * stops the call at its time limit. Returns OpenAI's reply as it comes.
+ * Ask Claude for one answer in `schema`'s JSON shape. Effort (how much it
+ * thinks) is medium unless `effort` says otherwise; `maxTokens` caps the answer AND the thinking. `signal`
+ * stops the call at its time limit. Returns Claude's reply as it comes.
  */
-export function askAI(client, { system, user, schema, name, maxTokens, signal, effort = "medium" }) {
-  return client.chat.completions.create({
+export function askAI(client, { system, user, schema, maxTokens, signal, effort = "medium" }) {
+  return client.messages.create({
     model: MODEL,
-    max_completion_tokens: maxTokens,
-    reasoning_effort: effort,
-    response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
-    messages: [{ role: "developer", content: system }, { role: "user", content: user }],
+    max_tokens: maxTokens,
+    system,
+    output_config: { effort, format: { type: "json_schema", schema } },
+    messages: [{ role: "user", content: user }],
   }, { signal });
 }
 
 /**
  * The text of a full answer: { text, failure: null }. A refusal, an answer cut
- * off at the output limit, or anything else that is not a full answer is
- * { text: null, failure: "<reason>" }, never text to parse.
+ * off at the output limit, one that missed the JSON shape, or anything else
+ * that is not a full answer is { text: null, failure: "<reason>" }, never text
+ * to parse. Blocks are read by type: a reply can start with thinking.
  */
 export function readReply(reply) {
-  const choice = reply?.choices?.[0];
-  const message = choice?.message;
-  if (message?.refusal) return { text: null, failure: "refused" };
-  if (choice?.finish_reason === "length") return { text: null, failure: "cut off at the output limit" };
-  if (choice?.finish_reason !== "stop" || typeof message?.content !== "string") return { text: null, failure: `no usable answer (finish reason ${choice?.finish_reason ?? "none"})` };
-  return { text: message.content, failure: null };
+  const stop = reply?.stop_reason;
+  if (stop === "refusal") return { text: null, failure: "refused" };
+  if (stop === "max_tokens") return { text: null, failure: "cut off at the output limit" };
+  if (stop === "schema_enforcement_failed") return { text: null, failure: "the answer did not fit the JSON shape" };
+  const text = (reply?.content || []).findLast((b) => b.type === "text")?.text;
+  if (stop !== "end_turn" || typeof text !== "string") return { text: null, failure: `no usable answer (stop reason ${stop ?? "none"})` };
+  return { text, failure: null };
 }
 
 /** True when every guid in `inner` is in `outer`. */
@@ -343,14 +343,14 @@ export async function spentThisMonth(supabase, now = Date.now()) {
  * - its sheet already covers every story in it, or was written from MORE
  *   stories than it now has (copy expired; a thinner sheet never replaces it).
  *   A sheet story since moved to another event does not count for the sheet;
- * - OpenAI already answered for a set of stories that covers every story in it;
+ * - Claude already answered for a set of stories that covers every story in it;
  * - MAX_UNFINISHED_TRIES calls covering every story in it got no answer or
  *   could not be stored (it waits until a new story joins).
  * Only a story joining the event makes it due again; a story leaving does not.
  * Returns [{ key, stories: [{guid, title, source, published_at, body}], set }].
  */
 export async function eventsDue(supabase, aiOk = loadAiAllowedSources()) {
-  // Stored text goes to OpenAI only for outlets marked sendToAI (PP-79); the others are left out.
+  // Stored text goes to Claude only for outlets marked sendToAI (PP-79); the others are left out.
   // With no outlet allowed, nothing is read at all; otherwise only the allowed outlets' rows are fetched,
   // not every stored article (the full text is large and this runs many times a day).
   const names = typeof aiOk[Symbol.iterator] === "function" ? [...aiOk] : null;
@@ -409,7 +409,7 @@ export async function eventsDue(supabase, aiOk = loadAiAllowedSources()) {
 /**
  * The fact-sheet step. Never throws. `client` is anything with
  * chat.completions.create(params, { signal }) (the SDK by default; a
- * stand-in in tests); null means no OPENAI_API_KEY, and the step is
+ * stand-in in tests); null means no ANTHROPIC_API_KEY, and the step is
  * skipped, saying so. `clock` is how the run tells the time for its budget.
  * Returns { off, due, written, noSheet, keptFuller, split, skipped, capped, outOfTime, spent, errors, failed }:
  * - off: null, or why the step did not run at all
@@ -424,7 +424,7 @@ export async function writeFactSheets(supabase, {
 } = {}) {
   const res = { off: null, due: 0, written: 0, noSheet: 0, keptFuller: 0, split: 0, skipped: [], capped: null, outOfTime: 0, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
   const started = clock();
 
   let due;
@@ -486,18 +486,18 @@ export async function writeFactSheets(supabase, {
       return res;
     }
 
-    // 2. Ask OpenAI, stopping the call at its time limit.
+    // 2. Ask Claude, stopping the call at its time limit.
     let reply;
     try {
-      reply = await askAI(client, { system: SYSTEM, user: buildPrompt(ev.stories), schema: SCHEMA, name: "fact_sheet", maxTokens: MAX_OUTPUT_TOKENS, signal: AbortSignal.timeout(callLimitMs) });
+      reply = await askAI(client, { system: SYSTEM, user: buildPrompt(ev.stories), schema: SCHEMA, maxTokens: MAX_OUTPUT_TOKENS, signal: AbortSignal.timeout(callLimitMs) });
     } catch (err) {
       // A refused request (a 4xx or 5xx answer) is not charged. A call that
       // timed out or lost its connection may have been: it keeps its
       // worst-case cost, and counts toward MAX_UNFINISHED_TRIES.
       const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
-      res.failed = res.failed || "ask OpenAI";
+      res.errors.push(`${label} (ask Claude): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+      res.failed = res.failed || "ask Claude";
       continue;
     }
     const usage = usageRow(reply.usage);

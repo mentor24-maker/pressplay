@@ -1,17 +1,17 @@
 /**
  * PressPlay Today — a daily "Fact, Fiction, or Satire" round, drafted by
- * OpenAI from local stories (PP-31).
+ * Claude from local stories (PP-31).
  *
  * WHAT IT DOES: takes the highest-scoring Local stories (category `loc`) of
  * the last LOOKBACK_HOURS (the same pick as the Know Your City quiz,
- * src/lib/localQuiz.js), asks OpenAI to choose REAL_COUNT of them as the real
+ * src/lib/localQuiz.js), asks Claude to choose REAL_COUNT of them as the real
  * headlines and to write one made-up but believable false headline
  * ("fiction") and one clearly-joking headline ("satire"), both set in Denver.
  * All of them are saved to `games` as ONE draft round (type 'satire', status
  * 'draft', payload.local = true). Nothing publishes from a draft: an editor
  * approves it first, on a screen that is a later ticket.
  *
- * REAL HEADLINES ARE THE DATABASE'S: OpenAI names a real headline only by the
+ * REAL HEADLINES ARE THE DATABASE'S: Claude names a real headline only by the
  * guid of a story it was sent. A guid that was not sent, or named twice, is
  * dropped. A kept real headline's text, `source` and `url` are copied from
  * that story's row, never from the AI's text. Fewer than MIN_REAL good real
@@ -22,10 +22,10 @@
  * read them. Real headlines carry `needs_editor_check: false`.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed has no full-copy permission, so
- * OpenAI sees each story's guid, outlet, headline and snippet, as in the quiz.
+ * Claude sees each story's guid, outlet, headline and snippet, as in the quiz.
  *
  * ONE A DAY: if a local satire round was already created today, Mountain time
- * (STORY_TIME_ZONE), the step stops before calling OpenAI. A quiz or poll
+ * (STORY_TIME_ZONE), the step stops before calling Claude. A quiz or poll
  * from today does not count.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets,
@@ -35,7 +35,7 @@
  * cancelled and the step stops. Afterwards the booking settles to the real
  * cost.
  *
- * DRY RUN: asks OpenAI and books the spend like a real run, but saves no game
+ * DRY RUN: asks Claude and books the spend like a real run, but saves no game
  * (its booking settles as 'proposed'), the same as `local-predict --dry`.
  *
  * PRIVACY: nothing here logs or returns story text or the AI's headlines.
@@ -44,10 +44,10 @@
 import { MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
 import { LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
 
-/** Real headlines in a round: OpenAI picks this many; fewer than MIN_REAL good ones saves nothing. */
+/** Real headlines in a round: Claude picks this many; fewer than MIN_REAL good ones saves nothing. */
 export const REAL_COUNT = 3;
 export const MIN_REAL = 2;
-/** Local stories needed before OpenAI is asked at all. */
+/** Local stories needed before Claude is asked at all. */
 export const MIN_STORIES = REAL_COUNT;
 /** Longest invented headline kept, in characters. */
 export const MAX_HEADLINE_CHARS = 200;
@@ -64,7 +64,7 @@ const SYSTEM = `You help build a daily "Fact, Fiction, or Satire" guessing game 
 3. "satire": write ONE headline set in Denver that is clearly a joke, in the style of a satirical news site: absurd enough that a careful reader can tell it is not real news. Gentle humour about the city, its weather, traffic, sports or habits; no jokes at the expense of real people, groups or tragedies.
 Both invented headlines are short, one line, written like a newspaper headline, and different from each other and from the real ones.`;
 
-/** The JSON shape OpenAI must answer in (structured outputs). */
+/** The JSON shape Claude must answer in (structured outputs). */
 export const SATIRE_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -157,13 +157,13 @@ export async function todaysLocalSatire(supabase, now = Date.now()) {
 }
 
 function askModel(client, stories, signal) {
-  return askAI(client, { system: SYSTEM, user: buildSatirePrompt(stories), schema: SATIRE_SCHEMA, name: "local_satire", maxTokens: SATIRE_MAX_OUTPUT_TOKENS, signal });
+  return askAI(client, { system: SYSTEM, user: buildSatirePrompt(stories), schema: SATIRE_SCHEMA, maxTokens: SATIRE_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The local-satire step. Never throws. `client` is anything with
  * chat.completions.create(params, { signal }); null means no
- * OPENAI_API_KEY and the step is off, saying so. `dryRun` asks OpenAI and
+ * ANTHROPIC_API_KEY and the step is off, saying so. `dryRun` asks Claude and
  * books the spend, but saves no game.
  * Returns { off, dryRun, already, stories, drafted, proposed, notDrafted, dropped, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
@@ -182,7 +182,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
     return res;
   };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
 
   // 1. One a day.
   try {
@@ -232,7 +232,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
     return res;
   }
 
-  // 4. Ask OpenAI.
+  // 4. Ask Claude.
   let reply;
   try {
     reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
@@ -241,7 +241,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;
@@ -305,7 +305,7 @@ export function satireReportLine(r) {
   let line;
   if (r.drafted) line = `Local satire drafted: game ${r.drafted.id}, ${r.drafted.real} real and ${r.drafted.invented} invented headlines (invented ones flagged for an editor)`;
   else if (r.proposed) line = `Local satire (dry run): a good round came back, ${r.proposed.real} real and ${r.proposed.invented} invented headlines; nothing saved`;
-  else if (r.already) line = `Local satire: today's is already drafted (game ${r.already}); OpenAI was not asked`;
+  else if (r.already) line = `Local satire: today's is already drafted (game ${r.already}); Claude was not asked`;
   else if (r.capped) line = `Local satire: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Local satire: nothing saved, ${r.notDrafted}`;
   else line = "Local satire: nothing saved";

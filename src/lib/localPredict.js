@@ -3,20 +3,20 @@
  * stories (PP-29).
  *
  * WHAT IT DOES: reads today's stories with category `loc` (today is the
- * calendar day in Mountain time, STORY_TIME_ZONE), and for each asks OpenAI
+ * calendar day in Mountain time, STORY_TIME_ZONE), and for each asks Claude
  * whether it is about a decision that has not happened yet (a council vote, a
- * budget, a ballot measure). If it is, OpenAI drafts one "what happens next?"
+ * budget, a ballot measure). If it is, Claude drafts one "what happens next?"
  * question, two to four options, and the date the answer will be known. A
  * draft that passes the check (checkDraft) is saved to `games` as a
  * `predict` game with status `draft`, for an editor to approve. Nothing here
  * is shown to readers.
  *
- * SKIPPED, NEVER FORCED: a story OpenAI says has no clear upcoming decision
+ * SKIPPED, NEVER FORCED: a story Claude says has no clear upcoming decision
  * gets no question. That answer is remembered (ai_spend outcome
  * `no_decision`), so the story is not paid for again on the next run.
  *
  * NO REPEAT SPENDING: a story that already has a `predict` game is not sent
- * to OpenAI at all. A dry run saves no game, so its drafts are asked again on
+ * to Claude at all. A dry run saves no game, so its drafts are asked again on
  * the real run (on purpose: the real run is what saves them).
  *
  * THE $10 CAP: every call is booked against the SAME monthly cap as fact
@@ -37,7 +37,7 @@ export const MAX_OUTPUT_TOKENS = 2000;
 export const MAX_BODY_CHARS = 20000;
 /** The longest one call may run before it is stopped. */
 export const CALL_LIMIT_MS = 60_000;
-/** How long one cron run may spend calling OpenAI: inside the route's 300 s, with room to save the last draft. */
+/** How long one cron run may spend calling Claude: inside the route's 300 s, with room to save the last draft. */
 export const RUN_BUDGET_MS = 270_000;
 /** Stories sent per run at most. */
 export const MAX_STORIES_PER_RUN = 25;
@@ -60,7 +60,7 @@ If it is one, write:
 - "answer_date": the date the answer will be known, as YYYY-MM-DD. Use the date the article gives; do not invent one.
 - "decision": true.`;
 
-/** The JSON shape OpenAI must answer in (structured outputs). */
+/** The JSON shape Claude must answer in (structured outputs). */
 export const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -177,7 +177,7 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null,
   if (left.length) {
     const bodies = await supabase.from("story_bodies").select("story_guid,body,source").in("story_guid", left.map((s) => s.guid));
     if (bodies.error) throw new Error(`read story bodies: ${bodies.error.message}`);
-    // Stored text goes to OpenAI only for outlets marked sendToAI (PP-79); the rest stay headline and snippet only.
+    // Stored text goes to Claude only for outlets marked sendToAI (PP-79); the rest stay headline and snippet only.
     const bodyBy = new Map((bodies.data || []).filter((b) => aiOk.has(b.source)).map((b) => [b.story_guid, b.body]));
     for (const s of left) s.body = bodyBy.get(s.guid) || "";
   }
@@ -185,17 +185,17 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null,
 }
 
 function askModel(client, prompt, signal) {
-  return askAI(client, { system: SYSTEM, user: prompt, schema: SCHEMA, name: "local_predict", maxTokens: MAX_OUTPUT_TOKENS, signal, effort: "low" });
+  return askAI(client, { system: SYSTEM, user: prompt, schema: SCHEMA, maxTokens: MAX_OUTPUT_TOKENS, signal, effort: "low" });
 }
 
 /**
- * The step. Never throws. `dryRun` asks OpenAI and books the spend but saves
+ * The step. Never throws. `dryRun` asks Claude and books the spend but saves
  * no game. Returns { off, found, drafts, saved, noDecision, invalid,
  * alreadyDrafted, capped, spent, errors, failed }:
  * - drafts: [{ guid, source, url, question, options, answer_date, gameId }]
  * - invalid: drafts that failed the check (or an unreadable answer)
  * - alreadyDrafted: stories with a predict game already (no call made);
- *   alreadyNoDecision: stories OpenAI already said have no decision (no call)
+ *   alreadyNoDecision: stories Claude already said have no decision (no call)
  * - outOfTime: stories left because a whole call no longer fitted in `budgetMs` (also counted in `left`)
  * - capped: null, or { month, spent, cap } when the cap stopped the run
  * - failed: the name of the step that did not work, else null
@@ -206,7 +206,7 @@ export async function draftPredictions(supabase, {
 } = {}) {
   const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
   const today = dateIn(now);
   const started = clock();
 
@@ -264,15 +264,15 @@ export async function draftPredictions(supabase, {
     }
     res.spent = spent;
 
-    // 2. Ask OpenAI.
+    // 2. Ask Claude.
     let reply;
     try {
       reply = await askModel(client, prompt, AbortSignal.timeout(callLimitMs));
     } catch (err) {
       const answered = isApiError(err);
       await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
-      res.errors.push(`${label} (ask OpenAI): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
-      res.failed = res.failed || "ask OpenAI";
+      res.errors.push(`${label} (ask Claude): ${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+      res.failed = res.failed || "ask Claude";
       continue;
     }
     const usage = usageRow(reply.usage);

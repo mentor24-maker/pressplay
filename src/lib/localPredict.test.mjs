@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   draftPredictions as draftPredictionsReal, storiesToAsk as storiesToAskReal, checkDraft, report, dateIn, dayStartIn, isRealDate, buildPrompt, worstCaseCost,
   SCHEMA, PURPOSE, MAX_BODY_CHARS,
 } from "./localPredict.js";
 
-// Existing tests assume every outlet may be sent to OpenAI; the sendToAI filter (PP-79) is tested on its own below.
+// Existing tests assume every outlet may be sent to Claude; the sendToAI filter (PP-79) is tested on its own below.
 const everyOutlet = { has: () => true };
 const draftPredictions = (db, opts = {}) => draftPredictionsReal(db, { aiOk: everyOutlet, ...opts });
 const storiesToAsk = (db, now, opts = {}) => storiesToAskReal(db, now, { aiOk: everyOutlet, ...opts });
@@ -85,19 +85,17 @@ function seed() {
 const DRAFT = { decision: true, question: "Will the council pass the rent cap on Dec 14?", options: ["Passes", "Fails", "Postponed"], answer_date: "2026-12-14" };
 const NONE = { decision: false, question: "", options: [], answer_date: "" };
 
-/** A stand-in OpenAI: answers per story (by headline in the prompt), counting requests. */
-function fakeAI(answerFor = (p) => (p.includes("rent cap") ? DRAFT : NONE), { usage = { prompt_tokens: 800, completion_tokens: 120 }, stop = "stop", throws = null, refusal = null } = {}) {
+/** A stand-in Claude: answers per story (by headline in the prompt), counting requests. */
+function fakeAI(answerFor = (p) => (p.includes("rent cap") ? DRAFT : NONE), { usage = { input_tokens: 800, output_tokens: 120 }, stop = "end_turn", throws = null, refusal = null } = {}) {
   const requests = [];
   return {
     requests,
-    chat: {
-      completions: {
-        create: async (params) => {
-          requests.push(params);
-          if (throws) throw throws;
-          const a = answerFor(params.messages[1].content);
-          return { usage, choices: [{ finish_reason: stop, message: refusal ? { content: null, refusal } : { content: typeof a === "string" ? a : JSON.stringify(a) } }] };
-        },
+    messages: {
+      create: async (params) => {
+        requests.push(params);
+        if (throws) throw throws;
+        const a = answerFor(params.messages[0].content);
+        return { usage, stop_reason: refusal ? "refusal" : stop, content: refusal ? [] : [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: typeof a === "string" ? a : JSON.stringify(a) }] };
       },
     },
   };
@@ -111,7 +109,7 @@ test("picking: only today's Local stories (Mountain day), none from yesterday, o
   assert.ok(stories.every((s) => s.body.includes(BODY_SECRET)), "full copy is attached when stored");
 });
 
-test("picking: stored text from an outlet not marked sendToAI never reaches OpenAI (PP-79)", async () => {
+test("picking: stored text from an outlet not marked sendToAI never reaches Claude (PP-79)", async () => {
   const db = seed();
   const none = await storiesToAskReal(fakeDb(db), NOW, { aiOk: new Set() });
   assert.ok(none.stories.length > 0);
@@ -132,7 +130,7 @@ test("picking: a story with no full copy is sent with its snippet", async () => 
   s.story_bodies = [];
   const ai = fakeAI();
   await draftPredictions(fakeDb(s), { client: ai, now: NOW, dryRun: true });
-  assert.ok(ai.requests.some((r) => r.messages[1].content.includes("snippet vote")));
+  assert.ok(ai.requests.some((r) => r.messages[0].content.includes("snippet vote")));
 });
 
 // ── the draft check ──────────────────────────────────────────────────────
@@ -187,12 +185,12 @@ test("a real run saves one predict draft per story with an upcoming decision, wi
 
   // The request: the fact sheets' model, the JSON schema.
   assert.equal(ai.requests[0].model, MODEL);
-  assert.deepEqual(ai.requests[0].response_format.json_schema.schema, SCHEMA);
-  assert.equal(ai.requests[0].response_format.json_schema.strict, true);
+  assert.deepEqual(ai.requests[0].output_config.format.schema, SCHEMA);
+  assert.equal(ai.requests[0].output_config.format.type, "json_schema");
 
   // Spend: every call booked under the shared cap, settled at its real cost.
   assert.equal(db.t.ai_spend.length, 2);
-  assert.ok(db.t.ai_spend.every((x) => x.purpose === PURPOSE && x.month === "2026-12" && x.cost_usd === costOf({ prompt_tokens: 800, completion_tokens: 120 })));
+  assert.ok(db.t.ai_spend.every((x) => x.purpose === PURPOSE && x.month === "2026-12" && x.cost_usd === costOf({ input_tokens: 800, output_tokens: 120 })));
   assert.deepEqual(db.t.ai_spend.map((x) => x.outcome).sort(), ["drafted", "no_decision"]);
 });
 
@@ -216,7 +214,7 @@ test("a draft that fails the check is skipped and counted, not saved", async () 
 test("an unreadable or cut-off reply is invalid, not a decision", async () => {
   const r1 = await draftPredictions(fakeDb(seed()), { client: fakeAI(() => "not json"), now: NOW });
   assert.equal(r1.invalid, 2);
-  const r2 = await draftPredictions(fakeDb(seed()), { client: fakeAI(undefined, { stop: "length" }), now: NOW });
+  const r2 = await draftPredictions(fakeDb(seed()), { client: fakeAI(undefined, { stop: "max_tokens" }), now: NOW });
   assert.equal(r2.invalid, 2);
 });
 
@@ -243,7 +241,7 @@ test("running twice adds no second draft, and makes no second call for the draft
   assert.equal(first.saved, 1);
   const callsBefore = ai.requests.length;
   const again = await draftPredictions(db, { client: ai, now: NOW });
-  assert.equal(ai.requests.length, callsBefore, "no OpenAI call on the second run");
+  assert.equal(ai.requests.length, callsBefore, "no Claude call on the second run");
   assert.equal(again.saved, 0);
   assert.equal(again.alreadyDrafted, 1);
   assert.equal(again.alreadyNoDecision, 1);
@@ -281,7 +279,7 @@ test("the cap is shared with fact sheets and checked before every call", async (
   // Just enough room for one call's worst case.
   s.ai_spend = [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 0, cost_usd: MONTHLY_CAP_USD - worstCaseCost(first) * 1.5, outcome: "written" }];
   s.story_bodies = [];
-  const ai = fakeAI(() => DRAFT, { usage: { prompt_tokens: 400000, completion_tokens: 2000 } }); // first call costs a lot
+  const ai = fakeAI(() => DRAFT, { usage: { input_tokens: 400000, output_tokens: 2000 } }); // first call costs a lot
   const r = await draftPredictions(fakeDb(s), { client: ai, now: NOW });
   assert.equal(ai.requests.length, 1);
   assert.ok(r.capped);
@@ -300,9 +298,9 @@ test("a failed database step says so", async () => {
 
 test("an API error is not charged; a lost connection keeps its worst-case booking", async () => {
   const db = fakeDb(seed());
-  const err = new OpenAI.APIError(500, { message: "server" }, "server", new Headers());
+  const err = new Anthropic.APIError(500, { message: "server" }, "server", new Headers());
   const r = await draftPredictions(db, { client: fakeAI(undefined, { throws: err }), now: NOW });
-  assert.equal(r.failed, "ask OpenAI");
+  assert.equal(r.failed, "ask Claude");
   assert.ok(db.t.ai_spend.every((x) => x.outcome === "api_error" && x.cost_usd === 0));
   const db2 = fakeDb(seed());
   await draftPredictions(db2, { client: fakeAI(undefined, { throws: new Error("socket") }), now: NOW });
@@ -311,7 +309,7 @@ test("an API error is not charged; a lost connection keeps its worst-case bookin
 
 test("without an API key or a database, the step does not run and says why", async () => {
   assert.match((await draftPredictions(null, { client: fakeAI() })).off, /no database/);
-  assert.match((await draftPredictions(fakeDb(seed()), { client: null })).off, /OPENAI_API_KEY/);
+  assert.match((await draftPredictions(fakeDb(seed()), { client: null })).off, /ANTHROPIC_API_KEY/);
 });
 
 test("article text never appears in the result, the report or the errors", async () => {

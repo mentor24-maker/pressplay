@@ -25,10 +25,10 @@ test("only the outlets Dane chose (PP-79) have full copy on", async () => {
   for (const f of feeds) assert.equal(fullCopyPolicy(f).problem, null, `${f.name} full copy setting is valid`);
 });
 
-test("no outlet's stored text goes to OpenAI unless it says sendToAI (PP-79)", async () => {
+test("no outlet's stored text goes to Claude unless it says sendToAI (PP-79)", async () => {
   const { readFile } = await import("node:fs/promises");
   const { feeds } = JSON.parse(await readFile(new URL("../../data/feeds.json", import.meta.url), "utf8"));
-  assert.equal(aiAllowedSources(feeds).size, 0, "the three Denver outlets block OpenAI's crawler");
+  assert.equal(aiAllowedSources(feeds).size, 0, "the three Denver outlets block AI crawlers");
   const f = { name: "X", fullCopy: { allowed: true, method: "feed", sendToAI: true } };
   assert.deepEqual([...aiAllowedSources([f])], ["X"]);
   assert.equal(aiAllowedSources([{ name: "Y", fullCopy: { allowed: true, method: "feed" } }]).size, 0);

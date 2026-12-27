@@ -1,22 +1,22 @@
 /**
- * PressPlay Today — a daily "Community Pulse" poll, drafted by OpenAI from
+ * PressPlay Today — a daily "Community Pulse" poll, drafted by Claude from
  * the day's top Local story (PP-30).
  *
  * WHAT IT DOES: picks the highest-scoring Local story (category `loc`) of the
- * last LOOKBACK_HOURS (ties go to the newest), asks OpenAI for ONE neutral
+ * last LOOKBACK_HOURS (ties go to the newest), asks Claude for ONE neutral
  * opinion question with 3 or 4 balanced choices, and saves it to `games` as a
  * draft poll (type 'poll', status 'draft'). Nothing publishes from a draft: an
  * editor approves it first, on a screen that is a later ticket.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed (The Denver Post) has not given
- * full-copy permission (data/feeds.json), so OpenAI sees the story's
+ * full-copy permission (data/feeds.json), so Claude sees the story's
  * headline, snippet and outlet only.
  *
  * REAL LINKS ONLY: the poll's headline, source and url are copied from the
  * story's row in the database, never from the AI's text.
  *
  * ONCE PER STORY: if a poll already exists for the picked story, the step
- * stops before calling OpenAI.
+ * stops before calling Claude.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend`
@@ -60,7 +60,7 @@ ${NEUTRALITY_RULES.map((r) => `- ${r}`).join("\n")}
 - Stick to what the headline and snippet say; add no facts from elsewhere.
 - Every choice is different from the others; no "other" or "don't know" choice.`;
 
-/** The JSON shape OpenAI must answer in (structured outputs). */
+/** The JSON shape Claude must answer in (structured outputs). */
 export const POLL_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -135,13 +135,13 @@ export async function pollForStory(supabase, storyId) {
 }
 
 function askModel(client, story, signal) {
-  return askAI(client, { system: POLL_SYSTEM, user: buildPollPrompt(story), schema: POLL_SCHEMA, name: "local_poll", maxTokens: POLL_MAX_OUTPUT_TOKENS, signal });
+  return askAI(client, { system: POLL_SYSTEM, user: buildPollPrompt(story), schema: POLL_SCHEMA, maxTokens: POLL_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The local-poll step. Never throws. `client` is anything with
  * chat.completions.create(params, { signal }); null means no
- * OPENAI_API_KEY and the step is off, saying so.
+ * ANTHROPIC_API_KEY and the step is off, saying so.
  * Returns { off, story, already, noStory, drafted, refused, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - story: null, or { id, headline, source } of the picked story
@@ -160,7 +160,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
 
   // 1. The story.
   let story;
@@ -206,7 +206,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
     return res;
   }
 
-  // 4. Ask OpenAI.
+  // 4. Ask Claude.
   let reply;
   try {
     reply = await askModel(client, story, AbortSignal.timeout(callLimitMs));
@@ -215,7 +215,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;
@@ -267,7 +267,7 @@ export function pollReportLine(r) {
   const on = r.story ? ` on "${r.story.headline}" from ${r.story.source}` : "";
   let line;
   if (r.drafted) line = `Drafted poll (game ${r.drafted.id})${on}, ${r.drafted.choices} choices`;
-  else if (r.already) line = `Local poll: nothing saved, the story${on.replace(/^ on/, "")} already has a poll (game ${r.already}); OpenAI was not asked`;
+  else if (r.already) line = `Local poll: nothing saved, the story${on.replace(/^ on/, "")} already has a poll (game ${r.already}); Claude was not asked`;
   else if (r.noStory) line = `Local poll: nothing saved, no Local story in the last ${LOOKBACK_HOURS} hours`;
   else if (r.capped) line = `Local poll: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.refused) line = `Local poll: nothing saved, the AI's answer was refused (${r.refused})`;

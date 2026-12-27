@@ -1,15 +1,15 @@
 /**
- * PressPlay Today — a daily "Know Your City" quiz, drafted by OpenAI from
+ * PressPlay Today — a daily "Know Your City" quiz, drafted by Claude from
  * local stories (PP-28).
  *
  * WHAT IT DOES: takes the highest-scoring Local stories (category `loc`) of
- * the last LOOKBACK_HOURS, asks OpenAI for 3 to 5 multiple-choice questions,
+ * the last LOOKBACK_HOURS, asks Claude for 3 to 5 multiple-choice questions,
  * and saves them to `games` as ONE draft quiz (type 'quiz', status 'draft',
  * payload.local = true). Nothing publishes from a draft: an editor approves
  * it first, on a screen that is a later ticket.
  *
  * HEADLINE AND SNIPPET ONLY: the Local feed (The Denver Post) has not given
- * full-copy permission (data/feeds.json), so OpenAI sees each story's
+ * full-copy permission (data/feeds.json), so Claude sees each story's
  * headline, snippet, source and guid, and is told to ask only what those
  * themselves answer.
  *
@@ -20,7 +20,7 @@
  * MIN_QUESTIONS good questions: nothing is saved.
  *
  * ONE A DAY: if a local quiz was already created today, Mountain time
- * (STORY_TIME_ZONE), the step stops before calling OpenAI.
+ * (STORY_TIME_ZONE), the step stops before calling Claude.
  *
  * THE $10 CAP: the same rule and the same monthly total as the fact sheets
  * (src/lib/factSheets.js): the call is booked in `ai_spend`
@@ -40,7 +40,7 @@ import { STORY_TIME_ZONE } from "./storyTime.js";
 
 export const LOCAL_CATEGORY = "loc";
 export const LOOKBACK_HOURS = 48;
-/** Stories sent to OpenAI at most, highest score first. */
+/** Stories sent to Claude at most, highest score first. */
 export const MAX_STORIES = 10;
 export const MIN_QUESTIONS = 3;
 export const MAX_QUESTIONS = 5;
@@ -59,7 +59,7 @@ Write between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions. Each question:
 - is neutral: no opinion, no loaded or emotive words, no jokes at anyone's expense.
 Use a different story for each question where you can.`;
 
-/** The JSON shape OpenAI must answer in (structured outputs). */
+/** The JSON shape Claude must answer in (structured outputs). */
 export const QUIZ_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -166,13 +166,13 @@ export async function todaysLocalQuiz(supabase, now = Date.now()) {
 }
 
 function askModel(client, stories, signal) {
-  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, name: "local_quiz", maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
+  return askAI(client, { system: SYSTEM, user: buildQuizPrompt(stories), schema: QUIZ_SCHEMA, maxTokens: QUIZ_MAX_OUTPUT_TOKENS, signal });
 }
 
 /**
  * The local-quiz step. Never throws. `client` is anything with
  * chat.completions.create(params, { signal }); null means no
- * OPENAI_API_KEY and the step is off, saying so.
+ * ANTHROPIC_API_KEY and the step is off, saying so.
  * Returns { off, already, stories, drafted, notDrafted, dropped, spent, capped, errors, failed }:
  * - off: null, or why the step did not run at all
  * - already: null, or the id of today's local quiz (nothing was asked)
@@ -189,7 +189,7 @@ export async function draftLocalQuiz(supabase, { client = aiClient(), now = Date
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
-  if (!client) { res.off = "no OPENAI_API_KEY is set"; return res; }
+  if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
 
   // 1. One a day.
   try {
@@ -239,7 +239,7 @@ export async function draftLocalQuiz(supabase, { client = aiClient(), now = Date
     return res;
   }
 
-  // 4. Ask OpenAI.
+  // 4. Ask Claude.
   let reply;
   try {
     reply = await askModel(client, stories, AbortSignal.timeout(callLimitMs));
@@ -248,7 +248,7 @@ export async function draftLocalQuiz(supabase, { client = aiClient(), now = Date
     const answered = isApiError(err);
     await settle(answered ? { cost_usd: 0, outcome: "api_error" } : { outcome: "no_answer" });
     if (answered) res.spent = spent - booking.reserved_usd;
-    return fail("ask OpenAI", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
+    return fail("ask Claude", `${answered ? `API error ${err.status}` : "no answer"} — ${err.constructor?.name ?? err.name}`);
   }
   const usage = usageRow(reply.usage);
   const cost = usage.cost_usd;
@@ -299,7 +299,7 @@ export function quizReportLine(r) {
   if (r.off) return `Local quiz: not run (${r.off}).`;
   let line;
   if (r.drafted) line = `Local quiz drafted: game ${r.drafted.id}, ${r.drafted.questions} questions`;
-  else if (r.already) line = `Local quiz: today's is already drafted (game ${r.already}); OpenAI was not asked`;
+  else if (r.already) line = `Local quiz: today's is already drafted (game ${r.already}); Claude was not asked`;
   else if (r.capped) line = `Local quiz: STOPPED, the monthly cap is reached (${money(r.capped.spent)} of ${money(r.capped.cap)} in ${r.capped.month}); no call was made`;
   else if (r.notDrafted) line = `Local quiz: nothing saved, ${r.notDrafted}`;
   else line = "Local quiz: nothing saved";
