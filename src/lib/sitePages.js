@@ -35,7 +35,7 @@ export const HEADLINES_MAX = 10;
 export const RESERVED_SLUGS = [
   "admin", "api", "login", "register", "logout", "signin", "signup", "account", "profile",
   "games", "know-your-city", "fact-fiction-satire", "what-happens-next", "daily-news-quiz",
-  "icon", "apple-icon", "favicon", "robots", "sitemap", "manifest", "_next", "static", "public",
+  "icon", "apple-icon", "favicon", "robots", "sitemap", "manifest", "_next", "static", "public", "newspaper-demo",
 ];
 
 const COLUMNS = "id,slug,title,status,blocks,published_at,created_at,updated_at";

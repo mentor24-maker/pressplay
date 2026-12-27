@@ -2,7 +2,7 @@
 /** The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end. */
 import { useState } from "react";
 
-export default function KnowYourCityGame({ questions, name = "Know Your City" }) {
+export default function KnowYourCityGame({ questions, name = "Know Your City", closingLine }) {
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [score, setScore] = useState(0);
@@ -12,7 +12,9 @@ export default function KnowYourCityGame({ questions, name = "Know Your City" })
     return (
       <div className="story game">
         <h3>You got {score} of {questions.length}.</h3>
-        <p className="snippet">A new {name} comes out each day.</p>
+        {closingLine === undefined
+          ? <p className="snippet">A new {name} comes out each day.</p>
+          : closingLine ? <p className="snippet">{closingLine}</p> : null}
         <p style={{ marginTop: 12 }}>
           <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>Play again</button>
         </p>
@@ -43,7 +45,9 @@ export default function KnowYourCityGame({ questions, name = "Know Your City" })
       {answered && (
         <div className="reveal">
           <p><strong>{picked === q.answer ? "Correct." : "Not quite."}</strong> {q.explanation}</p>
-          {q.url && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
+          {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
+          {q.url?.startsWith("#") && <p><a href={q.url}>See it in the story</a></p>}
+          {q.url && !q.url.startsWith("#") && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>
             <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); }}>
               {index + 1 < questions.length ? "Next question" : "See my score"}
