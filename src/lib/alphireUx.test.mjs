@@ -206,6 +206,14 @@ test("no border is light grey: every outline and dividing line reaches 4.5 to 1 
   assert.deepEqual(pale, [], `borders too pale: ${pale.join("; ")}`);
 });
 
+test("an admin <hr> is drawn dark: a screen that uses one needs the admin.css rule that styles it (Alphire UX 2.7)", () => {
+  const users = filesUnder(adminDir).filter((f) => /\.jsx$/.test(f) && /<hr[\s/>]/.test(readFileSync(f, "utf8")));
+  if (!users.length) return;
+  const rule = withoutComments(adminCss).match(/\.alphire-admin hr[^{]*\{([^}]*)\}/);
+  assert.ok(rule, `${users.map((f) => f.slice(adminDir.length + 1)).join(", ")} draws an <hr> but admin.css has no ".alphire-admin hr" rule, so the browser paints it pale grey`);
+  assert.match(rule[1], /border-top:\s*1px solid var\(--border-strong\)/, "the <hr> rule must draw a --border-strong line");
+});
+
 test("the contrast check itself measures correctly", () => {
   assert.ok(Math.abs(contrast("#ffffff", "#000000") - 21) < 0.01);
   assert.ok(Math.abs(contrast("#165DFF", "#E9EEFF") - 4.49) < 0.05, "the known too-pale pair stays under 4.5");

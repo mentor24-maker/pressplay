@@ -128,6 +128,11 @@
   min-width: 0;
 }
 
+/* A plain dividing line (<hr>) is drawn dark like every other border (Alphire UX 2.7); the browser's own grey is too pale. The page preview shows public content, which keeps its own look. */
+.alphire-admin hr:not(.public-look *) {
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
 /* Tables (Alphire UX 8.1 to 8.5, PP-84). One look: a navy heading row that stays put while the rows scroll, in a wrap that scrolls inside itself both ways, so the page never moves sideways and the message strip stays on screen (PP-82). */
 .alphire-admin .table-wrap {
   max-width: 100%;
