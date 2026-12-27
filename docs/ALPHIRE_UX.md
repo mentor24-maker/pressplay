@@ -50,7 +50,7 @@ Also:
   into the admin (`h1`, `.sub`, links, `.btn`, `.story`, `.chip`, `.meta`,
   `.setup`, the focus ring), `admin.css` overrides it inside the admin class.
 - No colour is typed into a file under `src/app/admin/` outside the look block;
-  use a name (`var(--border-light)`).
+  use a name (`var(--border-strong)`).
 
 ### Darker shades, for readable text
 
@@ -66,6 +66,15 @@ public site:
 
 Save is still a green and Delete still a red, so their meaning holds. The main
 action is PressPlay's blue and the table heading its navy.
+
+### Dark borders (PP-91)
+
+Alphire UX 2.7: no light grey borders. Every outline and dividing line in the
+admin is `--border-strong`, PressPlay's slate (`--muted`, `#536272`), including
+on a disabled button. A plain button's border turns navy on hover and a box's
+on focus. There is no paler border value. A filled button's edge is its own
+fill, the blue mark beside the open page in the menu is a selection mark (4.49
+to 1 on its pale blue), and the page preview keeps the public site's lines.
 
 ## Public content inside the admin
 
@@ -126,6 +135,7 @@ result of its own (a test fails if one does).
 - the recorded shared values no longer match the fingerprint below,
 - a look name has no value, or a shared name sits in the look block,
 - a text colour on its background is under 4.5 to 1 (the failure names the pair),
+- a border or dividing line is under 4.5 to 1 on any admin background (PP-91),
 - a rule in `admin.css` does not start with `.alphire-admin`,
 - a colour is typed into a file under `src/app/admin/` outside the look block,
 - an admin file carries a `style` attribute, or `admin.css` uses `!important`, `opacity` or `@media` (PP-85),
@@ -155,6 +165,7 @@ The audit of every admin screen against sections 0 to 10 of the rulebook. **Met*
 | 2.4 | Met | Every text and background pair is 4.5 to 1 or better; darker blue and green used where the brand colour is too pale (table above) | alphireUx.test (contrast check) |
 | 2.5 | Exception | The font is PressPlay's own, Inter, not Alphire's system font (0.3) | alphireUx.test (look names) |
 | 2.6 | Met | PressPlay's own names (`--blue-deep` etc.) are in the look block | alphireUx.test |
+| 2.7 | Met | Every border and dividing line is `--border-strong`, `#536272`, at least 4.5 to 1 on every admin background (PP-91) | alphireUx.test (no border is light grey); looked at in a browser |
 | 3.1, 3.2 | Met | Every button takes `btn` plus one kind | alphireUx.test (button kinds, colours) |
 | 3.3, 3.4 | Met | Two heights and the shared shape, set once in admin.css; every worded button in a table row is `btn-sm` (Hide, Unhide, Block, Unblock, Change) | alphireUx.test (four kinds and two sizes) |
 | 3.5 | Met | Disabled is a colour; no `opacity` | alphireUx.test (no opacity) |
@@ -207,7 +218,7 @@ How it was audited: every rule above was read against the code of each screen li
 
 ## Recorded version
 
-- alphire-ux commit: `648c593cd33138be1b38d6eaa78cfc1c0d451b41`
+- alphire-ux commit: `645b647abfc026788b9220ad39cb2d42da56ae8b`
 - SHA-256 of the shared values: `28cdbcdb4f4adce3aba5e7020130406829c1603a11b9fbd6aae36280e34d3452`
 
 The SHA-256 is of the lines `name: value;` (one per shared value, in the order
