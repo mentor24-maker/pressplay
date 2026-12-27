@@ -133,25 +133,6 @@ export default async function AdminDashboard() {
       </div>
 
       <div className="pod-grid">
-        {ai && (
-          <section className="pod">
-            <h2>AI Spend This Month</h2>
-            {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
-              <>
-                <p className="pod-figure">${ai.spent.toFixed(2)}</p>
-                <p className="pod-note">of ${MONTHLY_CAP_USD.toFixed(2)} spent ({pct}%)</p>
-                <progress className="pod-bar" max="100" value={Math.min(100, Math.max(0, pct))} aria-label={`${pct}% of the monthly cap spent`}>{pct}%</progress>
-                <dl className="pod-facts">
-                  <div><dt>{ai.calls === 1 ? "call" : "calls"}</dt><dd>{ai.calls}</dd></div>
-                  <div><dt>over the cap</dt><dd>{ai.overCap}</dd></div>
-                  <div><dt>ended with an error</dt><dd>{ai.errors}</dd></div>
-                </dl>
-                <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
-              </>
-            )}
-          </section>
-        )}
-
         {runs && (
           <section className="pod">
             <h2>Game Drafters Today</h2>
@@ -177,24 +158,48 @@ export default async function AdminDashboard() {
           </section>
         )}
 
-        {tables && (
-          <section className="pod">
-            <h2>Setup Check</h2>
-            <ul className="pod-list">
-              {checkSetup(process.env).map((k) => (
-                <li key={k.name}>
-                  <code>{k.name}</code>
-                  {k.set ? <span className="pod-state pod-state-ok">set</span> : <strong className="text-error">missing: {k.breaks}</strong>}
-                </li>
-              ))}
-              {tables.map((t) => (
-                <li key={t.table}>
-                  <span><code>{t.table}</code> table</span>
-                  {t.error ? <strong className="text-error">could not be read: {t.error.hint || t.error.message}</strong> : <span className="pod-state pod-state-ok">can be read</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
+        {(ai || tables) && (
+          <div className="pod-stack">
+            {ai && (
+              <section className="pod">
+                <h2>AI Spend This Month</h2>
+                {ai.error ? <Failed what="the AI spend" error={ai.error} /> : (
+                  <>
+                    <p className="pod-figure">${ai.spent.toFixed(2)}</p>
+                    <p className="pod-note">of ${MONTHLY_CAP_USD.toFixed(2)} spent ({pct}%)</p>
+                    <progress className="pod-bar" max="100" value={Math.min(100, Math.max(0, pct))} aria-label={`${pct}% of the monthly cap spent`}>{pct}%</progress>
+                    <dl className="pod-facts">
+                      <div><dt>{ai.calls === 1 ? "call" : "calls"}</dt><dd>{ai.calls}</dd></div>
+                      <div><dt>over the cap</dt><dd>{ai.overCap}</dd></div>
+                      <div><dt>ended with an error</dt><dd>{ai.errors}</dd></div>
+                    </dl>
+                    <p className="sub">Counting {ai.month}, the calendar month in UTC: the cap resets at 00:00 UTC on the 1st, which is 5 pm the evening before in Mountain time. A call still running counts at its worst-case booking until it finishes.</p>
+                  </>
+                )}
+              </section>
+            )}
+
+            {tables && (
+              <section className="pod">
+                <h2>Setup Check</h2>
+                <ul className="pod-list">
+                  {checkSetup(process.env).map((k) => (
+                    <li key={k.name}>
+                      <code>{k.name}</code>
+                      {k.set ? <span className="pod-state pod-state-ok">set</span> : <strong className="text-error">missing: {k.breaks}</strong>}
+                    </li>
+                  ))}
+                  {tables.map((t) => (
+                    <li key={t.table}>
+                      <span><code>{t.table}</code> table</span>
+                      {t.error ? <strong className="text-error">could not be read: {t.error.hint || t.error.message}</strong> : <span className="pod-state pod-state-ok">can be read</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+          </div>
         )}
 
         <section className="pod pod-wide">
@@ -203,6 +208,7 @@ export default async function AdminDashboard() {
             {pages.map((p) => (
               <li key={p.slug}>
                 <Link href={p.href}>{p.name}</Link>
+                {p.playing && <span className="pod-state pod-state-ok">playing</span>}
                 {p.error ? <strong className="text-error">Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
                   : p.playing ? (
                     <span className="pod-detail">

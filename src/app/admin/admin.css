@@ -595,6 +595,11 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   align-items: start;
 }
+.alphire-admin .pod-stack {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
 .alphire-admin .pod {
   min-width: 0;
   background: linear-gradient(135deg, var(--pod-from), var(--pod-to));
