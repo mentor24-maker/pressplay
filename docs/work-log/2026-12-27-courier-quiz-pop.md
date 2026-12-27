@@ -1,4 +1,4 @@
-## 2026-12-27 — Make the Courier Quiz pop: a royal blue border, rounded corners and a very pale blue background (#PRNUM)
+## 2026-12-27 — Make the Courier Quiz pop: a royal blue border, rounded corners and a very pale blue background (#89)
 
 The quiz on the sample newspaper page looked like part of the article. It now sits in its own panel with a 1px royal blue border, 25px corners and a very pale blue background, so it stands out from the story above it.
 
