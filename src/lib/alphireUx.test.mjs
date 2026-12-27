@@ -67,6 +67,8 @@ export const LOOK_NAMES = [
   "--table-head-ink",
   "--table-filter-bg",
   "--table-filter-ink",
+  "--pod-from",
+  "--pod-to",
   "--radius-sm",
   "--radius-input",
   "--radius-btn",
@@ -85,7 +87,10 @@ export const TEXT_PAIRS = [
   ["--btn-secondary-ink", "--btn-secondary-bg"], ["--btn-secondary-ink", "--btn-secondary-hover-bg"],
   ["--status-ok-ink", "--status-ok-bg"], ["--status-warn-ink", "--status-warn-bg"],
   ["--table-head-ink", "--table-head-bg"], ["--table-filter-ink", "--table-filter-bg"],
-  ["--message-success", "--bg-surface"], ["--message-error", "--bg-surface"], ["--message-info", "--bg-surface"],
+  ["--ink-primary", "--pod-from"], ["--ink-primary", "--pod-to"], ["--ink-secondary", "--pod-from"], ["--ink-secondary", "--pod-to"],
+  ["--link-ink", "--pod-from"], ["--link-ink", "--pod-to"], ["--ink-error", "--pod-from"], ["--ink-error", "--pod-to"],
+  ["--border-strong", "--pod-from"], ["--border-strong", "--pod-to"],
+  ["--ink-primary", "--bg-hover"], ["--message-success", "--bg-surface"], ["--message-error", "--bg-surface"], ["--message-info", "--bg-surface"],
 ];
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -199,7 +204,7 @@ test("no border is light grey: every outline and dividing line reaches 4.5 to 1 
     for (const v of m[1].matchAll(/var\((--[a-z0-9-]+)/g)) if (!NOT_OUTLINES.test(v[1])) names.add(v[1]);
   }
   const pale = [];
-  for (const name of names) for (const bg of ["--bg-page", "--bg-surface", "--bg-input", "--bg-hover"]) {
+  for (const name of names) for (const bg of ["--bg-page", "--bg-surface", "--bg-input", "--bg-hover", "--pod-from", "--pod-to"]) {
     const ratio = contrast(colourOf(name, look), colourOf(bg, look));
     if (ratio < 4.5) pale.push(`${name} on ${bg} is ${ratio.toFixed(2)} to 1`);
   }
