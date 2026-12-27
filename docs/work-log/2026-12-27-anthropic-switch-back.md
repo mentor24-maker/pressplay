@@ -1,4 +1,4 @@
-## 2026-12-27 — The game pages are empty because PressPlay has no OpenAI key: switch its AI back to Anthropic, using ANTHROPIC_API_KEY
+## 2026-12-27 — The game pages are empty because PressPlay has no OpenAI key: switch its AI back to Anthropic, using ANTHROPIC_API_KEY (#84)
 
 No game had ever been drafted on the live site. Since 20 December the drafters needed an OpenAI key that was never in Vercel, so every morning's run failed and every game page stayed empty. Dane could not get an OpenAI key, so he added an Anthropic one instead.
 
