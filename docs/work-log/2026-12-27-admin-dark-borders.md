@@ -1,4 +1,4 @@
-## 2026-12-27 — PressPlay's admin screens still have light grey borders: make every border dark, as Alphire UX rule 2.7 says (#PRNUM)
+## 2026-12-27 — PressPlay's admin screens still have light grey borders: make every border dark, as Alphire UX rule 2.7 says (#88)
 
 The shared rulebook now bans light grey borders, because they make it hard to see where one thing ends and the next begins. PressPlay's admin still drew form fields, tables, cards and dialogs in one.
 
