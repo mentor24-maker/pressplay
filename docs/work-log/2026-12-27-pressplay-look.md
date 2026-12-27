@@ -1,4 +1,4 @@
-## 2026-12-27 — Give PressPlay its own look: royal blue play panels, a color for each game and no light grey borders (#PRNUM)
+## 2026-12-27 — Give PressPlay its own look: royal blue play panels, a color for each game and no light grey borders (#90)
 
 The public site was mostly white and pale grey, with color only in its pictures. It now has a look of its own, built from the Courier Quiz panel.
 
