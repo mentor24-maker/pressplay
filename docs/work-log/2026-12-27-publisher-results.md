@@ -1,4 +1,4 @@
-## 2026-12-27 — PressPlay cannot show a newspaper what a game does for its readers: count plays on the sample page and add a publisher results page (#PRNUM)
+## 2026-12-27 — PressPlay cannot show a newspaper what a game does for its readers: count plays on the sample page and add a publisher results page (#87)
 
 Nothing recorded that a game was played, so there was no engagement evidence to show an editor.
 
