@@ -8,6 +8,8 @@
  */
 export const PAPER = "The Prairie Junction Courier";
 export const GAME_NAME = "Courier Quiz";
+/** Its name in the reader counts (TRACKED_GAMES in gameEvents.js). */
+export const GAME_KEY = "courier-quiz";
 
 export const STORY = Object.freeze({
   section: "Community",

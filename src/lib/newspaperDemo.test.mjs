@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STORY, QUESTIONS } from "./newspaperDemo.js";
+import { STORY, QUESTIONS, GAME_KEY } from "./newspaperDemo.js";
+import { TRACKED_GAMES } from "./gameEvents.js";
+
+test("the sample quiz is one the recorder accepts", () => assert.ok(TRACKED_GAMES.includes(GAME_KEY)));
 
 test("every answer is stated in the paragraph its link points to", () => {
   const byId = new Map(STORY.paragraphs.map((p) => [`#${p.id}`, p.text]));

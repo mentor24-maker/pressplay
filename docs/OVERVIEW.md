@@ -282,6 +282,7 @@ columns).
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
+| `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -383,6 +384,20 @@ PressPlay's header and footer, says that the paper is made up, is not in the
 menu and asks search engines to skip it. The story and questions are written
 by hand in `src/lib/newspaperDemo.js`; a test checks that each answer is stated
 in the paragraph its link points to.
+
+### The sample results page (`/newspaper-demo/results`, PP-90)
+
+What a newspaper would see about its game: players, finished, came back on
+another day, went back to the story, opened the page, and players per day. It
+shows two reports in one layout. The first is the real count from
+`/newspaper-demo` over the last 30 days. The second is an example month whose
+figures are invented, and the label sits beside them. If the database cannot be
+read, the page says so and shows no zeros.
+
+The counts come from `src/lib/gameEvents.js`: at most once per browser, day and
+kind, and at most 1,000 rows per game per day. Browsers sending Global Privacy
+Control, automated browsers and Vercel previews are not counted. No other game
+is recorded yet; a quiz is recorded only when it is given a `track` name.
 
 ### The admin page (`/admin`)
 

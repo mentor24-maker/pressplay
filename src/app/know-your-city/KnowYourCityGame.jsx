@@ -1,8 +1,11 @@
 "use client";
 /** The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end. */
 import { useState } from "react";
+import { recordGameEvent } from "@/components/recordGameEvent";
 
-export default function KnowYourCityGame({ questions, name = "Know Your City", closingLine }) {
+/** `track` (PP-90) names the game in the anonymous reader counts; without it nothing is recorded. */
+export default function KnowYourCityGame({ questions, name = "Know Your City", closingLine, track }) {
+  const record = (kind) => { if (track) recordGameEvent(track, kind); };
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [score, setScore] = useState(0);
@@ -27,6 +30,7 @@ export default function KnowYourCityGame({ questions, name = "Know Your City", c
   const choose = (i) => {
     if (answered) return;
     setPicked(i);
+    if (index === 0) record("start");
     if (i === q.answer) setScore((s) => s + 1);
   };
 
@@ -46,10 +50,10 @@ export default function KnowYourCityGame({ questions, name = "Know Your City", c
         <div className="reveal">
           <p><strong>{picked === q.answer ? "Correct." : "Not quite."}</strong> {q.explanation}</p>
           {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
-          {q.url?.startsWith("#") && <p><a href={q.url}>See it in the story</a></p>}
+          {q.url?.startsWith("#") && <p><a href={q.url} onClick={() => record("story")}>See it in the story</a></p>}
           {q.url && !q.url.startsWith("#") && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>
-            <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); }}>
+            <button type="button" className="btn" onClick={() => { if (index + 1 === questions.length) record("finish"); setIndex(index + 1); setPicked(null); }}>
               {index + 1 < questions.length ? "Next question" : "See my score"}
             </button>
           </p>

@@ -6,12 +6,12 @@
  * the page says so. demo.css gives it its own look and hides PressPlay's
  * header and footer here only. Not in the menu, and kept out of search.
  */
-import { Source_Serif_4 } from "next/font/google";
+import Link from "next/link";
 import KnowYourCityGame from "../know-your-city/KnowYourCityGame";
-import { PAPER, GAME_NAME, STORY, QUESTIONS } from "@/lib/newspaperDemo";
+import RecordView from "@/components/recordGameEvent";
+import { PAPER, GAME_NAME, GAME_KEY, STORY, QUESTIONS } from "@/lib/newspaperDemo";
+import { serif } from "./serif";
 import "./demo.css";
-
-const serif = Source_Serif_4({ subsets: ["latin"], variable: "--font-serif", display: "swap" });
 
 export const metadata = {
   title: `${STORY.headline} — sample page by PressPlay`,
@@ -25,6 +25,7 @@ const questions = QUESTIONS.map(({ proof, ...q }) => q);
 export default function NewspaperDemo() {
   return (
     <div className={`paperdemo ${serif.variable}`}>
+      <RecordView game={GAME_KEY} />
       <p className="pd-notice">Sample page by PressPlay. This newspaper, its town and its story are made up.</p>
       <div className="pd-masthead">
         <p className="pd-name">{PAPER}</p>
@@ -40,8 +41,8 @@ export default function NewspaperDemo() {
         </article>
         <section className="pd-game" id="courier-quiz" aria-labelledby="pd-game-title">
           <h2 id="pd-game-title">{GAME_NAME}: how closely did you read?</h2>
-          <p className="pd-gamenote">Five questions on this story. No sign-up needed.</p>
-          <KnowYourCityGame questions={questions} name={GAME_NAME} closingLine="That was a sample game about one made-up story." />
+          <p className="pd-gamenote">Five questions on this story. No sign-up needed. Plays are counted anonymously.</p>
+          <KnowYourCityGame questions={questions} name={GAME_NAME} track={GAME_KEY} closingLine="That was a sample game about one made-up story." />
         </section>
       </main>
       <aside className="pd-editors" aria-labelledby="pd-editors-title">
@@ -52,6 +53,7 @@ export default function NewspaperDemo() {
             <li>AI would draft the game. Your editor would change or approve it, and nothing would be published without that.</li>
             <li>It would carry your name, type and colors, as this one does for the Courier.</li>
           </ul>
+          <p><Link href="/newspaper-demo/results">See the results page: who played, came back and returned to the story</Link></p>
           <p><a href="https://www.pressplay.today/publishers/">Talk to PressPlay about a pilot</a></p>
         </div>
       </aside>

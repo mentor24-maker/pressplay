@@ -297,6 +297,23 @@ create index if not exists drafter_runs_ran_at_idx on drafter_runs (ran_at);
 alter table drafter_runs enable row level security;
 revoke all on drafter_runs from anon, authenticated;
 
+-- PP-90: anonymous counts of what readers do with a sample game. `visitor` is a
+-- random id from the reader's own browser: no name, email, IP address or account.
+-- One row per game, visitor, day (Mountain time) and kind. Private: only the
+-- server reads and writes it (src/lib/gameEvents.js).
+create table if not exists game_events (
+  id         bigint generated always as identity primary key,
+  game       text not null,
+  visitor    uuid not null,
+  kind       text not null check (kind in ('view', 'start', 'finish', 'story')),
+  day        date not null,
+  created_at timestamptz not null default now(),
+  unique (game, visitor, day, kind)
+);
+create index if not exists game_events_game_day_idx on game_events (game, day);
+alter table game_events enable row level security;
+revoke all on game_events from anon, authenticated;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;
