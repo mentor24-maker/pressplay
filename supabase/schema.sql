@@ -297,6 +297,48 @@ create index if not exists drafter_runs_ran_at_idx on drafter_runs (ran_at);
 alter table drafter_runs enable row level security;
 revoke all on drafter_runs from anon, authenticated;
 
+-- PP-90: anonymous counts of what readers do with a sample game. `visitor` is a
+-- random id from the reader's own browser: no name, email, IP address or account.
+-- One row per game, visitor, day (Mountain time) and kind. Private: only the
+-- server reads and writes it (src/lib/gameEvents.js).
+create table if not exists game_events (
+  id         bigint generated always as identity primary key,
+  game       text not null,
+  visitor    uuid not null,
+  kind       text not null check (kind in ('view', 'start', 'finish', 'story')),
+  day        date not null,
+  created_at timestamptz not null default now(),
+  unique (game, visitor, day, kind)
+);
+create index if not exists game_events_game_day_idx on game_events (game, day);
+alter table game_events enable row level security;
+revoke all on game_events from anon, authenticated;
+
+-- The recorder saves through this one function so the day's limit holds in a
+-- burst: it takes a lock per game and day, then counts and saves as one step.
+-- Returns 'saved' (new or already there) or 'full' (the day's limit is reached).
+-- Only the server's service-role key may call it.
+create or replace function save_game_event(p_game text, p_visitor uuid, p_kind text, p_day date, p_max integer)
+returns text
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('game_events:' || p_game || ':' || p_day::text, 0));
+  if exists (select 1 from game_events where game = p_game and visitor = p_visitor and day = p_day and kind = p_kind) then
+    return 'saved';
+  end if;
+  if (select count(*) from game_events where game = p_game and day = p_day) >= p_max then
+    return 'full';
+  end if;
+  insert into game_events (game, visitor, kind, day) values (p_game, p_visitor, p_kind, p_day)
+    on conflict (game, visitor, day, kind) do nothing;
+  return 'saved';
+end;
+$$;
+revoke all on function save_game_event(text, uuid, text, date, integer) from public, anon, authenticated;
+grant execute on function save_game_event(text, uuid, text, date, integer) to service_role;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;
