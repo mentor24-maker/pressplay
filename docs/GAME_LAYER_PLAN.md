@@ -161,7 +161,7 @@ Many of them change `supabase/schema.sql`, the admin menu or
 `docs/OVERVIEW.md`, so they run in order, except that 9 goes before 8. PP-97 and PP-98 are already in line
 for the same files and go first.
 
-**The live database changes five times**: tickets 1, 2, 8, 16 and 18. Each needs
+**The live database changes six times**: tickets 1, 2, 8, 9, 16 and 18. Each needs
 its SQL run there around the merge, and each of those pull requests prints the
 exact SQL. For the two that add tables (2 and 18), the nightly backup fails
 until it is run, because the schema file names a table the database lacks.
@@ -269,10 +269,25 @@ until it is run, because the schema file names a table the database lacks.
 - Change the display name and leave or rejoin the leaderboard.
 - Refuses a name that looks like an email address, and one already in use, so
   nobody can pose as another player.
+- **The database enforces this too.** Today a signed-in player can change their
+  own `display_name` straight in the database (`grant update (display_name)` in
+  `supabase/schema.sql`), which would get around a check on the page. That
+  access is removed, so names are saved only by the server, and a unique rule
+  that ignores capitals and outer spaces refuses a name already in use, even
+  when two people save it at the same moment.
+- Existing duplicate names are counted first, because the unique rule cannot be
+  added while there are any. If there are some, Dane decides how they change.
+- Sign-in fills a missing name with the start of the player's email
+  (`src/app/login/actions.js`). It uses a neutral name that is free instead, so
+  no part of an email reaches the leaderboard.
 - Built **before** ticket 8, so the way out exists before anyone is shown.
-- Files: new `src/app/dashboard/settings/`, `src/lib/playerAuth.js`,
-  `src/app/register/actions.js`.
-- Risk: low.
+- Done when: a player's own key cannot change any name, a taken name is refused
+  in different capitals, and registering, signing in and settings all still
+  save a name.
+- Files: `supabase/schema.sql`, new `src/app/dashboard/settings/`,
+  `src/lib/playerAuth.js`, `src/app/register/actions.js`,
+  `src/app/login/actions.js`.
+- Risk: medium. Live database change, and a fault could stop people registering.
 
 **10. Points arrive silently: show them as the player earns them**
 - "+10" beside a right answer, the round's total at the end, and a clear moment
