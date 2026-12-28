@@ -17,7 +17,7 @@ next to `db-backup`), so Dane is alarmed within about an hour of a merge that wa
 run. It only reads: a read-only session, names only, no player data, and it never runs
 the setup file. It uses the sign-in the nightly backup already uses; the password is
 never printed or put on a command line. `--schema <file>` compares against another file,
-and `scripts/sample/schema-missing-table.sql` shows what an alarm looks like without
+and `scripts/sample/schema-missing-table.txt` shows what an alarm looks like without
 touching anything.
 
 ### Review round 1 fixes (28 December 2026)

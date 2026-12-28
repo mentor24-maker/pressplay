@@ -2,7 +2,7 @@
 // Does the live database have everything supabase/schema.sql creates? (PP-114)
 //
 //   npm run --silent db-schema:check
-//   npm run --silent db-schema:check -- --schema scripts/sample/schema-missing-table.sql
+//   npm run --silent db-schema:check -- --schema scripts/sample/schema-missing-table.txt
 //
 // Compares the NAMES of tables, columns and functions in the file with those in
 // the live database's public schema, and prints ONE line (under 300
