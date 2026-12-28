@@ -461,11 +461,13 @@
 /* Forms (6.1 to 6.7): a permanent label on every box, above a text box and beside a short setting; a box as wide as what goes in it. */
 .alphire-admin .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* lets a wide box shrink to a phone's screen */
   gap: var(--space-4);
   justify-items: start;
 }
 .alphire-admin .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   max-width: 100%;
   font-size: var(--text-sm);
@@ -707,6 +709,38 @@
 .alphire-admin .pod-state.pod-state-ok {
   background: var(--status-ok-bg);
   color: var(--status-ok-ink);
+}
+
+/* Rating a game and the AI's lessons (PP-111): one item under another, a dark line between them. The rating already given is filled in, so it reads without colour. */
+.alphire-admin .rate-list {
+  margin: 0 0 var(--space-5);
+  padding: 0 0 0 var(--space-6);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* A link to this heading stops below the site's sticky header, not behind it. */
+.alphire-admin .rate-heading {
+  scroll-margin-top: calc(var(--admin-header-h, 120px) + var(--space-5));
+}
+.alphire-admin ul.rate-list {
+  list-style: none;
+  padding: 0;
+}
+.alphire-admin .rate-list li ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-6);
+}
+.alphire-admin .rate-list > li {
+  border-top: 1px solid var(--border-strong);
+  padding: var(--space-4) 0;
+}
+.alphire-admin .rate-list > li > * + * {
+  margin-top: var(--space-3);
+}
+.alphire-admin .btn[aria-pressed="true"]:not(.public-look *) {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--bg-surface);
 }
 
 /* The message strip (Alphire UX 7.1) and a Save's small card (7.2, PP-82). In normal flow at the top of the page area, kept in view while the reader scrolls, so a row's message shows where they are. */

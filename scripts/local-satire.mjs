@@ -9,10 +9,13 @@
  * step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
+import { lessonClient } from "../src/lib/gameLessons.js";
 import { draftLocalSatire, satireReportLine } from "../src/lib/localSatire.js";
 
 const dryRun = process.argv.includes("--dry");
-const r = await draftLocalSatire(supabaseAdmin(), { dryRun });
+const db = supabaseAdmin();
+const { client } = await lessonClient(db, "local-satire"); // follows the newsroom's lessons (PP-111)
+const r = await draftLocalSatire(db, { client, dryRun });
 console.log(satireReportLine(r));
 r.errors.forEach((e) => console.log("  ×", e));
 process.exit(r.off || r.failed ? 1 : 0);

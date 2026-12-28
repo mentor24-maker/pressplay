@@ -16,11 +16,29 @@ import KnowYourCityGame from "../../../know-your-city/KnowYourCityGame";
 import FactFictionSatireGame from "../../../fact-fiction-satire/FactFictionSatireGame";
 import WhatHappensNextGame from "../../../what-happens-next/WhatHappensNextGame";
 import TitleRow from "../../TitleRow";
+import RateGame from "./RateGame";
+import { kindOf, itemsToRate } from "@/lib/gameFeedback";
+import { lessonsUsedBy } from "@/lib/gameLessons";
+import { schemaHint } from "@/lib/schemaHint";
 
 export const dynamic = "force-dynamic";
+// The fifth new rating or edit updates the AI's lessons after the page has answered; that call can take up to 200 seconds.
+export const maxDuration = 300;
+
+/** What the "Rate This Game" section shows: null for a game the AI did not write, { error } when the feedback cannot be read (the rest of the page still works). */
+async function ratingFor(supabase, game, userId) {
+  const kind = game.created_by === "ai" ? kindOf(game) : null;
+  if (!kind) return null;
+  try {
+    const [items, lessons] = await Promise.all([itemsToRate(supabase, game, userId), lessonsUsedBy(supabase, game.id)]);
+    return { kind, items, lessons };
+  } catch (e) {
+    return { error: schemaHint(e) || e.message };
+  }
+}
 
 export default async function AdminGame({ params }) {
-  const { refused, supabase } = await adminGate({ page: "games", what: "see the games" });
+  const { refused, supabase, userId } = await adminGate({ page: "games", what: "see the games" });
   if (refused) return refused;
   const { id } = await params;
   const res = await getGame(supabase, id);
@@ -34,6 +52,7 @@ export default async function AdminGame({ params }) {
   const editable = canEdit(g.status);
   const story = g.story;
   const preview = previewFor(g);
+  const rating = await ratingFor(supabase, g, userId);
   return (
     <>
       <TitleRow title={title} trail={[["Games", "/admin/games"], [`Game ${g.id}`]]} />
@@ -63,6 +82,12 @@ export default async function AdminGame({ params }) {
         {preview.player === "round" && <FactFictionSatireGame key={JSON.stringify(g.payload)} {...preview.props} />}
         {preview.player === "predict" && <WhatHappensNextGame key={JSON.stringify(g.payload)} {...preview.props} />}
       </div>
+      {rating && (
+        <>
+          <h3 id="rate" className="rate-heading">Rate This Game</h3>
+          {rating.error ? <p><strong>Could not read the ratings:</strong> {rating.error}</p> : <RateGame id={g.id} {...rating} />}
+        </>
+      )}
       <h3>Publish</h3>
       <GameButtons id={g.id} title={title} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
     </>

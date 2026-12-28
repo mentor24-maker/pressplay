@@ -12,6 +12,7 @@ const LINKS = [
   ["Sources", "/admin/sources", "sources"],
   ["Missed Stories", "/admin/coverage", "coverage"],
   ["Games", "/admin/games", "games"],
+  ["Train the AI", "/admin/train", "train"],
   ["Pages", "/admin/pages", "pages"],
   ["Users", "/admin/users", "users"],
   ["Players", "/admin/players", "players"],

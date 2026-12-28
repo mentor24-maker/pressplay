@@ -8,10 +8,13 @@
  * dollars; only the dry run also prints the questions. Exits 1 when a step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
+import { lessonClient } from "../src/lib/gameLessons.js";
 import { draftLocalNeighborhood, neighborhoodReportLine, neighborhoodQuestionLines } from "../src/lib/localNeighborhood.js";
 
 const dryRun = process.argv.includes("--dry");
-const r = await draftLocalNeighborhood(supabaseAdmin(), { dryRun });
+const db = supabaseAdmin();
+const { client } = await lessonClient(db, "local-neighborhood"); // follows the newsroom's lessons (PP-111)
+const r = await draftLocalNeighborhood(db, { client, dryRun });
 console.log(neighborhoodReportLine(r));
 if (dryRun) neighborhoodQuestionLines(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));
