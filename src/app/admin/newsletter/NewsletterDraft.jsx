@@ -5,8 +5,11 @@ import { toHtml, toText } from "@/lib/newsletterDraft";
 import { useReportedAction, HeldError } from "../MessageStrip";
 
 export default function NewsletterDraft({ stories, initialSubject, initialIntro }) {
-  const [subject, setSubject] = useState(initialSubject);
-  const [intro, setIntro] = useState(initialIntro);
+  // Only what the editor typed is kept (null = untouched), so an untouched box follows the stories when they change.
+  const [typedSubject, setSubject] = useState(null);
+  const [typedIntro, setIntro] = useState(null);
+  const subject = typedSubject ?? initialSubject;
+  const intro = typedIntro ?? initialIntro;
   const [refused, setRefused] = useState({ html: false, text: false }); // which kinds the browser refused; each box draws the current text
   const html = toHtml({ intro, stories });
   const text = toText({ intro, stories });
