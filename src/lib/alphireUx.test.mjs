@@ -417,6 +417,16 @@ test("a refused save keeps what was typed, and the page editor blocks Publish wh
   assert.match(read("pages/[id]/PageEditor.jsx"), /disabled=\{changing \|\| dirty\}/);
 });
 
+test("Publish on the game edit page is off while the form holds unsaved changes (PP-118)", () => {
+  const read = (f) => readFileSync(join(adminDir, f), "utf8");
+  assert.match(read("games/[id]/page.jsx"), /<UnsavedProvider>[\s\S]*<EditGameForm[\s\S]*<GameButtons[\s\S]*<\/UnsavedProvider>/);
+  assert.match(read("games/[id]/EditGameForm.jsx"), /setUnsaved\(formIsDirty\(form\.current\)\)/);
+  assert.match(read("games/[id]/EditGameForm.jsx"), /type="radio"[^>]*data-saved=/);
+  assert.match(read("games/GameButtons.jsx"), /<GameForm action=\{publishAction\} blocked=\{unsaved\}/);
+  assert.match(read("games/GameButtons.jsx"), /disabled=\{pending \|\| blocked\}/);
+  assert.match(read("games/GameButtons.jsx"), /open=\{asking && !blocked\}/);
+});
+
 test("each right-answer radio names its option, so a screen reader can tell them apart (PP-81)", () => {
   const read = (f) => readFileSync(join(adminDir, f), "utf8");
   assert.match(read("games/[id]/EditGameForm.jsx"), /type="radio"[^>]*aria-label=\{`Right Answer: Option \$\{j \+ 1\}`\}/);

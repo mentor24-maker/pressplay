@@ -11,6 +11,7 @@ import {
 import { adminGate } from "../../gate";
 import GameButtons from "../GameButtons";
 import EditGameForm from "./EditGameForm";
+import { UnsavedProvider } from "./UnsavedGuard";
 import { previewFor } from "@/lib/gamePreview";
 import KnowYourCityGame from "../../../know-your-city/KnowYourCityGame";
 import FactFictionSatireGame from "../../../fact-fiction-satire/FactFictionSatireGame";
@@ -54,7 +55,7 @@ export default async function AdminGame({ params }) {
   const preview = previewFor(g);
   const rating = await ratingFor(supabase, g, userId);
   return (
-    <>
+    <UnsavedProvider>
       <TitleRow title={title} trail={[["Games", "/admin/games"], [`Game ${g.id}`]]} />
       <div className="meta">
         <span className="chip">Game {g.id}</span>
@@ -90,6 +91,6 @@ export default async function AdminGame({ params }) {
       )}
       <h3>Publish</h3>
       <GameButtons id={g.id} title={title} status={g.status} can={actionsFor(g.status)} approve={g.type === "satire"} />
-    </>
+    </UnsavedProvider>
   );
 }

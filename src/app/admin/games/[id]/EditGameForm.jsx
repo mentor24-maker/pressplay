@@ -2,25 +2,29 @@
 /** One drafted game's edit form (PP-50). Field names match what editGame in src/lib/adminGames.js reads. Only what is already there is edited: no adding or removing. */
 import { editGameAction } from "../actions";
 import { useReportedAction, HeldError } from "../../MessageStrip";
+import { useEffect, useRef } from "react";
+import { useUnsaved, formIsDirty } from "./UnsavedGuard";
 
 function Text({ name, label, defaultValue, rows, values }) {
+  const saved = defaultValue || "";
   defaultValue = values && name in values ? values[name] : defaultValue;
   return (
     <label className="field">
       <span>{label}</span>
       {rows
-        ? <textarea name={name} defaultValue={defaultValue || ""} rows={rows} className="w-long" />
-        : <input type="text" name={name} defaultValue={defaultValue || ""} className="w-long" />}
+        ? <textarea name={name} defaultValue={defaultValue || ""} data-saved={saved} rows={rows} className="w-long" />
+        : <input type="text" name={name} defaultValue={defaultValue || ""} data-saved={saved} className="w-long" />}
     </label>
   );
 }
 
 function Options({ prefix, options, answer, answerName, values }) {
+  const savedAnswer = answer;
   if (values && answerName) answer = answerName in values && /^\d+$/.test(values[answerName]) ? Number(values[answerName]) : null;
   return options.map((o, j) => (
     <div key={j} className="btn-row">
-      <label className="field-inline"><span>Option {j + 1}</span><input type="text" name={`${prefix}${j}`} defaultValue={values && `${prefix}${j}` in values ? values[`${prefix}${j}`] : o} className="w-long" /></label>
-      {answerName && <label className="check"><input type="radio" name={answerName} value={j} defaultChecked={answer === j} aria-label={`Right Answer: Option ${j + 1}`} /> Right Answer</label>}
+      <label className="field-inline"><span>Option {j + 1}</span><input type="text" name={`${prefix}${j}`} defaultValue={values && `${prefix}${j}` in values ? values[`${prefix}${j}`] : o} data-saved={o} className="w-long" /></label>
+      {answerName && <label className="check"><input type="radio" name={answerName} value={j} defaultChecked={answer === j} data-saved={savedAnswer === j ? "1" : ""} aria-label={`Right Answer: Option ${j + 1}`} /> Right Answer</label>}
     </div>
   ));
 }
@@ -80,8 +84,17 @@ function Fields({ shape, payload, values }) {
 export default function EditGameForm({ id, status, shape, payload }) {
   const source = `game:${id}:edit`;
   const [state, run, pending, held] = useReportedAction(source, editGameAction, { subject: `Game ${id}`, saved: true });
+  const { setUnsaved } = useUnsaved();
+  const form = useRef(null);
+  const check = () => setUnsaved(formIsDirty(form.current));
+  // After a Save (done, refused, or saved but not kept as AI feedback) the form redraws; look again once it has settled. A refusal keeps the typed words, so it stays unsaved; a save leaves the fields equal to the new saved copy.
+  useEffect(() => {
+    check();
+    const t = setTimeout(check, 0);
+    return () => clearTimeout(t);
+  }, [state, payload]);
   return (
-    <form action={run} className="form">
+    <form ref={form} action={run} className="form" onInput={check} onChange={check}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
       <Fields key={state?.nonce} shape={shape} payload={payload} values={state?.values} />

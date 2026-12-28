@@ -4,9 +4,10 @@ import { publishAction, unpublishAction, retireAction, recordOutcomeAction } fro
 import { useEffect, useState } from "react";
 import { useReportedAction, HeldError } from "../MessageStrip";
 import ConfirmDialog, { useReturnFocus } from "../ConfirmDialog";
+import { useUnsaved, UNSAVED_TEXT } from "./[id]/UnsavedGuard";
 
 /** `ask` = { title, text, goAhead, goAheadKind }: the question in the confirm dialog, the go-ahead button's words, and its colour (a button kind class). No `ask`: the button goes straight ahead. */
-function GameForm({ action, id, status, label, kind = "", subject, ask }) {
+function GameForm({ action, id, status, label, kind = "", subject, ask, blocked = false }) {
   const source = `game:${id}:${label}`;
   const [state, run, pending, held] = useReportedAction(source, action, { subject });
   const [asking, setAsking] = useState(false);
@@ -21,14 +22,14 @@ function GameForm({ action, id, status, label, kind = "", subject, ask }) {
         ref={opener}
         type={ask ? "button" : "submit"}
         className={`btn ${kind}`}
-        disabled={pending}
+        disabled={pending || blocked}
         onClick={ask ? () => setAsking(true) : undefined}
       >
         {pending ? "Working…" : label}
       </button>
       {ask && (
         <ConfirmDialog
-          open={asking}
+          open={asking && !blocked}
           onClose={() => setAsking(false)}
           title={ask.title}
           goAhead={<button type="submit" className={`btn ${ask.goAheadKind}`} disabled={pending}>{ask.goAhead}</button>}
@@ -36,6 +37,7 @@ function GameForm({ action, id, status, label, kind = "", subject, ask }) {
           {ask.text}
         </ConfirmDialog>
       )}
+      {blocked && <p className="sub">{UNSAVED_TEXT}</p>}
       <HeldError source={source} text={held} />
     </form>
   );
@@ -68,10 +70,12 @@ export default function GameButtons({ id, status, can, approve = false, predict 
   // Daily games reuse one title and a What Happens Next? game has none, so the questions name the game number too, as the message strip does.
   const subject = title ? `Game ${id} "${title}"` : `Game ${id}`;
   const named = subject;
+  // Publish works on the saved copy, so it waits while the edit form holds changes that are not saved (PP-118).
+  const { unsaved } = useUnsaved();
   return (
     <>
     <div className="btn-row">
-      {can.publish && <GameForm action={publishAction} id={id} status={status} subject={subject} kind="btn-save" label={approve ? "Approve and Publish" : "Publish"} ask={approve ? { title: `Approve and publish ${named}?`, text: "You have read every invented headline, and they are fit to show the public. The game goes onto the public site.", goAhead: "Approve and Publish", goAheadKind: "btn-save" } : undefined} />}
+      {can.publish && <GameForm action={publishAction} blocked={unsaved} id={id} status={status} subject={subject} kind="btn-save" label={approve ? "Approve and Publish" : "Publish"} ask={approve ? { title: `Approve and publish ${named}?`, text: "You have read every invented headline, and they are fit to show the public. The game goes onto the public site.", goAhead: "Approve and Publish", goAheadKind: "btn-save" } : undefined} />}
       {can.unpublish && <GameForm action={unpublishAction} id={id} subject={subject} status={status} label="Unpublish" ask={{ title: `Unpublish ${named}?`, text: "It leaves the public site. You can publish it again later.", goAhead: "Unpublish", goAheadKind: "btn-primary" }} />}
       {can.retire && <GameForm action={retireAction} id={id} status={status} subject={subject} kind="btn-danger" label="Retire" ask={{ title: `Retire ${named}?`, text: "It leaves the public site for good.", goAhead: "Retire", goAheadKind: "btn-danger" }} />}
     </div>
