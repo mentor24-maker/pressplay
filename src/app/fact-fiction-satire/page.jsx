@@ -7,7 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { latestFactFictionSatire } from "@/lib/factFictionSatire";
 import FactFictionSatireGame from "./FactFictionSatireGame";
-import RegisterToPlay from "@/components/RegisterToPlay";
+import PlayBoard from "@/components/PlayBoard";
 import GameHeader from "@/components/GameHeader";
 import NoGameYet from "@/components/NoGameYet";
 
@@ -28,7 +28,7 @@ export default async function FactFictionSatire() {
       {!supabase && <p>Supabase is not connected, so there is no round to show.</p>}
       {failure && <div className="setup"><p><strong>The round could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !round && <NoGameYet>No round is ready yet. Check back soon.</NoGameYet>}
-      {round && <RegisterToPlay path="/fact-fiction-satire"><FactFictionSatireGame headlines={round.headlines} /></RegisterToPlay>}
+      {round && <PlayBoard path="/fact-fiction-satire"><FactFictionSatireGame gameId={round.id} headlines={round.headlines} /></PlayBoard>}
     </main>
   );
 }

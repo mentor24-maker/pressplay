@@ -7,7 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { latestKnowYourCity } from "@/lib/knowYourCity";
 import KnowYourCityGame from "./KnowYourCityGame";
-import RegisterToPlay from "@/components/RegisterToPlay";
+import PlayBoard from "@/components/PlayBoard";
 import GameHeader from "@/components/GameHeader";
 import NoGameYet from "@/components/NoGameYet";
 
@@ -28,7 +28,7 @@ export default async function KnowYourCity() {
       {!supabase && <p>Supabase is not connected, so there is no quiz to show.</p>}
       {failure && <div className="setup"><p><strong>The quiz could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !quiz && <NoGameYet>No quiz is ready yet. Check back soon.</NoGameYet>}
-      {quiz && <RegisterToPlay path="/know-your-city"><KnowYourCityGame questions={quiz.questions} /></RegisterToPlay>}
+      {quiz && <PlayBoard path="/know-your-city"><KnowYourCityGame gameId={quiz.id} questions={quiz.questions} /></PlayBoard>}
     </main>
   );
 }

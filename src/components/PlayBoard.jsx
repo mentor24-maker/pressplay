@@ -1,0 +1,135 @@
+"use client";
+/**
+ * A game and, beside it, how everyone answered the question just finished
+ * (PP-104; Normie's Current Poll and Previous Results). Anyone can play. The
+ * figures are for registered players: anyone else is invited to register, in
+ * the panel, so they keep their place in the game and see the figures at once.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import RegisterForm from "@/app/register/RegisterForm";
+import { PLAYER_CHANGED } from "@/components/PlayerNav";
+import { AnswerReport } from "@/components/answerReport";
+import { checkPlayer } from "@/lib/playerAuth";
+import { questionKey, shares, compareLine } from "@/lib/questionKey";
+
+export default function PlayBoard({ path, children }) {
+  const [player, setPlayer] = useState("checking"); // checking | signed-in | signed-out | unavailable
+  const [last, setLast] = useState(null); // the question just answered
+  const [figures, setFigures] = useState(null); // { mine, counts } for `last`, or null
+  const [failed, setFailed] = useState(false);
+  const lastRef = useRef(null);
+  // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
+  const queue = useRef(Promise.resolve());
+
+  const send = useCallback(async (entry) => {
+    setFailed(false);
+    const post = async () => {
+      const res = await fetch("/api/answers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true, // an answer given just before leaving the page still counts
+        signal: AbortSignal.timeout(15000), // a stuck save must not hold up the ones after it
+        body: JSON.stringify({ gameId: entry.gameId, question: questionKey(entry.question, entry.options), choice: entry.choice }),
+      });
+      return res.ok ? res.json() : null;
+    };
+    queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
+    const data = await queue.current;
+    if (lastRef.current !== entry) return; // a newer answer has taken the panel
+    if (!data) { setFailed(true); return; }
+    setPlayer(data.registered ? "signed-in" : "signed-out");
+    setFigures(data.registered ? { mine: data.mine, counts: data.counts } : null);
+  }, []);
+
+  const report = useCallback((entry) => {
+    lastRef.current = entry;
+    setLast(entry);
+    setFigures(null);
+    send(entry);
+  }, [send]);
+
+  const check = useCallback(async () => {
+    const { status } = await checkPlayer(() => fetch("/api/player", { cache: "no-store" }));
+    setPlayer(status);
+    if (status !== "signed-in") setFigures(null);
+    else if (lastRef.current) send(lastRef.current); // just registered: join the answers to the account and show the figures
+  }, [send]);
+  useEffect(() => {
+    check();
+    window.addEventListener(PLAYER_CHANGED, check);
+    return () => window.removeEventListener(PLAYER_CHANGED, check);
+  }, [check]);
+
+  return (
+    <AnswerReport.Provider value={report}>
+      <div className="playboard">
+        <div className="playboard-game">{children}</div>
+        <aside className="results" aria-label="How everyone answered">
+          <p className="results-label">How Everyone Answered</p>
+          <div aria-live="polite">
+            {player === "signed-out" && <Invitation path={path} answered={!!last} />}
+            {player === "signed-in" && !last && <p>Answer a question, and this is where you see how other players answered it.</p>}
+            {player === "signed-in" && last && figures && <Results entry={last} figures={figures} />}
+            {(player === "checking" || (player === "signed-in" && last && !figures && !failed)) && <p>Loading…</p>}
+            {(player === "unavailable" || (player === "signed-in" && failed)) && (
+              <p>{last ? "The results could not be loaded." : "We couldn’t check your sign-in. You can still play."}{" "}
+                <button type="button" className="linkbtn" onClick={() => (last && player === "signed-in" ? send(last) : check())}>Retry</button>
+              </p>
+            )}
+          </div>
+        </aside>
+      </div>
+    </AnswerReport.Provider>
+  );
+}
+
+function Invitation({ path, answered }) {
+  const [open, setOpen] = useState(false);
+  const signIn = `/login?next=${encodeURIComponent(path)}`;
+  return (
+    <>
+      <h2>{answered ? "Did your community agree with you?" : "How do you compare?"}</h2>
+      <p>
+        {answered
+          ? "Register free to see how other players answered that one, and every question you play."
+          : "Play as much as you like. Register free to see how your answers compare with others in your community."}
+      </p>
+      {open
+        ? <RegisterForm signInHref={signIn} />
+        : (
+          <>
+            <p><button type="button" className="btn" onClick={() => setOpen(true)}>Register to Compare</button></p>
+            <p className="results-note">Already registered? <Link href={signIn}>Sign in</Link></p>
+          </>
+        )}
+    </>
+  );
+}
+
+function Results({ entry, figures }) {
+  const { counts, mine } = figures;
+  const pct = shares(counts);
+  const total = counts.reduce((sum, n) => sum + n, 0);
+  return (
+    <>
+      <h2>{entry.question}</h2>
+      <ul className="bars">
+        {(entry.labels || entry.options).map((option, i) => {
+          const marks = [i === mine && "your answer", i === entry.answer && "correct"].filter(Boolean).join(", ");
+          return (
+            <li key={i}>
+              <div className="bar-text">
+                <span>{option}{marks && <strong> ({marks})</strong>}</span>
+                <span className="bar-figure">{pct[i]}% · {counts[i].toLocaleString("en-US")}</span>
+              </div>
+              <div className="bar" aria-hidden="true"><div className={i === entry.answer ? "right" : undefined} style={{ width: `${pct[i]}%` }} /></div>
+            </li>
+          );
+        })}
+      </ul>
+      <p>{compareLine({ counts, mine, answer: entry.answer })}</p>
+      <p className="results-note">{total.toLocaleString("en-US")} {total === 1 ? "answer" : "answers"} so far. Your first answer is the one that counts.</p>
+    </>
+  );
+}

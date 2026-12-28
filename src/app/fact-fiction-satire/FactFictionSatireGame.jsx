@@ -1,6 +1,8 @@
 "use client";
 /** The playable Fact, Fiction, or Satire round (PP-41): one headline at a time, say what it is, see if you were right (a real one links to its story), a score at the end. */
 import { useState } from "react";
+import { useAnswerReport } from "@/components/answerReport";
+import { CHOICES } from "@/lib/factFictionSatire";
 
 const LABELS = { fact: "Fact", fiction: "Fiction", satire: "Satire" };
 const EXPLAIN = {
@@ -9,7 +11,8 @@ const EXPLAIN = {
   satire: "This headline is a joke.",
 };
 
-export default function FactFictionSatireGame({ headlines }) {
+export default function FactFictionSatireGame({ gameId, headlines }) {
+  const report = useAnswerReport();
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [score, setScore] = useState(0);
@@ -31,6 +34,8 @@ export default function FactFictionSatireGame({ headlines }) {
   const choose = (c) => {
     if (answered) return;
     setPicked(c);
+    // The options are sent as the server knows them (CHOICES); the panel shows them with their first letter large.
+    report({ gameId, question: h.headline, options: CHOICES, labels: CHOICES.map((x) => LABELS[x]), choice: CHOICES.indexOf(c), answer: CHOICES.indexOf(h.answer) });
     if (c === h.answer) setScore((s) => s + 1);
   };
 

@@ -339,6 +339,72 @@ $$;
 revoke all on function save_game_event(text, uuid, text, date, integer) from public, anon, authenticated;
 grant execute on function save_game_event(text, uuid, text, date, integer) to service_role;
 
+-- PP-104: what players answered, so a registered player can see how everyone
+-- else did. One row per person per question: `player_id` is the account, or
+-- `visitor` a random id from a cookie for someone without one. `question` is a
+-- short key made from its wording (src/lib/questionKey.js). Private: only the
+-- server reads and writes it (src/lib/gameAnswers.js).
+create table if not exists game_answers (
+  id         bigint generated always as identity primary key,
+  game_id    bigint not null references games(id) on delete cascade,
+  question   text not null,
+  choice     int not null check (choice >= 0),
+  player_id  uuid references auth.users(id) on delete cascade,
+  visitor    uuid,
+  created_at timestamptz not null default now(),
+  check ((player_id is null) <> (visitor is null)),
+  unique (game_id, question, player_id),
+  unique (game_id, question, visitor)
+);
+create index if not exists game_answers_visitor_idx on game_answers (visitor) where visitor is not null;
+create index if not exists game_answers_player_idx on game_answers (player_id) where player_id is not null;
+alter table game_answers enable row level security;
+revoke all on game_answers from anon, authenticated;
+
+-- Saves an answer and counts everyone's, as one step. A signed-in player who
+-- also has a visitor id first takes over that visitor's answers; where both
+-- answered a question, the account's own answer stays. The first answer is the
+-- one kept. `p_max` limits a day's answers without an account, per game.
+-- Returns { full, mine, counts: [{ choice, n }] }. Server only.
+create or replace function save_game_answer(p_game bigint, p_question text, p_choice int, p_player uuid, p_visitor uuid, p_save boolean, p_max int)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  is_full boolean := false;
+  my_choice int;
+begin
+  if p_save then
+    if p_player is not null then
+      if p_visitor is not null then
+        perform pg_advisory_xact_lock(hashtextextended('game_answers:' || p_visitor::text, 0));
+        delete from game_answers v where v.visitor = p_visitor and exists
+          (select 1 from game_answers a where a.player_id = p_player and a.game_id = v.game_id and a.question = v.question);
+        update game_answers set player_id = p_player, visitor = null where visitor = p_visitor;
+      end if;
+      insert into game_answers (game_id, question, choice, player_id) values (p_game, p_question, p_choice, p_player)
+        on conflict do nothing;
+    elsif not exists (select 1 from game_answers where game_id = p_game and question = p_question and visitor = p_visitor) then
+      perform pg_advisory_xact_lock(hashtextextended('game_answers:' || p_game::text, 0));
+      is_full := (select count(*) from game_answers where game_id = p_game and visitor is not null and created_at > now() - interval '1 day') >= p_max;
+      if not is_full then
+        insert into game_answers (game_id, question, choice, visitor) values (p_game, p_question, p_choice, p_visitor)
+          on conflict do nothing;
+      end if;
+    end if;
+  end if;
+  select choice into my_choice from game_answers
+    where game_id = p_game and question = p_question
+      and ((p_player is not null and player_id = p_player) or (p_player is null and visitor = p_visitor));
+  return jsonb_build_object('full', is_full, 'mine', my_choice, 'counts',
+    coalesce((select jsonb_agg(jsonb_build_object('choice', c.choice, 'n', c.n)) from
+      (select choice, count(*) as n from game_answers where game_id = p_game and question = p_question group by choice) c), '[]'::jsonb));
+end;
+$$;
+revoke all on function save_game_answer(bigint, text, int, uuid, uuid, boolean, int) from public, anon, authenticated;
+grant execute on function save_game_answer(bigint, text, int, uuid, uuid, boolean, int) to service_role;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

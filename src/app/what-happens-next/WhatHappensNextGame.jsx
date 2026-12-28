@@ -8,7 +8,8 @@
  * `preview` (PP-72, the admin game page): picks stay in memory only, browser
  * storage is never read or written, and a question is always open for a pick.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAnswerReport } from "@/components/answerReport";
 import { POINTS_CORRECT, pointsFor, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain } from "@/lib/whatHappensNext";
 
 const KEY = "pressplay.whn.picks";
@@ -29,6 +30,9 @@ function readEarned() {
 }
 
 export default function WhatHappensNextGame({ predictions, preview = false }) {
+  const report = useAnswerReport();
+  const tell = (p, i) => report({ gameId: p.id, question: p.question, options: p.options, choice: i, answer: p.outcome });
+  const told = useRef(false); // the panel has something to show: a page refresh must not swap it
   const [picks, setPicks] = useState({});
   const [ready, setReady] = useState(false);
   const [chosen, setChosen] = useState({}); // option highlighted but not yet locked
@@ -42,6 +46,10 @@ export default function WhatHappensNextGame({ predictions, preview = false }) {
     const e = mergeEarned(readEarned(), predictions, p);
     try { window.localStorage.setItem(EARNED_KEY, JSON.stringify(e)); } catch { /* points still show this visit */ }
     setPicks(p); setEarned(e); setToday(todayMountain()); setReady(true);
+    // Coming back: show how everyone picked on the newest question this reader has picked.
+    const picked = predictions.find((x) => validPick(p[x.id], x.options.length) !== null);
+    if (picked && !told.current) { told.current = true; tell(picked, p[picked.id]); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tell` only wraps the panel's stable function
   }, [predictions, preview]);
 
   const lock = (id, i) => {
@@ -52,6 +60,8 @@ export default function WhatHappensNextGame({ predictions, preview = false }) {
     const next = { ...readPicks(), [id]: i };
     try { window.localStorage.setItem(KEY, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); return; }
     setPicks(next);
+    told.current = true;
+    tell(p, i);
   };
 
   const total = earnedTotal(mergeEarned(earned, predictions, picks));

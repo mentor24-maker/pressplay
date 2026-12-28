@@ -8,7 +8,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { latestDailyNewsQuiz } from "@/lib/dailyNewsQuiz";
 import KnowYourCityGame from "../know-your-city/KnowYourCityGame";
-import RegisterToPlay from "@/components/RegisterToPlay";
+import PlayBoard from "@/components/PlayBoard";
 import GameHeader from "@/components/GameHeader";
 import NoGameYet from "@/components/NoGameYet";
 
@@ -29,7 +29,7 @@ export default async function DailyNewsQuiz() {
       {!supabase && <p>Supabase is not connected, so there is no quiz to show.</p>}
       {failure && <div className="setup"><p><strong>The quiz could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !quiz && <NoGameYet>No quiz is ready yet. Check back soon.</NoGameYet>}
-      {quiz && <RegisterToPlay path="/daily-news-quiz"><KnowYourCityGame questions={quiz.questions} name="Daily News Quiz" /></RegisterToPlay>}
+      {quiz && <PlayBoard path="/daily-news-quiz"><KnowYourCityGame gameId={quiz.id} questions={quiz.questions} name="Daily News Quiz" /></PlayBoard>}
     </main>
   );
 }

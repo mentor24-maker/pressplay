@@ -283,6 +283,7 @@ columns).
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
+| `game_answers` | **Private.** What each person answered (PP-104): the game, a short key for the question, their choice, and either their account or a random id from a cookie. One row per person per question; the first answer is kept. | **Yes.** `/api/answers` writes it and counts it for the results panel. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -391,6 +392,23 @@ take up to five minutes to appear.
 
 The values are at the top of `src/app/globals.css`. The admin screens have
 their own (`docs/ALPHIRE_UX.md`).
+
+### Playing, and how everyone answered (PP-104)
+
+Each game page has two columns (one on a phone), modelled on Normie's Current
+Poll and Previous Results: the game on the left, and on the right how everyone
+answered the question just finished (`src/components/PlayBoard.jsx`).
+
+- **Anyone can play.** No account is needed on the left.
+- **The right column is for registered players.** Anyone else sees an invitation
+  to register there, with the form in the panel. The server does not send them
+  the figures.
+- **Every answer is saved once per person per question**
+  (`src/lib/gameAnswers.js`): under the account, or under a random id in a
+  cookie. When that browser signs in and next answers (registering in the panel
+  counts), its answers move to the account.
+- **Editing a question starts its count again.**
+- The admin preview, the sample newspaper page and Vercel previews save nothing.
 
 ### The sample newspaper page (`/newspaper-demo`, PP-89)
 

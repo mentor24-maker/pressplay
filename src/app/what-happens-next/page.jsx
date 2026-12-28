@@ -7,7 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPredictions, todayMountain } from "@/lib/whatHappensNext";
 import WhatHappensNextGame from "./WhatHappensNextGame";
-import RegisterToPlay from "@/components/RegisterToPlay";
+import PlayBoard from "@/components/PlayBoard";
 import GameHeader from "@/components/GameHeader";
 import NoGameYet from "@/components/NoGameYet";
 
@@ -28,7 +28,7 @@ export default async function WhatHappensNext() {
       {!supabase && <p>Supabase is not connected, so there are no questions to show.</p>}
       {failure && <div className="setup"><p><strong>The questions could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !predictions.length && <NoGameYet>No question is ready yet. Check back soon.</NoGameYet>}
-      {predictions.length > 0 && <RegisterToPlay path="/what-happens-next"><WhatHappensNextGame predictions={predictions} /></RegisterToPlay>}
+      {predictions.length > 0 && <PlayBoard path="/what-happens-next"><WhatHappensNextGame predictions={predictions} /></PlayBoard>}
     </main>
   );
 }
