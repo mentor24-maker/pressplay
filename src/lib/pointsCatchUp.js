@@ -37,13 +37,29 @@ export function cursorOf(summary) {
   return m && UUID.test(m[1]) ? m[1] : null;
 }
 
-/** The newest record for the catch-up: { row } (row may be null) or { error }. */
+/** What a run records when it could not read the last run: it knows nothing about the carry-on marker. */
+export const UNREADABLE_PREFIX = "points catch-up: could not read the last run";
+const RECENT = 10;
+
+/**
+ * The carry-on marker from the newest records, newest first. A record that only says "could not read the last run"
+ * knows nothing about the marker, so it is skipped and the one before it is used (it must not wipe an earlier marker out).
+ */
+export function cursorFromRows(rows) {
+  for (const r of rows || []) {
+    if (String(r.summary ?? "").startsWith(UNREADABLE_PREFIX)) continue;
+    return cursorOf(r.summary);
+  }
+  return null;
+}
+
+/** The newest records for the catch-up: { row (the newest, may be null), rows } or { error }. */
 export async function readLastRun(supabase) {
   try {
     const { data, error } = await supabase.from("drafter_runs").select("drafter,ran_at,outcome,summary,error")
-      .eq("drafter", CATCH_UP_NAME).order("ran_at", { ascending: false }).limit(1);
+      .eq("drafter", CATCH_UP_NAME).order("ran_at", { ascending: false }).limit(RECENT);
     if (error) return { error: error.message };
-    return { row: data?.[0] ?? null };
+    return { row: data?.[0] ?? null, rows: data ?? [] };
   } catch (err) {
     return { error: err.message };
   }
@@ -60,24 +76,39 @@ async function playersAfter(supabase, after) {
   return { players, more: rows.length === PAGE };
 }
 
+/** After this many players in a row fail, the run stops: the database is most likely down. */
+export const MAX_FAILURES_IN_A_ROW = 5;
+
 /**
  * Pays every player from `after` on (null = from the first), until `budgetMs` has passed.
  * Returns { ok, partial, next, players, awards, points, byRule, errors, failed } where `failed` is true for any read or
  * save that did not work. `report: true` pays nothing. `award` and `now` are for tests.
+ * One player who cannot be paid is recorded and skipped, never a block on the players after them; the run is marked
+ * failed at the end. `next` (the carry-on marker) is the last player dealt with, failed ones included, so a run that
+ * stops early never starts again on the same player. A skipped player is tried again on the next full pass.
  */
 export async function runCatchUp(supabase, { after = null, report = false, budgetMs = RUN_BUDGET_MS, award = awardPlayer, now = () => Date.now() } = {}) {
   const started = now();
   const out = { ok: true, partial: false, next: null, players: 0, awards: 0, points: 0, byRule: {}, errors: [], failed: false };
-  const fail = (message) => { out.ok = false; out.failed = true; out.errors.push(message); return out; };
+  // Any error, wherever it came from, makes the run a failure: it is never hidden behind "partial".
+  const finish = () => { if (out.errors.length > 0) { out.ok = false; out.failed = true; } return out; };
   let cursor = after;
+  let inARow = 0;
   try {
     for (;;) {
       const page = await playersAfter(supabase, cursor);
-      if (page.error) return fail(`could not list the players: ${page.error}`);
+      if (page.error) { out.errors.push(`could not list the players: ${page.error}`); out.next = cursor; return finish(); }
       for (const playerId of page.players) {
-        if (now() - started >= budgetMs) { out.partial = true; out.next = cursor; return out; }
+        if (now() - started >= budgetMs) { out.partial = true; out.next = cursor; return finish(); }
         const r = await award(supabase, playerId, null, report ? { dryRun: true } : { tally: true });
-        if (r.error) { out.next = cursor; return fail(`a player's points could not be worked out: ${r.error}`); }
+        cursor = playerId;
+        if (r.error) {
+          out.errors.push(`a player's points could not be worked out: ${r.error}`);
+          inARow += 1;
+          if (inARow >= MAX_FAILURES_IN_A_ROW) { out.next = cursor; return finish(); }
+          continue;
+        }
+        inARow = 0;
         out.players += 1;
         out.awards += r.added ?? 0;
         for (const [rule, t] of Object.entries(r.byRule ?? {})) {
@@ -85,17 +116,16 @@ export async function runCatchUp(supabase, { after = null, report = false, budge
           sum.count += t.count; sum.points += t.points; out.points += t.points;
         }
         for (const e of r.errors ?? []) out.errors.push(e);
-        cursor = playerId;
       }
       if (!page.more) break;
     }
   } catch (err) {
+    out.errors.push(err?.message || String(err));
     out.next = cursor;
-    return fail(err?.message || String(err));
+    return finish();
   }
   // Awards the rules could not make (a switched-off rule never gets here) are shown, not hidden.
-  if (out.errors.length > 0) { out.ok = false; out.failed = true; }
-  return out;
+  return finish();
 }
 
 /** The one-line report: counts only. A cut-short or failed run ends with `next:<id>` so the next run carries on there. */
@@ -104,7 +134,10 @@ export function reportLine(r, { report = false } = {}) {
   const head = report
     ? `report only, nothing written: would pay ${r.points} points in ${r.awards} awards to ${r.players} players checked`
     : `${r.awards} awards (${r.points} points) paid, ${r.players} players checked`;
-  const tail = r.partial ? "; out of time, the next run carries on" : r.failed ? "; FAILED, the next run retries from here" : "";
+  const tail = r.partial && r.failed ? "; FAILED, and out of time: the next run carries on"
+    : r.partial ? "; out of time, the next run carries on"
+    : r.failed && r.next ? "; FAILED, the next run carries on"
+    : r.failed ? "; FAILED, the next run starts again from the first player" : "";
   const where = !report && r.next && (r.partial || r.failed) ? ` next:${r.next}` : "";
   const by = rules ? ` [${rules}]` : "";
   return `${head}${by}${tail}${where}`;
@@ -115,15 +148,20 @@ export function reportLine(r, { report = false } = {}) {
  * `report: true` ignores the record, writes nothing and starts from the first player.
  * Returns { ok, partial, report, errors, ...counts, recordError? }; never throws.
  */
-export async function catchUp(supabase, { report = false, budgetMs = RUN_BUDGET_MS, award } = {}) {
+export async function catchUp(supabase, { report = false, budgetMs = RUN_BUDGET_MS, award, now } = {}) {
   if (!supabase) return { ok: false, failed: true, partial: false, report: "points catch-up: no database (the Supabase keys are not set)", errors: [] };
   let after = null;
   if (!report) {
     const last = await readLastRun(supabase);
-    if (last.error) return { ok: false, failed: true, partial: false, report: "points catch-up: could not read the last run", errors: [last.error] };
-    after = cursorOf(last.row?.summary);
+    if (last.error) {
+      // Say so on the dashboard. This record carries no marker and is skipped when the next run looks for one.
+      const failure = { ok: false, failed: true, partial: false, report: UNREADABLE_PREFIX, errors: [last.error] };
+      const rec = await recordRun(supabase, CATCH_UP_NAME, failure);
+      return rec.error ? { ...failure, recordError: rec.error } : failure;
+    }
+    after = cursorFromRows(last.rows);
   }
-  const r = await runCatchUp(supabase, { after, report, budgetMs, award });
+  const r = await runCatchUp(supabase, { after, report, budgetMs, award, now });
   const line = reportLine(r, { report });
   const result = { ...r, report: line, errors: r.errors };
   if (report) return result;

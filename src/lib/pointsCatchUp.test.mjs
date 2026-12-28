@@ -1,7 +1,7 @@
 // The daily points catch-up (PP-109).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runCatchUp, catchUp, reportLine, cursorOf, fitReport, readLastRun, CATCH_UP_NAME } from "./pointsCatchUp.js";
+import { runCatchUp, catchUp, reportLine, cursorOf, fitReport, readLastRun, cursorFromRows, CATCH_UP_NAME, UNREADABLE_PREFIX, MAX_FAILURES_IN_A_ROW } from "./pointsCatchUp.js";
 import { runRow, outcomeLabel } from "./drafterRuns.js";
 import { questionKey } from "./questionKey.js";
 
@@ -134,11 +134,92 @@ test("a failed read stops the run and is recorded as failed, never as nothing to
   assert.match(listing.errors[0], /could not list the players/);
 });
 
-test("a failed run carries on from the last good player next time", async () => {
-  const db = memDb({ answers: [1, 2, 3].flatMap((n) => answersFor(n)) });
-  const r = await catchUp(db, { award: async (_d, id) => (id === pid(2) ? { error: "boom" } : { ok: true, added: 1, errors: [], byRule: {} }) });
+const good = { ok: true, added: 1, errors: [], byRule: {} };
+const answersOf = (n) => Array.from({ length: n }, (_, i) => answersFor(i + 1)).flat();
+
+test("one player who cannot be paid does not block the players after them, on this run or the next", async () => {
+  const db = memDb({ answers: answersOf(4) });
+  const seen = [];
+  const award = async (_d, id) => { seen.push(id); return id === pid(2) ? { error: "boom" } : good; };
+  const r = await catchUp(db, { award });
+  assert.deepEqual(seen, [pid(1), pid(2), pid(3), pid(4)], "players 3 and 4 were still reached");
   assert.equal(r.failed, true);
-  assert.equal(cursorOf(db.t.drafter_runs.at(-1).summary), pid(1));
+  assert.equal(r.ok, false);
+  assert.equal(r.players, 3);
+  assert.equal(db.t.drafter_runs.at(-1).outcome, "failed");
+  assert.match(db.t.drafter_runs.at(-1).error, /boom/);
+  // A full pass leaves no marker, so the next run tries player 2 again, and still reaches 3 and 4.
+  assert.equal(cursorOf(db.t.drafter_runs.at(-1).summary), null);
+  seen.length = 0;
+  await catchUp(db, { award });
+  assert.deepEqual(seen, [pid(1), pid(2), pid(3), pid(4)]);
+});
+
+test("failures one after another stop the run, and the next run moves past them instead of starting on the same player", async () => {
+  const db = memDb({ answers: answersOf(12) });
+  const seen = [];
+  const award = async (_d, id) => { seen.push(id); return { error: "database down" }; };
+  const first = await catchUp(db, { award });
+  assert.equal(first.failed, true);
+  assert.equal(seen.length, MAX_FAILURES_IN_A_ROW);
+  assert.equal(cursorOf(db.t.drafter_runs.at(-1).summary), pid(MAX_FAILURES_IN_A_ROW));
+  seen.length = 0;
+  await catchUp(db, { award });
+  assert.equal(seen[0], pid(MAX_FAILURES_IN_A_ROW + 1), "the second run starts after the first run's failures");
+});
+
+test("award errors are shown as FAILED even when the run also ran out of time, and the marker is kept", async () => {
+  const db = memDb({ answers: answersOf(3) });
+  let clock = 0;
+  const first = await runCatchUp(db, { budgetMs: 25, now: () => (clock += 10), award: async () => ({ ok: true, added: 0, errors: ["an award needs a player"] }) });
+  assert.equal(first.partial, true);
+  assert.equal(first.failed, true);
+  assert.equal(first.ok, false);
+  const db2 = memDb({ answers: answersOf(3) });
+  let c2 = 0;
+  const r = await catchUp(db2, { budgetMs: 25, now: () => (c2 += 10), award: async () => ({ ok: true, added: 0, errors: ["an award needs a player"] }) });
+  assert.equal(r.ok, false);
+  const row = db2.t.drafter_runs.at(-1);
+  assert.equal(row.outcome, "failed");
+  assert.match(row.error, /an award needs a player/);
+  assert.match(r.report, /FAILED, and out of time/);
+  assert.ok(cursorOf(row.summary), "the marker is kept");
+});
+
+test("a failed player listing keeps the place the run was carrying on from", async () => {
+  const db = memDb({ answers: answersOf(3), failRead: "game_answers" });
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "partial", summary: `x next:${pid(2)}` });
+  const r = await catchUp(db);
+  assert.equal(r.failed, true);
+  assert.equal(cursorOf(db.t.drafter_runs.at(-1).summary), pid(2));
+  assert.match(db.t.drafter_runs.at(-1).error, /could not list the players/);
+});
+
+test("a failed read of the last run is recorded as failed, and does not wipe out the earlier marker", async () => {
+  const db = memDb({ answers: answersOf(3) });
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "partial", summary: `x next:${pid(1)}` });
+  const real = db.from;
+  let readsFail = true;
+  db.from = (table) => {
+    const q = real(table);
+    if (table !== "drafter_runs") return q;
+    const then = q.then;
+    q.then = (resolve) => (readsFail && !q.isInsert ? resolve({ data: null, error: { message: "runs unreadable" } }) : then(resolve));
+    const insert = q.insert; q.insert = (row) => { q.isInsert = true; return insert(row); };
+    const del = q.delete; q.delete = () => { q.isInsert = true; return del(); };
+    return q;
+  };
+  const r = await catchUp(db);
+  assert.equal(r.ok, false);
+  assert.match(r.report, new RegExp(UNREADABLE_PREFIX));
+  const row = db.t.drafter_runs.at(-1);
+  assert.equal(row.outcome, "failed");
+  assert.match(row.error, /runs unreadable/);
+  readsFail = false;
+  const seen = [];
+  await catchUp(db, { award: async (_d, id) => { seen.push(id); return good; } });
+  assert.deepEqual(seen, [pid(2), pid(3)], "the unreadable record is skipped and the earlier marker still stands");
+  assert.equal(cursorFromRows([{ summary: UNREADABLE_PREFIX }]), null);
 });
 
 test("a run that cannot be recorded says so", async () => {

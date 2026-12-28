@@ -476,8 +476,14 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   takes points away, except to finish a result correction left half done. It works in
   parts and stops before the time limit (240 seconds); its record in `drafter_runs`
   (filed as `points-catch-up`, outcome `partial`) ends with `next:<player id>`, and the
-  next run carries on from there. A failed read or save stops it, and the record says
-  `failed`. **Report-only** mode (`npm run points:report`, or `/api/cron/points?report=1`
+  next run carries on from there. A player who cannot be paid is recorded and skipped,
+  so one bad player never blocks the ones after them; the run ends marked `failed` with
+  the first error (also when it ran out of time), and the skipped player is tried again
+  on the next full pass. Five failures in a row stop the run (the database is most likely
+  down) and the next run carries on after them. A failed read of the last run is recorded
+  as `failed` too, and does not wipe out an earlier carry-on marker. A rule switched off
+  and later on again would pay for answers given while it was off, though the plan says a
+  rule change affects future awards only; the Game Manager ticket must settle that. **Report-only** mode (`npm run points:report`, or `/api/cron/points?report=1`
   with the secret) counts what a run would pay by rule and writes nothing. `npm run points`
   runs it by hand without the time limit. It refuses without a matching `CRON_SECRET`.
   The admin dashboard shows its last run under Game Drafters Today. No levels or badges
