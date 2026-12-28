@@ -466,6 +466,31 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   `games` table is private: the public and signed-in keys cannot read it, and
   the site reads it with the server's key. What Happens Next? holds no answer
   (the result is public once staff record it).
+- **A daily catch-up pays what was missed (PP-109).** Once a day, after midnight
+  Mountain time (`/api/cron/points`, `30 7 * * *` UTC: 12:30 AM in winter, 1:30 AM in
+  summer), `catchUp` (`src/lib/pointsCatchUp.js`) goes through every registered player
+  with a saved answer and calls `awardPlayer`, the same function live play uses, so the
+  rules are written once. The first run pays answers given before points existed; later
+  runs pay anything live play missed. It is safe to repeat and to run while people play:
+  every award has a fixed key, so a second run straight after pays nothing. It never
+  takes points away, except to finish a result correction left half done. It works in
+  parts and stops before the time limit (240 seconds); its record in `drafter_runs`
+  (filed as `points-catch-up`, outcome `partial`) ends with `next:<player id>`, and the
+  next run carries on after that player, to the end of the list, and then goes back to the first
+  player and carries on up to and including the marker player, so players a failed night
+  never reached are tried the next day (the time limit and the five-failures stop cover the
+  whole run, and no player is tried twice in one run). A player who cannot be paid is recorded and skipped,
+  so one bad player never blocks the ones after them; the run ends marked `failed` with
+  the first error (also when it ran out of time), and the skipped player is tried again
+  on the next full pass. Five failures in a row stop the run (the database is most likely
+  down) and the next run carries on after them. A failed read of the last run is recorded
+  as `failed` too, and does not wipe out an earlier carry-on marker. A rule switched off
+  and later on again would pay for answers given while it was off, though the plan says a
+  rule change affects future awards only; the Game Manager ticket must settle that. **Report-only** mode (`npm run points:report`, or `/api/cron/points?report=1`
+  with the secret) counts what a run would pay by rule and writes nothing. `npm run points`
+  runs it by hand without the time limit. It refuses without a matching `CRON_SECRET`.
+  The admin dashboard shows its last run under Game Drafters Today. No levels or badges
+  yet, and nothing for answers without an account.
 - **What Happens Next? picks earn points on the account (PP-108).** When staff
   record a result at `/admin/games`, `recordOutcome` saves it and then
   `payPrediction` (`src/lib/predictionPoints.js`) pays the `correct_prediction`

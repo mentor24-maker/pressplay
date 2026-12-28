@@ -1,0 +1,3 @@
+## 2026-12-28 — Answers given before points existed earn nothing: add a daily catch-up that pays what was missed
+
+Second review round. After a failed night the catch-up started again after the player it had stopped on, reached the end of the list at once, and recorded a good run having checked nobody, while the players before that point waited another day. Now a run that carries on from a marker finishes the list, then goes back to the first player and continues up to the marker player. The time limit and the five-failures stop cover both halves, no player is tried twice in one run, and a run cut short in its second half carries on from the last player it tried. Three new tests cover these cases, and the notes in the overview are updated.

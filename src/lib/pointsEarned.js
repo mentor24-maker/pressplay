@@ -198,8 +198,12 @@ async function readAll(build) {
  * (the one just answered, and any whose answers just joined the account); null pays
  * every game they have played. Never throws: returns { ok, added, errors } or { error }.
  * Safe to run again and again: an award already given is skipped.
+ *
+ * `{ tally: true }` (the daily catch-up, PP-109) also reads the award keys already given, saves only the new awards and
+ * adds `byRule: { [rule]: { count, points } }` to the answer. `{ dryRun: true }` does the same but saves nothing, so
+ * its `added` and `byRule` are what a real run would pay at that moment.
  */
-export async function awardPlayer(supabase, playerId, gameIds = null) {
+export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun = false, tally = false } = {}) {
   try {
     const loaded = await loadRules(supabase);
     if (loaded.error) return { error: loaded.error };
@@ -245,6 +249,21 @@ export async function awardPlayer(supabase, playerId, gameIds = null) {
       awards.push(...owed.awards);
       errors.push(...owed.errors);
     }
+    let byRule;
+    if (dryRun || tally) {
+      const given = await readAll(() => supabase.from("point_events").select("award_key").eq("player_id", playerId).order("id"));
+      if (given.error) return { error: given.error };
+      const have = new Set(given.rows.map((r) => r.award_key));
+      const fresh = awards.filter((a) => !have.has(a.award_key));
+      awards.length = 0;
+      awards.push(...fresh);
+      byRule = {};
+      for (const a of awards) {
+        const t = (byRule[a.rule_key] ||= { count: 0, points: 0 });
+        t.count += 1; t.points += a.points;
+      }
+      if (dryRun) return { ok: true, added: awards.length, errors, byRule };
+    }
     let added = 0;
     for (let i = 0; i < awards.length; i += 500) {
       const saved = await saveAwards(supabase, awards.slice(i, i + 500));
@@ -268,7 +287,7 @@ export async function awardPlayer(supabase, playerId, gameIds = null) {
         added += saved.added;
       }
     }
-    return { ok: true, added, errors };
+    return { ok: true, added, errors, ...(byRule ? { byRule } : {}) };
   } catch (e) {
     return { error: e?.message || String(e) };
   }

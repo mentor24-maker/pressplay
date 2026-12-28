@@ -24,6 +24,8 @@
     "local-headline:dry": "node --env-file-if-exists=.env.local scripts/local-headline.mjs --dry",
     "local-neighborhood": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs",
     "local-neighborhood:dry": "node --env-file-if-exists=.env.local scripts/local-neighborhood.mjs --dry",
+    "points": "node --env-file-if-exists=.env.local scripts/points.mjs",
+    "points:report": "node --env-file-if-exists=.env.local scripts/points.mjs --report",
     "clickup": "node scripts/spirality.mjs clickup",
     "doctor": "node scripts/spirality.mjs doctor",
     "db-backup": "node scripts/spirality.mjs with-doppler bash scripts/db_backup.sh",

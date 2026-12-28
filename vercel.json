@@ -8,6 +8,7 @@
     { "path": "/api/cron/drafters/local-satire", "schedule": "15 12 * * *" },
     { "path": "/api/cron/drafters/local-headline", "schedule": "20 12 * * *" },
     { "path": "/api/cron/drafters/local-neighborhood", "schedule": "25 12 * * *" },
-    { "path": "/api/cron/drafters/daily-news-quiz", "schedule": "30 12 * * *" }
+    { "path": "/api/cron/drafters/daily-news-quiz", "schedule": "30 12 * * *" },
+    { "path": "/api/cron/points", "schedule": "30 7 * * *" }
   ]
 }
