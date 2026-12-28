@@ -25,13 +25,15 @@ the hard way:
   ```
   #################### RUN SQL IN SUPABASE ####################
 
-  https://github.com/<owner>/<repo>/blob/<commit or main>/docs/SQL/<file>.sql
+  https://github.com/mentor24-maker/pressplay/blob/<commit or main>/supabase/schema.sql
 
   ##########################################################
   ```
 
-  The link names a pushed commit (or `main` for a file already there), never
-  a branch.
+  PressPlay's database file is `supabase/schema.sql` (there is no `docs/SQL`
+  folder here), so a database change goes there and the link ends in that
+  path. The link names a pushed commit (or `main` for a file already there),
+  never a branch.
 - **Times in Mountain time**, never UTC.
 - **Name tickets by their exact title.**
 - **"Done" means verified.**

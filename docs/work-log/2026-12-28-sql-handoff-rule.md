@@ -11,3 +11,7 @@ PressPlay's `CLAUDE.md`, which every session reads, now carries the rule under
 plain text rather than a code fence, a link to a pushed commit and not a
 branch. It names the source so the full reasoning is one lookup away. No code
 changed.
+
+Review caught that the example link ended in a `docs/SQL` folder copied from
+another product. PressPlay keeps its database file at `supabase/schema.sql`, so
+the example now points there and says so.
