@@ -10,7 +10,9 @@ twice in one day counts once; a different story, or the next day, counts again.
 The outlet and headline are copied into the note at click time, so the counts
 stay even after the story itself is cleaned up after 14 days. The browser only
 says "story number 7"; the database looks up the outlet and headline itself, so
-nobody can make up a click. Browsers that ask not to be tracked, automated
+nobody can invent an outlet or a headline. (A script could still send false
+clicks for a real story, up to the daily limit.) A right-click opens only the
+browser's menu, so it is not counted; a left or middle click is. Browsers that ask not to be tracked, automated
 browsers, other websites and preview copies of the site are left out, and no more
 than 1,000 clicks are saved a day. The link opens the article at once either way.
 

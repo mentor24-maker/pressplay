@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseClick, sameSite, saveClick, summarise, readClicks, MAX_CLICKS_PER_DAY } from "./storyClicks.js";
+import { parseClick, sameSite, saveClick, summarise, readClicks, MAX_CLICKS_PER_DAY, countsAuxButton } from "./storyClicks.js";
 import { daysEnding } from "./gameEvents.js";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -70,4 +70,9 @@ test("the report reads every page of rows, and a failed read is an error, not ze
   assert.deepEqual(await readClicks(fakeDb(() => ({ data: null, error: { message: "down", code: "PGRST205" } }))), { error: "down", code: "PGRST205" });
   const empty = await readClicks(fakeDb(() => ({ data: [], error: null })));
   assert.equal(empty.report.total, 0);
+});
+
+test("a middle click counts but a right-click, which opens nothing, does not", () => {
+  assert.equal(countsAuxButton(1), true);
+  for (const button of [0, 2, 3, 4, undefined]) assert.equal(countsAuxButton(button), false);
 });

@@ -14,6 +14,11 @@ import { REPORT_DAYS, daysEnding, mountainDay, sameSite } from "./gameEvents.js"
 export { sameSite };
 /** The recorder is open to anyone, so a flood stops here instead of filling the database. */
 export const MAX_CLICKS_PER_DAY = 1000;
+
+/** Whether a mouse button, seen on an `auxclick`, opens the link: only the middle button (1). A right-click (2) just opens the browser's menu and opens nothing, so it must not count. */
+export function countsAuxButton(button) {
+  return button === 1;
+}
 const MAX_BODY = 200;
 const PAGE = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
