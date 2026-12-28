@@ -25,15 +25,17 @@ the hard way:
   ```
   #################### RUN SQL IN SUPABASE ####################
 
-  https://github.com/mentor24-maker/pressplay/blob/<commit or main>/supabase/schema.sql
+  https://github.com/mentor24-maker/pressplay/blob/<commit>/supabase/schema.sql
 
   ##########################################################
   ```
 
   PressPlay's database file is `supabase/schema.sql` (there is no `docs/SQL`
   folder here), so a database change goes there and the link ends in that
-  path. The link names a pushed commit (or `main` for a file already there),
-  never a branch.
+  path. The link names the pushed commit that holds the change (`git rev-parse
+  HEAD` after the push), never a branch. Use `main` only once the change itself
+  has merged: `supabase/schema.sql` is always on `main`, so before that a `main`
+  link opens the old version.
 - **Times in Mountain time**, never UTC.
 - **Name tickets by their exact title.**
 - **"Done" means verified.**

@@ -15,3 +15,8 @@ changed.
 Review caught that the example link ended in a `docs/SQL` folder copied from
 another product. PressPlay keeps its database file at `supabase/schema.sql`, so
 the example now points there and says so.
+
+A second review noted that the rule still allowed a `main` link, and in
+PressPlay the database file is always on `main`, so a link there would open the
+old version without the change. The example now names the pushed commit, and
+`main` is only for after the change has merged.
