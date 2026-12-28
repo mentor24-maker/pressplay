@@ -94,18 +94,22 @@ export async function runCatchUp(supabase, { after = null, report = false, budge
   const finish = () => { if (out.errors.length > 0) { out.ok = false; out.failed = true; } return out; };
   let cursor = after;
   let inARow = 0;
-  try {
+  // One sweep over the players after `from` (null = the first), up to and including `until` (null = the end of the list).
+  // Returns true when the run must stop here (out of time, the database looks down, or a list could not be read).
+  const sweep = async (from, until) => {
+    let at = from;
     for (;;) {
-      const page = await playersAfter(supabase, cursor);
-      if (page.error) { out.errors.push(`could not list the players: ${page.error}`); out.next = cursor; return finish(); }
+      const page = await playersAfter(supabase, at);
+      if (page.error) { out.errors.push(`could not list the players: ${page.error}`); out.next = cursor; return true; }
       for (const playerId of page.players) {
-        if (now() - started >= budgetMs) { out.partial = true; out.next = cursor; return finish(); }
+        if (until && playerId > until) return false;
+        if (now() - started >= budgetMs) { out.partial = true; out.next = cursor; return true; }
         const r = await award(supabase, playerId, null, report ? { dryRun: true } : { tally: true });
         cursor = playerId;
         if (r.error) {
           out.errors.push(`a player's points could not be worked out: ${r.error}`);
           inARow += 1;
-          if (inARow >= MAX_FAILURES_IN_A_ROW) { out.next = cursor; return finish(); }
+          if (inARow >= MAX_FAILURES_IN_A_ROW) { out.next = cursor; return true; }
           continue;
         }
         inARow = 0;
@@ -117,8 +121,15 @@ export async function runCatchUp(supabase, { after = null, report = false, budge
         }
         for (const e of r.errors ?? []) out.errors.push(e);
       }
-      if (!page.more) break;
+      if (!page.more) return false;
+      at = page.players[page.players.length - 1];
     }
+  };
+  try {
+    // Second half of a run that carried on from a marker: the players before the marker were not reached last time
+    // (a failed night stops at the marker), so go back to the first player and carry on up to the marker player.
+    if (await sweep(after, null)) return finish();
+    if (after && await sweep(null, after)) return finish();
   } catch (err) {
     out.errors.push(err?.message || String(err));
     out.next = cursor;

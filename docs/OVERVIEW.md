@@ -476,7 +476,10 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   takes points away, except to finish a result correction left half done. It works in
   parts and stops before the time limit (240 seconds); its record in `drafter_runs`
   (filed as `points-catch-up`, outcome `partial`) ends with `next:<player id>`, and the
-  next run carries on from there. A player who cannot be paid is recorded and skipped,
+  next run carries on after that player, to the end of the list, and then goes back to the first
+  player and carries on up to and including the marker player, so players a failed night
+  never reached are tried the next day (the time limit and the five-failures stop cover the
+  whole run, and no player is tried twice in one run). A player who cannot be paid is recorded and skipped,
   so one bad player never blocks the ones after them; the run ends marked `failed` with
   the first error (also when it ran out of time), and the skipped player is tried again
   on the next full pass. Five failures in a row stop the run (the database is most likely

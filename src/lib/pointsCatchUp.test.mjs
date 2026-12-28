@@ -102,7 +102,7 @@ test("a run cut short is finished by the next one", async () => {
   assert.ok(first.next);
   const done = await runCatchUp(db, { after: first.next });
   assert.equal(done.partial, false);
-  assert.equal(first.players + done.players, 3);
+  assert.ok(first.players + done.players >= 3, "every player was reached");
   assert.equal(points(db), 225);
 });
 
@@ -116,7 +116,7 @@ test("the timer's record carries the marker, and the next run reads it", async (
   db2.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2099-01-01T00:00:00Z", outcome: "partial", summary: `x next:${pid(1)}` });
   const seen = [];
   await catchUp(db2, { award: async (_db, id) => { seen.push(id); return { ok: true, added: 0, errors: [], byRule: {} }; } });
-  assert.deepEqual(seen, [pid(2), pid(3)], "carries on after the marked player");
+  assert.deepEqual(seen, [pid(2), pid(3), pid(1)], "carries on after the marked player, then back to the start up to the marker");
 });
 
 test("a failed read stops the run and is recorded as failed, never as nothing to pay", async () => {
@@ -186,6 +186,49 @@ test("award errors are shown as FAILED even when the run also ran out of time, a
   assert.ok(cursorOf(row.summary), "the marker is kept");
 });
 
+test("after a failed night the next run goes back to the first player instead of recording an empty success", async () => {
+  const db = memDb({ answers: answersOf(5) });
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "failed", summary: `x next:${pid(5)}` });
+  const seen = [];
+  const award = async (_d, id) => { seen.push(id); return { error: "database down" }; };
+  const r = await catchUp(db, { award });
+  assert.deepEqual(seen, [pid(1), pid(2), pid(3), pid(4), pid(5)].slice(0, MAX_FAILURES_IN_A_ROW), "it tried players, not nobody");
+  assert.equal(r.failed, true);
+  assert.equal(db.t.drafter_runs.at(-1).outcome, "failed");
+  // With the database back, the same marker gives a run that checks all five and is ok.
+  const db2 = memDb({ answers: answersOf(5) });
+  db2.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "failed", summary: `x next:${pid(5)}` });
+  const ok = await catchUp(db2, { award: async () => good });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.players, 5);
+});
+
+test("players before the marker are tried on the next run, each player once", async () => {
+  const db = memDb({ answers: answersOf(8) });
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "failed", summary: `x next:${pid(5)}` });
+  const seen = [];
+  const r = await catchUp(db, { award: async (_d, id) => { seen.push(id); return good; } });
+  assert.deepEqual(seen, [6, 7, 8, 1, 2, 3, 4, 5].map(pid), "after the marker first, then back to the start up to the marker");
+  assert.equal(r.players, 8);
+  assert.equal(r.ok, true);
+});
+
+test("a run cut short in its second half carries on from the last player tried there", async () => {
+  const db = memDb({ answers: answersOf(8) });
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "failed", summary: `x next:${pid(5)}` });
+  let clock = 0;
+  const seen = [];
+  const r = await catchUp(db, { budgetMs: 45, now: () => (clock += 10), award: async (_d, id) => { seen.push(id); return good; } });
+  assert.equal(r.partial, true);
+  assert.deepEqual(seen.slice(0, 3), [6, 7, 8].map(pid), "the first half was done");
+  assert.ok(seen.length > 3, "and it went on into the second half");
+  assert.equal(new Set(seen).size, seen.length, "no player twice");
+  assert.equal(cursorOf(db.t.drafter_runs.at(-1).summary), seen.at(-1));
+  const seen2 = [];
+  await catchUp(db, { award: async (_d, id) => { seen2.push(id); return good; } });
+  assert.equal(seen2[0], pid(Number(seen.at(-1).slice(-12)) + 1), "the next run carries on after that player");
+});
+
 test("a failed player listing keeps the place the run was carrying on from", async () => {
   const db = memDb({ answers: answersOf(3), failRead: "game_answers" });
   db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "partial", summary: `x next:${pid(2)}` });
@@ -218,7 +261,7 @@ test("a failed read of the last run is recorded as failed, and does not wipe out
   readsFail = false;
   const seen = [];
   await catchUp(db, { award: async (_d, id) => { seen.push(id); return good; } });
-  assert.deepEqual(seen, [pid(2), pid(3)], "the unreadable record is skipped and the earlier marker still stands");
+  assert.deepEqual(seen, [pid(2), pid(3), pid(1)], "the unreadable record is skipped and the earlier marker still stands");
   assert.equal(cursorFromRows([{ summary: UNREADABLE_PREFIX }]), null);
 });
 
