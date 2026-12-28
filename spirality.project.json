@@ -44,6 +44,9 @@
       "alarm": true
     }
   ],
+  "sqlPaths": [
+    "supabase"
+  ],
   "productScripts": {},
   "trackerPrefix": "PP",
   "tracker": "api",

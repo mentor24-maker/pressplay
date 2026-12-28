@@ -146,3 +146,30 @@ test('the password, address and user never appear in a failure line', () => {
   for (const s of ['s3cret', 'db.abc.supabase.co', 'postgres']) assert.ok(!line.includes(s), s);
   assert.ok(!line.includes('\n'));
 });
+
+test('psql\'s real wording: the numeric address is hidden and the reason is kept', () => {
+  const v6 = 'psql: error: connection to server at "db.example.co" (2600:1f18:2e13:9d00:1234:abcd:ef01:2345), port 5432 failed: FATAL:  password authentication failed for user "x"';
+  const line = couldNotCheck({ stderr: v6, status: 2 }, ['db.example.co']);
+  assert.doesNotMatch(line, /2600|1f18|db\.example/);
+  assert.match(line, /password authentication failed/);
+  const v4 = 'psql: error: connection to server at "h" (10.20.30.40), port 5432 failed: Connection refused';
+  const l4 = couldNotCheck({ stderr: v4, status: 2 }, ['h']);
+  assert.doesNotMatch(l4, /10\.20/);
+  assert.match(l4, /Connection refused/);
+});
+
+test('every "add column" in one alter table statement is read', () => {
+  const p = parseSchema('alter table a add column if not exists b int, add column if not exists c int;');
+  assert.deepEqual(p.columns, ['a.b', 'a.c']);
+});
+
+test('an apostrophe inside a quoted policy name does not hide the next table', () => {
+  const p = parseSchema('create policy "staff\'s own" on a for select using (true);\ncreate table if not exists later (id int);');
+  assert.deepEqual(p.tables, ['later']);
+});
+
+test('a function body tagged with a digit is not read as setup', () => {
+  const p = parseSchema('create or replace function f() returns int as $f1$ create table inner_t (x int); $f1$ language sql;');
+  assert.deepEqual(p.tables, []);
+  assert.deepEqual(p.functions, ['f']);
+});

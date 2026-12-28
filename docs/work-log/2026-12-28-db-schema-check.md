@@ -19,3 +19,7 @@ the setup file. It uses the sign-in the nightly backup already uses; the passwor
 never printed or put on a command line. `--schema <file>` compares against another file,
 and `scripts/sample/schema-missing-table.sql` shows what an alarm looks like without
 touching anything.
+
+### Review round 1 fixes (28 December 2026)
+
+The reviewer found the check could leak the database's numeric address into the alarm line, cut off the reason for a failure, and in two odd cases say "all there" when something was missing. All five points are fixed: the failure line now drops psql's opening and any numeric address (IPv4 or IPv6) and keeps the reason; every "add column" in one statement is read; a quoted name with an apostrophe no longer hides the next table; function bodies tagged with a digit are skipped; and the project now tells the launch card that only `supabase/` holds database files, so the sample file never asks Dane to run it. The all-clear line now says "every table, column and function name", which is exactly what is compared.

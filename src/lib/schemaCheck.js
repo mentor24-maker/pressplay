@@ -26,7 +26,7 @@ function blank(sql) {
       const end = sql.indexOf('*/', i + 2);
       i = end < 0 ? sql.length : end + 2;
     } else if (c === '$') {
-      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
+      const tag = /^\$[A-Za-z_][A-Za-z_0-9]*\$|^\$\$/.exec(sql.slice(i));
       if (tag) {
         const end = sql.indexOf(tag[0], i + tag[0].length);
         out += '$$';
@@ -35,6 +35,12 @@ function blank(sql) {
         out += c;
         i++;
       }
+    } else if (c === '"') {
+      // A quoted name is copied through whole: an apostrophe inside it is not a string.
+      const end = sql.indexOf('"', i + 1);
+      const stop = end < 0 ? sql.length : end + 1;
+      out += sql.slice(i, stop);
+      i = stop;
     } else if (c === "'") {
       i++;
       while (i < sql.length) {
@@ -102,8 +108,14 @@ export function parseSchema(sql) {
     }
   }
 
-  const alter = /\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:public\.)?"?[A-Za-z_][\w]*"?)\s+add\s+column\s+(?:if\s+not\s+exists\s+)?("?[A-Za-z_][\w]*"?)/gi;
-  while ((m = alter.exec(text))) columns.add(`${name(m[1])}.${name(m[2])}`);
+  const alter = /\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:public\.)?"?[A-Za-z_][\w]*"?)\s+([^;]*)/gi;
+  const add = /\badd\s+column\s+(?:if\s+not\s+exists\s+)?("?[A-Za-z_][\w]*"?)/gi;
+  while ((m = alter.exec(text))) {
+    const table = name(m[1]);
+    let a;
+    add.lastIndex = 0;
+    while ((a = add.exec(m[2]))) columns.add(`${table}.${name(a[1])}`);
+  }
 
   const fn = /\bcreate\s+(?:or\s+replace\s+)?function\s+((?:public\.)?"?[A-Za-z_][\w]*"?)\s*\(/gi;
   while ((m = fn.exec(text))) functions.add(name(m[1]));
@@ -157,7 +169,7 @@ export function checkSchema(wanted, live) {
   if (missing.length === 0) {
     return {
       ok: true,
-      message: `The live database has everything in supabase/schema.sql: ${plural(wanted.tables.length, 'table')}, ${plural(wanted.columns.length, 'column')}, ${plural(wanted.functions.length, 'function')}.`,
+      message: `The live database has every table, column and function name in supabase/schema.sql: ${plural(wanted.tables.length, 'table')}, ${plural(wanted.columns.length, 'column')}, ${plural(wanted.functions.length, 'function')}.`,
     };
   }
 
@@ -196,7 +208,14 @@ export function couldNotCheck(what, secrets = []) {
   else {
     let first = String(what.stderr || '').split('\n').find((l) => l.trim()) || '';
     for (const s of secrets) if (s) first = first.split(s).join('***');
-    first = first.replace(UNSAFE, ' ').trim().slice(0, 120);
+    first = first
+      // psql's opening ("psql: error: connection to server at ... failed:") goes; the reason stays.
+      .replace(/^psql:\s*(?:error:\s*)?/i, '')
+      .replace(/^connection to server (?:at|on socket)\s.*?\bfailed:\s*/i, '')
+      // No numeric address, whatever its shape (IPv4, IPv6, bracketed or not).
+      .replace(/\(?\b\d{1,3}(?:\.\d{1,3}){3}\b\)?/g, '***')
+      .replace(/\(?\b(?:[0-9a-f]{0,4}:){2,}[0-9a-f.]*\)?/gi, '***');
+    first = first.replace(UNSAFE, ' ').trim().slice(0, 160);
     why = first ? `psql said: ${first}` : `psql stopped with status ${what.status ?? 'unknown'}.`;
   }
   return `Could not check the live database: ${why}`;
