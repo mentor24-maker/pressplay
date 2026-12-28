@@ -438,9 +438,16 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   rule is worked out from the answers each time); only a rule's points are never
   changed for awards already given. A round staff retired still pays for
   answers given while it was current (retiring keeps its publish time; a draft or
-  an unpublished game pays nothing), and a retired round still counts as a newer
-  one. A seventh-day bonus is skipped only for the days already paid, so earlier
-  answers joining can never cost a player a bonus. A Daily News Quiz, Know Your
+  an unpublished game pays nothing). A newer round closes an older one's window
+  only for answers saved from 24 hours after it was published until staff retired
+  it (retiring records `retired_at` in the game's payload; a round retired before
+  that was recorded blocks nothing, since nobody can tell when it came down), so
+  after a bad round is retired the older one pays again. Each seventh-day bonus
+  belongs to one block of seven days: a bonus already paid is matched to its block
+  and only the blocks left over are paid, on their own seventh day, so earlier
+  answers joining can never cost a player a bonus nor date one in the wrong week.
+  Any saved What Happens Next? pick counts as a streak day by its saved time,
+  whatever its wording now. A Daily News Quiz, Know Your
   City quiz or Fact, Fiction, or Satire row the public page would skip does not
   count as a newer round. Visitors without an account
   earn nothing. What Happens Next? result points are the next ticket.

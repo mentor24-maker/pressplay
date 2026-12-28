@@ -121,6 +121,14 @@ test("retire works from any status but retired", async () => {
   assert.deepEqual(db.rows.map((r) => r.status), ["retired", "retired", "retired"]);
 });
 
+test("retiring records when, in the payload, and keeps the rest of it", async () => {
+  const db = fakeDb([game({ id: 2, status: "published", published_at: "2026-12-20T00:00:00Z" })]);
+  assert.equal((await retireGame(db, 2, { now: Date.parse("2026-12-27T12:00:00Z") })).ok, true);
+  assert.equal(db.rows[0].payload.retired_at, "2026-12-27T12:00:00.000Z");
+  assert.equal(db.rows[0].payload.title, "T");
+  assert.equal(db.rows[0].published_at, "2026-12-20T00:00:00Z", "retiring keeps published_at");
+});
+
 test("a failed or lost write says so", async () => {
   assert.match((await publishGame(fakeDb([game()], { failUpdate: true }), 1, { userId: "u" })).error, /boom/);
   assert.match((await publishGame(fakeDb([game()], { loseUpdate: true }), 1, { userId: "u" })).error, /was not changed/);

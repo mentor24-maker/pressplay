@@ -87,14 +87,20 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     if (made.error) errors.push(made.error); else awards.push(made.award);
   };
 
-  const times = {}; // kind -> every published_at, ascending
+  // kind -> every round of that kind that was ever published, with the window in which it kept older rounds from paying:
+  // from 24 hours after it was published until staff retired it (never, while it is still published).
+  // A round retired before `retired_at` was recorded has no window: nobody can tell when it came down, and a player must
+  // never lose points to a guess, so it blocks nothing.
+  const times = {};
   for (const row of published) {
     if (row.status && row.status !== "published" && row.status !== "retired") continue; // a draft never replaced anything
     const kind = kindOf(row);
     const t = timeOf(row.published_at);
-    if (kind && t !== null) (times[kind] ||= []).push(t);
+    if (!kind || t === null) continue;
+    const retiredAt = timeOf(row.payload?.retired_at);
+    const until = row.status === "retired" ? (retiredAt ?? -Infinity) : Infinity;
+    (times[kind] ||= []).push({ published: t, from: t + GRACE_MS, until });
   }
-  for (const list of Object.values(times)) list.sort((a, b) => a - b);
 
   const byGame = new Map();
   for (const a of answers ?? []) {
@@ -108,20 +114,16 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     // The streak counts a round whether or not the game is still published (staff retiring a game must not break a streak).
     // A published game pays, and so does a retired one that still has its published_at (retiring keeps it; unpublishing
     // clears it): the player answered it while it was live. A draft pays nothing.
-    const questions = questionsOf({ ...game, status: "published" }, today);
     const mine = byGame.get(game.id) ?? [];
+    if (kind === "predict") {
+      // Every saved pick is a streak day, by its saved time: rewording the question later must not take the day away.
+      for (const a of mine) { const t = timeOf(a.created_at); if (t !== null) streakDays.push(dayOf(t)); }
+      continue;
+    }
+    const questions = questionsOf({ ...game, status: "published" }, today);
     if (!kind || questions.length === 0 || mine.length === 0) continue;
     const answerFor = new Map();
     for (const a of mine) if (!answerFor.has(a.question)) answerFor.set(a.question, a);
-
-    if (kind === "predict") {
-      for (const q of questions) {
-        const a = answerFor.get(q.key);
-        const t = a && timeOf(a.created_at);
-        if (t !== null && t !== undefined) streakDays.push(dayOf(t));
-      }
-      continue;
-    }
 
     // The round's own answers: the ones that match a question as it is written now.
     const picked = questions.map((q) => ({ q, a: answerFor.get(q.key) })).filter((x) => x.a && timeOf(x.a.created_at) !== null);
@@ -132,8 +134,9 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     const pays = game.status === "published" || (game.status === "retired" && timeOf(game.published_at) !== null);
     if (!pays || (payGames && !payGames.includes(game.id))) continue;
     const publishedAt = timeOf(game.published_at);
-    const newer = publishedAt === null ? undefined : (times[kind] ?? []).find((t) => t > publishedAt);
-    const isCurrent = (ms) => newer === undefined || ms < newer + GRACE_MS;
+    // Replaced for an answer saved at `ms` when a newer round was live (published at least 24 hours ago, not yet retired).
+    const newer = publishedAt === null ? [] : (times[kind] ?? []).filter((x) => x.published > publishedAt);
+    const isCurrent = (ms) => !newer.some((x) => ms >= x.from && ms < x.until);
 
     let right = 0;
     for (const { q, a } of picked) {
@@ -158,15 +161,20 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
   // moved to (more days joined at either end, a game retired).
   for (const run of streakRunList(streakDays)) {
     const owed = Math.floor(run.length / STREAK_LENGTH);
-    const paid = paidDays.filter((d) => run.includes(d)).length;
-    // Go through the run's seventh days, skip any already in the ledger, and stop when paid + new reaches what is owed.
-    let need = owed - paid;
-    for (let n = 1; n <= owed && need > 0; n++) {
-      const day = run[n * STREAK_LENGTH - 1];
-      if (paidDays.includes(day)) continue;
-      add("streak_week", { awardKey: `streak:${playerId}:${day}`, day });
-      need -= 1;
+    // Each bonus owed belongs to one block of seven days. A bonus already in the ledger on a block's seventh day is that
+    // block's; any other (paid when the run was shorter or shifted) covers the earliest block it could have come from.
+    // The blocks left over are paid on their own seventh day, so a bonus is dated in the week it is earned.
+    const blocks = Array.from({ length: owed }, (_, i) => ({ first: run[i * STREAK_LENGTH], last: run[(i + 1) * STREAK_LENGTH - 1], paid: false }));
+    const loose = [];
+    for (const day of paidDays.filter((d) => run.includes(d)).sort()) {
+      const block = blocks.find((b) => b.last === day);
+      if (block) block.paid = true; else loose.push(day);
     }
+    for (const day of loose) {
+      const block = blocks.find((b) => !b.paid && b.first <= day);
+      if (block) block.paid = true;
+    }
+    for (const block of blocks) if (!block.paid) add("streak_week", { awardKey: `streak:${playerId}:${block.last}`, day: block.last });
   }
   return { awards, errors };
 }

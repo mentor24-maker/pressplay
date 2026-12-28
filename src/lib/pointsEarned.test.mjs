@@ -195,10 +195,14 @@ test("a round staff retired before the player registered still pays what it was 
   assert.equal(total(run({ games: [retiredOld], published: [retiredOld, next], answers: play(old, 5, "2026-12-27T09:00:00Z") })), 0, "answered more than 24 hours after the newer one");
 });
 
-test("retiring the NEWER round does not make an older one look current again", () => {
+test("retiring the NEWER round does not make an older one look current again for answers given while it was live", () => {
   const old = quiz(1, "2026-12-25T08:00:00Z");
-  const next = { ...quiz(2, "2026-12-26T08:00:00Z"), status: "retired" };
-  assert.equal(total(run({ games: [old], published: [old, next], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 0);
+  const next = { ...quiz(2, "2026-12-26T08:00:00Z"), status: "retired", payload: { ...quiz(2, "x").payload, retired_at: "2026-12-29T08:00:00Z" } };
+  assert.equal(total(run({ games: [old], published: [old, next], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 0, "past 24 hours, while the newer one was live");
+  assert.equal(total(run({ games: [old], published: [old, next], answers: play(old, 5, "2026-12-26T20:00:00Z") })), 75, "inside the 24 hours");
+  assert.equal(total(run({ games: [old], published: [old, next], answers: play(old, 5, "2026-12-30T09:00:00Z") })), 75, "after the newer one was retired the site shows the older round again");
+  const unknown = { ...next, payload: quiz(2, "x").payload };
+  assert.equal(total(run({ games: [old], published: [old, unknown], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 75, "a round retired before the time was recorded blocks nothing");
   const draft = { ...quiz(3, "2026-12-26T08:00:00Z"), status: "draft" };
   assert.equal(total(run({ games: [old], published: [old, draft], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 75, "a draft replaced nothing");
 });
@@ -216,6 +220,24 @@ test("a seventh-day bonus is not lost when earlier days join and shift the run b
   assert.deepEqual(streaksOf(run({ ...w, ledger })).map((x) => x.day), ["2026-12-07"]);
   const both = [{ rule_key: "streak_week", day: "2026-12-14" }, { rule_key: "streak_week", day: "2026-12-07" }];
   assert.equal(streaksOf(run({ ...w, ledger: both })).length, 0);
+});
+
+test("rewording a What Happens Next? question does not take its streak day away", () => {
+  const pick = { id: 9, type: "predict", status: "published", published_at: "2026-12-01T00:00:00Z", payload: { question: "Pass bill?", options: ["Y", "N"], answer_date: "2027-01-30" } };
+  const w = week(7);
+  const answers = w.answers.filter((a) => a.created_at.slice(0, 10) !== "2026-12-03");
+  const games = w.games.filter((g) => g.id !== 3);
+  const picked = [{ game_id: 9, question: questionKey("Pass the bill?", ["Y", "N"]), choice: 0, created_at: "2026-12-03T18:00:00Z" }];
+  assert.deepEqual(streaksOf(run({ games: [...games, pick], answers: [...answers, ...picked] })).map((x) => x.day), ["2026-12-07"]);
+});
+
+test("a bonus is dated in the week it is earned when an earlier day joins later", () => {
+  // paid on Dec 8 when the run was Dec 2-8; Dec 1 joins and the player plays on to Dec 14
+  const w = week(14);
+  const r = streaksOf(run({ ...w, ledger: [{ rule_key: "streak_week", day: "2026-12-08" }] }));
+  assert.deepEqual(r.map((x) => x.day), ["2026-12-14"]);
+  // paid on Dec 14, then Dec 1-7 join: the new bonus is Dec 7
+  assert.deepEqual(streaksOf(run({ ...w, ledger: [{ rule_key: "streak_week", day: "2026-12-14" }] })).map((x) => x.day), ["2026-12-07"]);
 });
 
 // A tiny in-memory database for awardPlayer.
