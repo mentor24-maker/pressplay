@@ -58,7 +58,7 @@ test("a newer game of ANOTHER kind does not retire a round", () => {
   const satire = { id: 8, type: "satire", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { local: true, headlines: [{ headline: "A", answer: "fact" }, { headline: "B", answer: "satire" }] } };
   const published = [news, satire];
   assert.equal(total(run({ games: [g], published, answers: play(g, 5, "2026-12-27T15:00:00Z") })), 75);
-  assert.equal(kindOf({ type: "quiz", payload: { format: "daily_news", questions: [1] } }), "daily_news");
+  assert.equal(kindOf({ type: "quiz", payload: { format: "daily_news", questions: questions(1) } }), "daily_news");
 });
 
 test("a published satire row the public page would skip does not retire a round", () => {
@@ -183,7 +183,39 @@ test("a question edited since it was answered no longer matches, and an unpublis
   const g = quiz(1, "2026-12-27T14:00:00Z");
   const stale = play(g, 5, "2026-12-27T15:00:00Z").map((a) => ({ ...a, question: "oldkey" + a.question.slice(0, 5) }));
   assert.equal(total(run({ games: [g], answers: stale })), 0);
-  assert.equal(total(run({ games: [{ ...g, status: "retired" }], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 0);
+  assert.equal(total(run({ games: [{ ...g, status: "draft" }], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 0);
+  assert.equal(total(run({ games: [{ ...g, status: "retired", published_at: null }], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 0, "unpublishing clears published_at");
+});
+
+test("a round staff retired before the player registered still pays what it was worth when answered", () => {
+  const old = quiz(1, "2026-12-25T08:00:00Z");
+  const next = quiz(2, "2026-12-26T08:00:00Z");
+  const retiredOld = { ...old, status: "retired" };
+  assert.equal(total(run({ games: [retiredOld], published: [retiredOld, next], answers: play(old, 5, "2026-12-26T09:00:00Z") })), 75);
+  assert.equal(total(run({ games: [retiredOld], published: [retiredOld, next], answers: play(old, 5, "2026-12-27T09:00:00Z") })), 0, "answered more than 24 hours after the newer one");
+});
+
+test("retiring the NEWER round does not make an older one look current again", () => {
+  const old = quiz(1, "2026-12-25T08:00:00Z");
+  const next = { ...quiz(2, "2026-12-26T08:00:00Z"), status: "retired" };
+  assert.equal(total(run({ games: [old], published: [old, next], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 0);
+  const draft = { ...quiz(3, "2026-12-26T08:00:00Z"), status: "draft" };
+  assert.equal(total(run({ games: [old], published: [old, draft], answers: play(old, 5, "2026-12-28T09:00:00Z") })), 75, "a draft replaced nothing");
+});
+
+test("a Daily News Quiz with no valid question does not retire a round", () => {
+  const g = quiz(1, "2026-12-25T08:00:00Z");
+  const broken = { id: 7, type: "quiz", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { format: "daily_news", questions: [{ question: "x" }] } };
+  assert.equal(kindOf(broken), null);
+  assert.equal(total(run({ games: [g], published: [g, broken], answers: play(g, 5, "2026-12-28T09:00:00Z") })), 75);
+});
+
+test("a seventh-day bonus is not lost when earlier days join and shift the run by a multiple of seven", () => {
+  const w = week(14); // Dec 1..14
+  const ledger = [{ rule_key: "streak_week", day: "2026-12-14" }]; // earlier paid for Dec 8-14 only
+  assert.deepEqual(streaksOf(run({ ...w, ledger })).map((x) => x.day), ["2026-12-07"]);
+  const both = [{ rule_key: "streak_week", day: "2026-12-14" }, { rule_key: "streak_week", day: "2026-12-07" }];
+  assert.equal(streaksOf(run({ ...w, ledger: both })).length, 0);
 });
 
 // A tiny in-memory database for awardPlayer.

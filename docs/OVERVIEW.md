@@ -436,8 +436,13 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   paid again when the run grows or earlier answers join. Switching `streak_week`
   off and on again pays the bonuses earned while it was off (intended: the
   rule is worked out from the answers each time); only a rule's points are never
-  changed for awards already given. A Fact, Fiction, or Satire row the public
-  page would skip does not count as a newer round. Visitors without an account
+  changed for awards already given. A round staff retired still pays for
+  answers given while it was current (retiring keeps its publish time; a draft or
+  an unpublished game pays nothing), and a retired round still counts as a newer
+  one. A seventh-day bonus is skipped only for the days already paid, so earlier
+  answers joining can never cost a player a bonus. A Daily News Quiz, Know Your
+  City quiz or Fact, Fiction, or Satire row the public page would skip does not
+  count as a newer round. Visitors without an account
   earn nothing. What Happens Next? result points are the next ticket.
 - **The game pages hold no right answers (PP-105).** A browser is sent the
   questions and options only: no answer, explanation, source name or story

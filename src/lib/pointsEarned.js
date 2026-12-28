@@ -24,8 +24,8 @@
  */
 import { questionsOf } from "./gameAnswers.js";
 import { loadRules, makeAward, saveAwards } from "./points.js";
-import { isKnowYourCity } from "./knowYourCity.js";
-import { isDailyNewsQuiz } from "./dailyNewsQuiz.js";
+import { isKnowYourCity, fullQuiz as fullKnowYourCity } from "./knowYourCity.js";
+import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound } from "./factFictionSatire.js";
 import { todayMountain } from "./whatHappensNext.js";
 
@@ -42,8 +42,9 @@ export function kindOf(game) {
   if (game.type === "predict") return game.type;
   if (game.type === "satire") return fullRound(game) ? "satire" : null; // a row the public page would skip does not retire a round
   if (game.type !== "quiz") return null;
-  if (isDailyNewsQuiz(game)) return "daily_news";
-  if (isKnowYourCity(game)) return "know_your_city";
+  // a quiz the public page would skip (no valid questions) does not retire a round
+  if (isDailyNewsQuiz(game)) return fullDailyNews(game) ? "daily_news" : null;
+  if (isKnowYourCity(game)) return fullKnowYourCity(game) ? "know_your_city" : null;
   return null;
 }
 
@@ -88,6 +89,7 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
 
   const times = {}; // kind -> every published_at, ascending
   for (const row of published) {
+    if (row.status && row.status !== "published" && row.status !== "retired") continue; // a draft never replaced anything
     const kind = kindOf(row);
     const t = timeOf(row.published_at);
     if (kind && t !== null) (times[kind] ||= []).push(t);
@@ -103,8 +105,9 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
   const streakDays = [];
   for (const game of games ?? []) {
     const kind = kindOf(game);
-    // The streak counts a round whether or not the game is still published (staff retiring a game must not break a streak);
-    // only a published game pays.
+    // The streak counts a round whether or not the game is still published (staff retiring a game must not break a streak).
+    // A published game pays, and so does a retired one that still has its published_at (retiring keeps it; unpublishing
+    // clears it): the player answered it while it was live. A draft pays nothing.
     const questions = questionsOf({ ...game, status: "published" }, today);
     const mine = byGame.get(game.id) ?? [];
     if (!kind || questions.length === 0 || mine.length === 0) continue;
@@ -126,7 +129,8 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     const lastTime = finished ? Math.max(...picked.map((x) => timeOf(x.a.created_at))) : null;
     if (finished) streakDays.push(dayOf(lastTime));
 
-    if (game.status !== "published" || (payGames && !payGames.includes(game.id))) continue;
+    const pays = game.status === "published" || (game.status === "retired" && timeOf(game.published_at) !== null);
+    if (!pays || (payGames && !payGames.includes(game.id))) continue;
     const publishedAt = timeOf(game.published_at);
     const newer = publishedAt === null ? undefined : (times[kind] ?? []).find((t) => t > publishedAt);
     const isCurrent = (ms) => newer === undefined || ms < newer + GRACE_MS;
@@ -155,9 +159,13 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
   for (const run of streakRunList(streakDays)) {
     const owed = Math.floor(run.length / STREAK_LENGTH);
     const paid = paidDays.filter((d) => run.includes(d)).length;
-    for (let n = paid + 1; n <= owed; n++) {
+    // Go through the run's seventh days, skip any already in the ledger, and stop when paid + new reaches what is owed.
+    let need = owed - paid;
+    for (let n = 1; n <= owed && need > 0; n++) {
       const day = run[n * STREAK_LENGTH - 1];
+      if (paidDays.includes(day)) continue;
       add("streak_week", { awardKey: `streak:${playerId}:${day}`, day });
+      need -= 1;
     }
   }
   return { awards, errors };
@@ -200,7 +208,7 @@ export async function awardPlayer(supabase, playerId, gameIds = null) {
     if (Number.isFinite(earliest)) {
       const list = await readAll(() => supabase.from("games")
         .select("id,type,status,published_at,payload")
-        .eq("status", "published").in("type", ["quiz", "satire"]).gte("published_at", new Date(earliest).toISOString()).order("published_at"));
+        .in("status", ["published", "retired"]).in("type", ["quiz", "satire"]).gte("published_at", new Date(earliest).toISOString()).order("published_at"));
       if (list.error) return { error: list.error };
       published = list.rows;
     }
