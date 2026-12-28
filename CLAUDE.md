@@ -15,6 +15,23 @@ the hard way:
 - **Housekeeping is silent.**
 - **Show, don't just tell.** Paste what matters; test steps are a link or an
   exact command plus what he should see.
+- **SQL for Dane goes in the SQL handoff block**, in chat as well as on ticket
+  cards (Spirality's `DOCTRINE` 6.5). Never paste the SQL, and never put its
+  link inside a sentence. Push the file first, then write one line saying what
+  it changes and whether it touches anything that exists, then the block, as
+  plain text (no code fence, so the link is clickable), with two blank lines
+  above and below it and one block per file, in the order they run:
+
+  ```
+  #################### RUN SQL IN SUPABASE ####################
+
+  https://github.com/<owner>/<repo>/blob/<commit or main>/docs/SQL/<file>.sql
+
+  ##########################################################
+  ```
+
+  The link names a pushed commit (or `main` for a file already there), never
+  a branch.
 - **Times in Mountain time**, never UTC.
 - **Name tickets by their exact title.**
 - **"Done" means verified.**
