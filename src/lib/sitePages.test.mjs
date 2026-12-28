@@ -317,6 +317,20 @@ test("an Ask the Newsroom block needs a heading (200 at most) and keeps an optio
   assert.ok(BLOCK_TYPES.includes("ask"));
 });
 
+test("a Newsletter Signup block needs a heading (200 at most) and a consent sentence (300 at most), and is never saved without one", () => {
+  assert.deepEqual(checkBlock({ type: "newsletter", heading: " Get Our Newsletter ", consent: " By signing up,\n you agree. " }), { ok: true, block: { type: "newsletter", heading: "Get Our Newsletter", consent: "By signing up, you agree." } });
+  assert.match(checkBlock({ type: "newsletter", heading: "  ", consent: "C" }).error, /needs a heading/);
+  for (const bad of [undefined, "", "   ", 5]) assert.match(checkBlock({ type: "newsletter", heading: "H", consent: bad }).error, /consent sentence/, String(bad));
+  assert.equal(checkBlock({ type: "newsletter", heading: "x".repeat(200), consent: "C" }).ok, true);
+  assert.match(checkBlock({ type: "newsletter", heading: "x".repeat(201), consent: "C" }).error, /200/);
+  assert.equal(checkBlock({ type: "newsletter", heading: "H", consent: "x".repeat(300) }).ok, true);
+  assert.match(checkBlock({ type: "newsletter", heading: "H", consent: "x".repeat(301) }).error, /300/);
+  assert.match(checkBlocks([{ type: "heading", text: "Hi" }, { type: "newsletter", heading: "H", consent: "" }]).error, /^Block 2: /);
+  assert.deepEqual(blankBlock("newsletter"), { type: "newsletter", heading: "Get Our Newsletter", consent: "By signing up, you agree that we may email you our newsletter. You can ask us to stop at any time." });
+  assert.equal(checkBlock(blankBlock("newsletter")).ok, true, "the starting block is valid");
+  assert.ok(BLOCK_TYPES.includes("newsletter"));
+});
+
 test("blankBlock starts the new block types and the type list includes them", () => {
   assert.deepEqual(blankBlock("headlines"), { type: "headlines", count: 5, category: "all" });
   assert.equal(blankBlock("game").type, "game");

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import StoryLink from "./StoryLink";
 import AskNewsroomForm from "./AskNewsroomForm";
+import NewsletterSignupForm from "./NewsletterSignupForm";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 
@@ -10,7 +11,7 @@ function paragraphs(text) {
 }
 
 /** `blocks` come from resolveBlocks (src/lib/sitePages.js), which fills in a game card's `card` and the headlines' `stories`. */
-/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). `pageSlug` tells an Ask the Newsroom form which page it sits on, and `canSend` is false in the preview, where the form cannot be sent (PP-99). */
+/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). `pageSlug` tells an Ask the Newsroom form which page it sits on, and `canSend` is false in the preview, where the form cannot be sent (PP-99, PP-101). */
 export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", canSend = true }) {
   if (!Array.isArray(blocks)) return null;
   return blocks.map((b, i) => {
@@ -38,6 +39,7 @@ export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", 
       );
     }
     if (b?.type === "ask") return <AskNewsroomForm key={i} page={pageSlug} canSend={canSend} heading={b.heading} intro={b.intro} />;
+    if (b?.type === "newsletter") return <NewsletterSignupForm key={i} page={pageSlug} canSend={canSend} heading={b.heading} consent={b.consent} />;
     if (b?.type === "headlines" && Array.isArray(b.stories)) {
       if (!b.stories.length) return <p key={i} className="sub">No stories yet.</p>;
       return (

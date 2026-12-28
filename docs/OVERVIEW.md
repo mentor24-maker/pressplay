@@ -282,6 +282,7 @@ columns).
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
 | `reader_questions` | **Private.** What readers send through an Ask the Newsroom block (PP-99): the question (up to 1,000 characters), the name and email if given, the page's address, a status (`new`, `following_up` or `closed`) and the day (Mountain time). No IP address, browser id or account. Saved only through the `save_reader_question` function, which counts and saves as one locked step so the 200-a-day limit holds in a burst. Never shown publicly. | **Yes.** `/api/questions` writes it; `/admin/questions` reads it and changes the status. |
+| `newsletter_subscribers` | **Private.** Who joined the newsletter list through a Newsletter Signup block (PP-101): the address (kept in lower case, one row per address), the page's address, the consent sentence the reader saw when they signed up, and the day (Mountain time). No IP address, browser id or account. Saved only through the `save_newsletter_subscriber` function, which checks, counts and saves as one locked step: a repeat signup changes nothing, and at most 500 new addresses are kept a day. PressPlay sends no email to anyone on it. | **Yes.** `/api/subscribe` writes it; `/admin/subscribers` reads and removes rows and `/admin/subscribers/export` downloads it. |
 | `community_events` | **Public: approved rows only.** Events people send in from `/events` (PP-100): title (up to 120 characters), the start as one moment in time (entered as Mountain time), place (200), short description (500), an optional `http` or `https` link (500), a status (`waiting`, `approved` or `declined`) and the day it was sent (Mountain time). No name, email, account or IP address. Named `community_events` because `events` already holds news groupings. The public keys may read `approved` rows only (a row policy) and cannot add or change any; the form saves through the `save_community_event` function, which counts and saves as one locked step so the 100-a-day limit holds in a burst, and only the server's master key may run it. | **Yes.** `/events` writes it (as `waiting`); `/admin/events` reads it and approves or declines; `/events` reads the approved ones. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
@@ -881,6 +882,41 @@ Following Up or Closed (read back after saving, and changeable again). A failed
 read shows "Query Failed" with the step named, never an empty inbox. There is no
 alert to staff, no reply from the admin, and no delete: questions stay until a
 later ticket decides how long to keep them.
+A seventh block, **Newsletter Signup** (PP-101), shows a heading (starts as
+"Get Our Newsletter", up to 200 characters), one Email box (required, up to 254,
+checked for shape), a consent sentence (required, up to 300 characters; starts
+as "By signing up, you agree that we may email you our newsletter. You can ask
+us to stop at any time."; a page cannot be saved without it) and a Sign Up
+button. The form sends from the reader's browser to `/api/subscribe`, along with
+the sentence it showed, and a thank-you replaces it; the thank-you promises no
+confirmation email, because none is sent. A failure shows a plain message and
+keeps the address typed. The server checks every rule again and saves the
+address only if the page is published, carries this block, and the block's
+sentence is the one the reader saw (if staff changed it in between, the reader
+is asked to reload). It refuses requests from other sites; accepts at most 500
+new addresses a day across the site (counted and saved in one step by
+`save_newsletter_subscriber`) and 5 tries in 10 minutes from one internet
+address (held in the server's memory only, never saved). Each address is kept
+once whatever its capital letters: signing up again leaves the first row
+unchanged and shows the same thank-you, even on a full day, so the form never
+shows who is on the list. A hidden trap field gets the ordinary thank-you and
+saves nothing. No email address is written to a log. In the admin's page preview
+the form shows but cannot be sent, and a Vercel preview copy of the site saves
+nothing and says so. The rules are in `src/lib/subscribers.js`.
+**Subscribers** (`/admin/subscribers`, admins only; the menu link follows
+Players; an editor sees no link and is refused the page, the removal and the
+download) lists the signups newest first: email, signed up, page and consent
+wording, with a search box. **Remove** asks first, naming the address, deletes
+the row for good and reads the table back; that person can sign up again later
+(a removed address stays in the Mini's nightly backups until they age out).
+**Download CSV** (`/admin/subscribers/export`, which checks the admin role
+itself) gives every subscriber, not just the rows a search is showing: email,
+signed up (Mountain time), page and consent wording. Quotes, commas and line
+breaks are quoted, and a cell starting with `=`, `+`, `-` or `@` gets an
+apostrophe first so a spreadsheet never runs it as a formula. Both the list and
+the download read every page of 1,000 rows; a failed read shows an error (or no
+file), never an empty list or a short file. There is no import, no editing and
+no email sending.
 Each block can move up, move down or be removed; **Save** checks everything
 again on the server and reads the row back, and refuses if someone else saved
 first. **Publish** puts the page at `/<slug>` inside the site's header and

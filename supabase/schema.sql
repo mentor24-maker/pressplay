@@ -750,6 +750,50 @@ $$;
 revoke all on function save_community_event(text, timestamptz, text, text, text, date, integer) from public, anon, authenticated;
 grant execute on function save_community_event(text, timestamptz, text, text, text, date, integer) to service_role;
 
+-- PP-101: who joined the newsletter list through a Newsletter Signup block.
+-- Private: only the server reads and writes it (src/lib/subscribers.js). One row
+-- per address (kept in lower case, so capital letters never make a second row),
+-- with the page's address, the consent sentence the reader saw and the day
+-- (Mountain time). No IP address, browser id or account is stored.
+create table if not exists newsletter_subscribers (
+  id         bigint generated always as identity primary key,
+  email      text not null check (char_length(email) between 3 and 254 and email = lower(email)),
+  page       text not null,
+  consent    text not null check (char_length(consent) between 1 and 300),
+  day        date not null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists newsletter_subscribers_email_idx on newsletter_subscribers (email);
+create index if not exists newsletter_subscribers_day_idx on newsletter_subscribers (day);
+alter table newsletter_subscribers enable row level security;
+revoke all on newsletter_subscribers from anon, authenticated;
+
+-- The form saves through this one function so the day's limit holds in a burst:
+-- it takes a lock per day, then checks, counts and saves as one step.
+-- An address already on the list returns 'saved' without changing its row (even
+-- when the day is full), so the form never reveals who is on the list.
+-- Returns 'saved' or 'full' (the day's limit of new addresses is reached).
+-- Only the server's service-role key may call it.
+create or replace function save_newsletter_subscriber(p_email text, p_page text, p_consent text, p_day date, p_max integer)
+returns text
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('newsletter_subscribers:' || p_day::text, 0));
+  if exists (select 1 from newsletter_subscribers where email = lower(p_email)) then
+    return 'saved';
+  end if;
+  if (select count(*) from newsletter_subscribers where day = p_day) >= p_max then
+    return 'full';
+  end if;
+  insert into newsletter_subscribers (email, page, consent, day) values (lower(p_email), p_page, p_consent, p_day);
+  return 'saved';
+end;
+$$;
+revoke all on function save_newsletter_subscriber(text, text, text, date, integer) from public, anon, authenticated;
+grant execute on function save_newsletter_subscriber(text, text, text, date, integer) to service_role;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

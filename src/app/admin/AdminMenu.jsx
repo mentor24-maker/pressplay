@@ -20,6 +20,7 @@ const LINKS = [
   ["Reader Questions", "/admin/questions", "questions"],
   ["Users", "/admin/users", "users"],
   ["Players", "/admin/players", "players"],
+  ["Subscribers", "/admin/subscribers", "subscribers"],
 ];
 
 export default function AdminMenu({ role = null }) {
