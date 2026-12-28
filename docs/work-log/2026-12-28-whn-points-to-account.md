@@ -89,3 +89,15 @@ When a question has used up its picks for visitors without an account, the page
 says registering lets them pick now, instead of "Try again". New tests cover the
 panel's choice of what to do with the last pick, the shared check, the visitor
 total, the payment wait and the "full" reply.
+
+### Round 6 (after Dane chose one more repair round)
+Dane chose to give the pull request one more repair round. This round fixes a pick that the page said was not saved but that the results panel beside it could still send later, and could then win over what the player chose next.
+
+- The results panel now asks again only about a pick the server holds. If a save fails, or a visitor's pick is refused because the question is full, the panel forgets the pick and offers no Retry. If the save did go through but the reply was lost, the game tells the panel once it has seen the pick on the server.
+- If the signed-in player changes between the two reads of the check, the check runs again, up to three more times, then says so.
+- When a pick is refused because the sign-in changed, the header, the panel and the game all check again, and the note stays on screen.
+- If staff record a result or reword a question while a page is open, locking now says the question has closed or changed and asks for a reload, instead of "Try again".
+- Each saved pick is returned with the question it was made on. A page cached before staff reordered the options no longer shows the opposite option as locked.
+- A visitor no longer sees points for a decided question staff moved back to draft: the same published-or-retired rule the points ledger uses.
+
+Tests added for each of these.

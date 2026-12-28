@@ -46,23 +46,27 @@ export async function myPicks(supabase, playerId, ids) {
   if (answers.error) return { error: answers.error.message };
   const ledger = await readAll(() => supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").order("id"));
   if (ledger.error) return { error: ledger.error };
-  const picks = picksOf(answers.data, keys.keys);
+  const { picks, keysOfPicks } = picksOf(answers.data, keys.keys);
   const points = {};
   let total = 0;
   for (const e of ledger.rows) {
     total += e.points;
     if (ids.includes(e.game_id)) points[e.game_id] = (points[e.game_id] ?? 0) + e.points;
   }
-  return { picks, points, total };
+  return { picks, keys: keysOfPicks, points, total };
 }
 
-/** { picks } a visitor (nobody signed in) saved under this browser's visitor cookie, on the questions as written now, or { error }. */
+/**
+ * { picks, keys } a visitor (nobody signed in) saved under this browser's visitor cookie, on the questions as written now, or { error }.
+ * `keys` names the question each pick was made on (as written now), so a page cached before the options were reordered can tell the pick is not its own.
+ */
 export async function visitorPicks(supabase, visitor, ids) {
   const keys = await keysOf(supabase, ids);
   if (keys.error) return { error: keys.error };
   const answers = await supabase.from("game_answers").select("game_id,question,choice").eq("visitor", visitor).in("game_id", ids).order("id");
   if (answers.error) return { error: answers.error.message };
-  return { picks: picksOf(answers.data, keys.keys) };
+  const { picks, keysOfPicks } = picksOf(answers.data, keys.keys);
+  return { picks, keys: keysOfPicks };
 }
 
 /**
@@ -77,11 +81,13 @@ export async function visitorPoints(supabase, visitor, pointsCorrect) {
   const gameIds = [...new Set(mine.rows.map((r) => r.game_id))];
   let total = 0;
   for (let i = 0; i < gameIds.length; i += 100) {
-    const games = await supabase.from("games").select("id,type,payload").in("id", gameIds.slice(i, i + 100));
+    const games = await supabase.from("games").select("id,type,status,published_at,payload").in("id", gameIds.slice(i, i + 100));
     if (games.error) return { error: games.error.message };
     const rows = mine.rows.filter((r) => gameIds.slice(i, i + 100).includes(r.game_id));
-    const picks = picksOf(rows, new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)])));
-    for (const g of games.data ?? []) total += pointsFor(picks[g.id], outcomeOf(g), pointsCorrect);
+    const { picks } = picksOf(rows, new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)])));
+    // The same rule the ledger pays by (pointsEarned.js): a published question pays, and so does a retired one that kept its
+    // published date. A question staff moved back to draft pays nobody, so a visitor is not shown points they will not get.
+    for (const g of games.data ?? []) if (g.status === "published" || (g.status === "retired" && g.published_at)) total += pointsFor(picks[g.id], outcomeOf(g), pointsCorrect);
   }
   return { total };
 }
@@ -101,8 +107,9 @@ async function keysOf(supabase, ids) {
 
 function picksOf(rows, keys) {
   const picks = {};
-  for (const a of rows ?? []) if (!(a.game_id in picks) && keys.get(a.game_id) === a.question) picks[a.game_id] = a.choice;
-  return picks;
+  const keysOfPicks = {};
+  for (const a of rows ?? []) if (!(a.game_id in picks) && keys.get(a.game_id) === a.question) { picks[a.game_id] = a.choice; keysOfPicks[a.game_id] = a.question; }
+  return { picks, keysOfPicks };
 }
 
 /**

@@ -5,14 +5,14 @@
  * figures are for registered players: anyone else is invited to register, in
  * the panel, so they keep their place in the game and see the figures at once.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import RegisterForm from "@/app/register/RegisterForm";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { AnswerReport } from "@/components/answerReport";
 import { checkPlayer } from "@/lib/playerAuth";
 import { questionKey, shares, compareLine } from "@/lib/questionKey";
-import { lastPickPlan, asPlayer } from "@/lib/whnLastPick";
+import { lastPickPlan, asPlayer, panelKeeps, isForgettable } from "@/lib/whnLastPick";
 
 export default function PlayBoard({ path, children }) {
   const [player, setPlayer] = useState("checking"); // checking | signed-in | signed-out | unavailable
@@ -24,6 +24,14 @@ export default function PlayBoard({ path, children }) {
   const lastRef = useRef(null);
   // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
   const queue = useRef(Promise.resolve());
+
+  /** The panel has nothing to ask about any more: a What Happens Next? pick the server does not hold is forgotten (no Retry, nothing sent later). */
+  const forgetPick = useCallback((entry) => {
+    if (lastRef.current !== entry) return;
+    lastRef.current = null;
+    setLast(null); setFigures(null); setFailed(false); setGone(false); setRevealed(null);
+  }, []);
+  const forget = useCallback((gameId) => { if (isForgettable(lastRef.current, gameId)) forgetPick(lastRef.current); }, [forgetPick]);
 
   const send = useCallback(async (entry) => {
     setFailed(false);
@@ -43,7 +51,8 @@ export default function PlayBoard({ path, children }) {
     queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
     const data = await queue.current;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
-      if (!data) setFailed(true);
+      if (!panelKeeps(entry, data)) forgetPick(entry); // a pick that was not saved, or was refused as full: the game says so, and the panel must never send it later
+      else if (!data) setFailed(true);
       else if (data.conflict) { lastRef.current = null; setLast(null); setFigures(null); } // the pick was made for someone else: nothing was saved, so the panel starts again (never "Loading…")
       else if (data.gone) { setGone(true); setFigures(null); }
       else {
@@ -53,7 +62,7 @@ export default function PlayBoard({ path, children }) {
       }
     }
     return data;
-  }, []);
+  }, [forgetPick]);
 
   // The game waits on this: the reply carries the right answer, so it is shown only once the answer is in (PP-105).
   const report = useCallback((entry) => {
@@ -63,8 +72,11 @@ export default function PlayBoard({ path, children }) {
     setGone(false);
     setRevealed(null);
     return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true }
-      : data?.full && typeof entry.expect === "string" ? { full: true } : data?.reveal ?? null)); // `full` is only for What Happens Next?, which says so; the quizzes keep their reply
+      : typeof entry.expect === "string" ? (data ? (data.full ? { full: true } : { ok: true, reveal: data.reveal ?? null }) : null) // What Happens Next?: `full`, or `ok` when the server answered, so the game can tell a closed question from a failed save
+        : data?.reveal ?? null)); // the quizzes keep their reply
   }, [send]);
+
+  const reportWithForget = useMemo(() => Object.assign((entry) => report(entry), { forget }), [report, forget]);
 
   // Moves the picks saved under this browser as a visitor to the account that just signed in. The player's id, or null.
   const join = useCallback(async () => {
@@ -102,7 +114,7 @@ export default function PlayBoard({ path, children }) {
   }, [check]);
 
   return (
-    <AnswerReport.Provider value={report}>
+    <AnswerReport.Provider value={reportWithForget}>
       <div className="playboard">
         <div className="playboard-game">{children}</div>
         <aside className="results" aria-label="How everyone answered">

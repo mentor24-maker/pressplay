@@ -25,3 +25,19 @@ export function lastPickPlan(entry) {
 export function asPlayer(entry, player) {
   return { ...entry, expect: player };
 }
+
+/**
+ * Does the results panel keep a What Happens Next? pick after the server's reply (`data`, or null when none came)?
+ * The panel may ask again (Retry, or after a sign-in) only about a pick the server holds. A pick whose save failed, or was
+ * refused because the question was full, is forgotten: the game has said it was not saved, so the panel must never send it
+ * later over whatever the player chose since. Quiz answers (no `expect`) keep their Retry.
+ */
+export function panelKeeps(entry, data) {
+  if (!entry || typeof entry.expect !== "string") return true;
+  return !!data && !data.full;
+}
+
+/** Does `entry` (the panel's last pick) belong to game `gameId` and need forgetting? Only a What Happens Next? pick can be forgotten this way. */
+export function isForgettable(entry, gameId) {
+  return !!entry && typeof entry.expect === "string" && entry.gameId === gameId;
+}

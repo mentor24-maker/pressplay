@@ -220,8 +220,8 @@ test("my-picks: ids are checked, and a player gets only their own picks and net 
       { player_id: pid(2), rule_key: "correct_prediction", points: 20, game_id: 5, award_key: "c" }, { player_id: pid(1), rule_key: "correct_answer", points: 10, game_id: 5, award_key: "d" }],
   });
   const mine = await myPicks(m, pid(1), [5, 6]);
-  assert.deepEqual(mine, { picks: { 5: 0, 6: 1 }, points: { 5: 0 }, total: 0 });
-  assert.deepEqual((await myPicks(m, pid(3), [5, 6])), { picks: {}, points: {}, total: 0 });
+  assert.deepEqual(mine, { picks: { 5: 0, 6: 1 }, keys: { 5: KEY, 6: KEY }, points: { 5: 0 }, total: 0 });
+  assert.deepEqual((await myPicks(m, pid(3), [5, 6])), { picks: {}, keys: {}, points: {}, total: 0 });
   assert.match((await myPicks(memory({ failTable: "game_answers" }), pid(1), [5])).error, /down/);
 });
 
@@ -313,8 +313,8 @@ test("a visitor sees only the picks saved under their own cookie, on the questio
   const other = { ...visitorPick(1), id: 5000, visitor: "22222222-2222-4222-8222-222222222222" };
   const old = { ...visitorPick(1), id: 5001, game_id: 6, question: "oldkey" };
   const m = memory({ games: [gameRow(), { ...gameRow(), id: 6 }], answers: [visitorPick(0), other, old, pick(1, 1)] });
-  assert.deepEqual(await visitorPicks(m, "11111111-1111-4111-8111-111111111111", [5, 6]), { picks: { 5: 0 } }, "not another visitor's, not an account's, not an older wording");
-  assert.deepEqual(await visitorPicks(m, "33333333-3333-4333-8333-333333333333", [5]), { picks: {} });
+  assert.deepEqual(await visitorPicks(m, "11111111-1111-4111-8111-111111111111", [5, 6]), { picks: { 5: 0 }, keys: { 5: KEY } }, "not another visitor's, not an account's, not an older wording");
+  assert.deepEqual(await visitorPicks(m, "33333333-3333-4333-8333-333333333333", [5]), { picks: {}, keys: {} });
   assert.match((await visitorPicks(memory({ failTable: "game_answers" }), "11111111-1111-4111-8111-111111111111", [5])).error, /down/);
 });
 
@@ -337,6 +337,25 @@ test("a visitor's points come from every pick they saved, so a question that lef
   assert.deepEqual(await visitorPoints(m, "33333333-3333-4333-8333-333333333333", 20), { total: 0 });
   assert.deepEqual(await visitorPoints(m, V, null), { total: null }, "the rule is off");
   assert.match((await visitorPoints(memory({ failTable: "game_answers" }), V, 20)).error, /down/);
+});
+
+test("a visitor is not shown points for a decided question staff moved back to draft", async () => {
+  const V = "11111111-1111-4111-8111-111111111111";
+  const row = (game) => ({ id: game * 10, game_id: game, question: KEY, choice: 0, visitor: V, player_id: null });
+  const game = (id, over) => ({ ...gameRow({ outcome: 0 }), id, ...over });
+  const m = memory({
+    games: [game(5, {}), game(6, { status: "draft" }), game(7, { status: "retired" }), game(8, { status: "retired", published_at: null })],
+    answers: [row(5), row(6), row(7), row(8)],
+  });
+  assert.deepEqual(await visitorPoints(m, V, 20), { total: 40 }, "published and retired-with-a-date pay, as the ledger does; a draft and a retired game with no date do not");
+});
+
+test("a pick is returned with the question it was made on, so a page that shows the options in another order can tell", async () => {
+  const swapped = questionKey("Will it pass?", ["No", "Yes"]);
+  const m = memory({ answers: [pick(1, 0)] });
+  const mine = await myPicks(m, pid(1), [5]);
+  assert.equal(mine.keys[5], KEY);
+  assert.notEqual(mine.keys[5], swapped, "a page cached before the options were reordered computes the other key");
 });
 
 test("sign-in waits for a payment only so long, and the payment carries on", async () => {

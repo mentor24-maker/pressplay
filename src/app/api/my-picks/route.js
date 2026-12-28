@@ -47,14 +47,14 @@ export async function GET(request) {
     const pay = rule?.enabled && Number.isInteger(rule.points) ? rule.points : null;
     const earned = await visitorPoints(admin, cookie, pay).catch((e) => ({ error: e.message }));
     if (earned.error) console.error(`A visitor's points could not be worked out: ${earned.error}`);
-    return reply(200, { signedIn: false, picks: seen.picks, total: Number.isFinite(earned.total) ? earned.total : null });
+    return reply(200, { signedIn: false, picks: seen.picks, keys: seen.keys, total: Number.isFinite(earned.total) ? earned.total : null });
   }
   const mine = await myPicks(admin, playerId, ids).catch((e) => ({ error: e.message }));
   if (mine.error) {
     console.error(`A player's picks could not be read: ${mine.error}`);
     return reply(503, { error: "not available" });
   }
-  return reply(200, { signedIn: true, player: playerId, picks: mine.picks, points: mine.points, total: mine.total });
+  return reply(200, { signedIn: true, player: playerId, picks: mine.picks, keys: mine.keys, points: mine.points, total: mine.total });
 }
 
 export async function POST(request) {

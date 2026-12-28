@@ -134,3 +134,14 @@ export function isOpenNow(prediction, today) {
 export function validPick(value, optionCount) {
   return Number.isInteger(value) && value >= 0 && value < optionCount ? value : null;
 }
+
+/**
+ * The pick the server holds for a question, as the PAGE may show it (PP-108): null when the server holds none, or holds one
+ * made on the question as written now while this page still has the older order of options (a page cached before staff
+ * reordered them would otherwise show the opposite option as locked). `held` is { picks, keys } from /api/my-picks.
+ */
+export function heldPick(held, prediction) {
+  const pick = validPick(held?.picks?.[prediction.id], prediction.options.length);
+  if (pick === null) return null;
+  return held?.keys?.[prediction.id] === questionKey(prediction.question, prediction.options) ? pick : null;
+}

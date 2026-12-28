@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPrediction, isResultDue, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain, listPredictions } from "./whatHappensNext.js";
+import { isPrediction, isResultDue, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, heldPick, todayMountain, listPredictions } from "./whatHappensNext.js";
 import { recordOutcome } from "./adminGames.js";
 
 const POINTS_CORRECT = 20; // the rule's value, which the page hands in (PP-108)
@@ -144,4 +144,17 @@ test("isResultDue: decision day today or earlier with no result", () => {
   assert.equal(isResultDue(game({ answer_date: "" }), today), false);
   assert.equal(isResultDue(game({ answer_date: undefined }), today), false);
   assert.equal(isResultDue(game({ answer_date: "2026-12-10" }, { type: "quiz" }), today), false);
+});
+
+test("a pick is shown only when this page has the question's options in the order the pick was made on (round 6)", async () => {
+  const { questionKey } = await import("./questionKey.js");
+  const page = { id: 5, question: "Will it pass?", options: ["Yes", "No"] };
+  const held = { picks: { 5: 1 }, keys: { 5: questionKey("Will it pass?", ["Yes", "No"]) } };
+  assert.equal(heldPick(held, page), 1);
+  const reordered = { picks: { 5: 1 }, keys: { 5: questionKey("Will it pass?", ["No", "Yes"]) } };
+  assert.equal(heldPick(reordered, page), null, "the page's old order would show the opposite option as locked");
+  assert.equal(heldPick({ picks: { 5: 1 } }, page), null, "no key, no pick");
+  assert.equal(heldPick({ picks: {}, keys: {} }, page), null);
+  assert.equal(heldPick(null, page), null);
+  assert.equal(heldPick({ picks: { 5: 7 }, keys: held.keys }, page), null, "not an option");
 });
