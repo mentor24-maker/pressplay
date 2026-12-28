@@ -71,6 +71,11 @@
  "players/page.jsx": [
   "q"
  ],
+ "events/EventButtons.jsx": [
+  "id",
+  "status",
+  "status"
+ ],
  "questions/QuestionStatus.jsx": [
   "id",
   "status"

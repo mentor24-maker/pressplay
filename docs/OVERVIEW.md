@@ -282,6 +282,7 @@ columns).
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
 | `reader_questions` | **Private.** What readers send through an Ask the Newsroom block (PP-99): the question (up to 1,000 characters), the name and email if given, the page's address, a status (`new`, `following_up` or `closed`) and the day (Mountain time). No IP address, browser id or account. Saved only through the `save_reader_question` function, which counts and saves as one locked step so the 200-a-day limit holds in a burst. Never shown publicly. | **Yes.** `/api/questions` writes it; `/admin/questions` reads it and changes the status. |
+| `community_events` | **Public: approved rows only.** Events people send in from `/events` (PP-100): title (up to 120 characters), the start as one moment in time (entered as Mountain time), place (200), short description (500), an optional `http` or `https` link (500), a status (`waiting`, `approved` or `declined`) and the day it was sent (Mountain time). No name, email, account or IP address. Named `community_events` because `events` already holds news groupings. The public keys may read `approved` rows only (a row policy) and cannot add or change any; the form saves through the `save_community_event` function, which counts and saves as one locked step so the 100-a-day limit holds in a burst, and only the server's master key may run it. | **Yes.** `/events` writes it (as `waiting`); `/admin/events` reads it and approves or declines; `/events` reads the approved ones. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
 | `game_answers` | **Private.** What each person answered (PP-104): the game, a short key for the question, their choice, and either their account or a random id from a cookie. One row per person per question; the first answer is kept. | **Yes.** `/api/answers` writes it and counts it for the results panel. |
@@ -401,6 +402,33 @@ take up to five minutes to appear.
 
 The values are at the top of `src/app/globals.css`. The admin screens have
 their own (`docs/ALPHIRE_UX.md`).
+
+### The events calendar (`/events`, PP-100)
+
+A public page listing upcoming local events under a heading for each day, with a
+form for anyone to send one in. It shows only **approved** events (staff decide in
+`/admin/events`), from the start of today on, soonest first, each with its title,
+time, place, description and link. **All days and times are Mountain time**, and
+the page says so. An event stays through the end of its Mountain-time day (no end
+time is asked for) and drops off after midnight; the list is worked out fresh on
+every visit, so nobody tidies it. With no events it says none are listed yet. A
+failed read says the events could not be loaded, never "none". The page reads with
+the public key, so the database itself hands out approved events only.
+
+The form asks for Title (up to 120 characters), Date and Time (Mountain time),
+Place (200), Short Description (500) and an optional Link (500, `https://` or
+`http://` only). The server checks every field again, reads the date as
+`America/Denver` (not the server's own UTC clock; the hour skipped on the spring
+clock-change day is refused, and the repeated autumn hour means its first time),
+and refuses a past date or one more than a year ahead. A refusal says why in plain
+words and keeps everything typed. A hidden trap field gets the ordinary thank-you
+and saves nothing. At most 100 events a day are saved across the site (counted and
+saved as one step in the database) and at most 5 in 10 minutes from one internet
+address (held in the server's memory only, never saved). Nothing typed is written
+to a log, and links open with `rel="nofollow noopener noreferrer"`. A Vercel
+preview copy saves nothing and says so. `events` is in `RESERVED_SLUGS`, so a
+built page cannot take the address, and the site menu has an Events link. The code
+is in `src/lib/communityEvents.js`.
 
 ### Playing, and how everyone answered (PP-104)
 
@@ -837,6 +865,15 @@ never saved). A hidden trap field gets the ordinary thank-you and saves nothing.
 Nothing a reader types is written to a log. In the admin's page preview the form
 shows but cannot be sent, and a Vercel preview copy of the site saves nothing
 and says so. The rules are in `src/lib/readerQuestions.js`.
+**Community Events** (`/admin/events`, admins and editors; the menu link
+follows Pages) lists every event people sent in from the Events page (below):
+title, when, place, description, link, received and status (Waiting, Approved or
+Declined), with a search box, Waiting first and then the soonest. Each row has
+Approve and Decline buttons (the one for the status it already has is off). A
+decision can be changed later, so declining an approved event takes it off the
+public page; each decision is read back after saving, and a failed read or write
+shows an error, never an empty list. What people typed is shown as plain text.
+There is no staff add form, no editing and no delete.
 **Reader Questions** (`/admin/questions`, admins and editors; the menu link
 follows Pages) lists what was sent, newest first: question, name, email, page,
 received and status, with a search box. Each row's status list sets New,

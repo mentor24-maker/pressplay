@@ -705,6 +705,51 @@ $$;
 revoke all on function save_reader_question(text, text, text, text, date, integer) from public, anon, authenticated;
 grant execute on function save_reader_question(text, text, text, text, date, integer) to service_role;
 
+-- PP-100: events people send in from /events, shown publicly once staff approve them
+-- (src/lib/communityEvents.js). Named community_events because `events` already holds
+-- news groupings. The public keys may read APPROVED rows only and change nothing; only
+-- the server's master key writes. `day` is the day it was sent (Mountain time), for the
+-- daily limit. No name, email or IP address is stored.
+create table if not exists community_events (
+  id          bigint generated always as identity primary key,
+  title       text not null check (char_length(title) between 1 and 120),
+  starts_at   timestamptz not null,
+  place       text not null check (char_length(place) between 1 and 200),
+  description text not null check (char_length(description) between 1 and 500),
+  link        text check (link is null or (char_length(link) <= 500 and link ~* '^https?://')),
+  status      text not null default 'waiting' check (status in ('waiting', 'approved', 'declined')),
+  day         date not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists community_events_day_idx on community_events (day);
+create index if not exists community_events_starts_idx on community_events (starts_at);
+alter table community_events enable row level security;
+drop policy if exists "approved events are public" on community_events;
+create policy "approved events are public" on community_events for select using (status = 'approved');
+revoke all on community_events from anon, authenticated;
+grant select on community_events to anon, authenticated;
+
+-- The form saves through this one function so the day's limit holds in a burst:
+-- it takes a lock per day, then counts and saves as one step.
+-- Returns 'saved' or 'full' (the day's limit is reached).
+-- Only the server's service-role key may call it.
+create or replace function save_community_event(p_title text, p_starts_at timestamptz, p_place text, p_description text, p_link text, p_day date, p_max integer)
+returns text
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('community_events:' || p_day::text, 0));
+  if (select count(*) from community_events where day = p_day) >= p_max then
+    return 'full';
+  end if;
+  insert into community_events (title, starts_at, place, description, link, day) values (p_title, p_starts_at, p_place, p_description, p_link, p_day);
+  return 'saved';
+end;
+$$;
+revoke all on function save_community_event(text, timestamptz, text, text, text, date, integer) from public, anon, authenticated;
+grant execute on function save_community_event(text, timestamptz, text, text, text, date, integer) to service_role;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

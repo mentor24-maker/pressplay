@@ -16,6 +16,7 @@ const LINKS = [
   ["Games", "/admin/games", "games"],
   ["Train the AI", "/admin/train", "train"],
   ["Pages", "/admin/pages", "pages"],
+  ["Community Events", "/admin/events", "events"],
   ["Reader Questions", "/admin/questions", "questions"],
   ["Users", "/admin/users", "users"],
   ["Players", "/admin/players", "players"],
