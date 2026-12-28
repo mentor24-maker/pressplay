@@ -90,7 +90,7 @@ async function change(supabase, kind, id, { expected, userId, now = Date.now() }
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
   if (kind === "publish" && (typeof userId !== "string" || !userId)) return { ok: false, error: "no approver" };
-  const found = await supabase.from("games").select("id,status").eq("id", gameId).maybeSingle();
+  const found = await supabase.from("games").select("id,status,payload").eq("id", gameId).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
   const current = found.data.status;
@@ -100,7 +100,9 @@ async function change(supabase, kind, id, { expected, userId, now = Date.now() }
   }
   const patch = kind === "publish"
     ? { status: "published", published_at: new Date(now).toISOString(), approved_by: userId }
-    : kind === "unpublish" ? { status: "draft", published_at: null } : { status: "retired" };
+    : kind === "unpublish" ? { status: "draft", published_at: null }
+    // The time is kept in the payload (no database change) so the points can tell when a newer round stopped replacing an older one (PP-107).
+    : { status: "retired", payload: { ...(found.data.payload && typeof found.data.payload === "object" ? found.data.payload : {}), retired_at: new Date(now).toISOString() } };
   const up = await supabase.from("games").update(patch).eq("id", gameId).eq("status", current).select("id,status");
   if (up.error) return { ok: false, error: `could not ${spec.verb} game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].status !== patch.status) {

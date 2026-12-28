@@ -5,13 +5,15 @@
  * question just answered (PP-105): the game pages hold none until then.
  * Sending the same answer again changes nothing, so the page repeats it after
  * someone registers, to join their answers to the account and get the figures.
+ * A signed-in player's answer then earns points (PP-107, src/lib/pointsEarned.js).
  */
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
 import { sameSite } from "@/lib/gameEvents";
 import { todayMountain } from "@/lib/whatHappensNext";
+import { awardPlayer } from "@/lib/pointsEarned";
 import { parseAnswer, answerQuestion, publicReply, isVisitorId, VISITOR_COOKIE, VISITOR_COOKIE_DAYS } from "@/lib/gameAnswers";
 
 const reply = (status, body) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -40,6 +42,18 @@ export async function POST(request) {
     return reply(503, { error: "not saved" });
   }
   if (result.full) console.error(`Answers without an account for game ${answer.gameId} reached the day's limit; this one was not saved.`);
+
+  if (playerId && save) {
+    // Points are worked out AFTER the reply is sent, so a slow or stalled points read can never hold up or lose the reply
+    // (the page gives up after 15 seconds). A failure is logged and never changes anything the player sees;
+    // the daily catch-up pays what was missed.
+    const paid = result.paid ?? null;
+    after(async () => {
+      const awarded = await awardPlayer(admin, playerId, paid);
+      if (awarded.error) console.error(`Points for a game answer were not awarded (game ${answer.gameId}): ${awarded.error}`);
+      else if (awarded.errors?.length) console.error(`Some points were not awarded (game ${answer.gameId}): ${awarded.errors.join("; ")}`);
+    });
+  }
 
   const res = reply(200, publicReply(result, !!playerId));
   if (!playerId && !known && save) {
