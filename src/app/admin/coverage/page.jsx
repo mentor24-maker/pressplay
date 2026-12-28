@@ -42,27 +42,39 @@ async function readCoverage(supabase, outlet, outlets, since) {
     supabase.from("stories").select("guid,title,url,source,published_at").in("source", names).gte("published_at", since).order("guid"));
   if (recent.failed) return recent;
 
-  // The picked outlet's stories in the window, only to tell a quiet feed from a missed event.
-  const own = await supabase.from("stories").select("guid", { count: "exact", head: true }).eq("source", outlet).gte("published_at", since);
-  if (own.error) return { failed: { step: `count ${outlet}'s recent stories`, error: own.error } };
+  // The picked outlet's stories in the window: a quiet feed shows here, and so do its stories with no event yet.
+  const own = await inBatches(`read ${outlet}'s recent stories`, [outlet], (names) =>
+    supabase.from("stories").select("guid").in("source", names).gte("published_at", since).order("guid"));
+  if (own.failed) return own;
 
   // Event of each recent story.
-  const links = await inBatches("read the events of those stories", recent.rows.map((s) => s.guid), (guids) =>
+  const links = await inBatches("read the events of those stories", [...recent.rows, ...own.rows].map((s) => s.guid), (guids) =>
     supabase.from("story_events").select("story_guid,event_key").in("story_guid", guids).order("story_guid"));
   if (links.failed) return links;
-  const keys = [...new Set(links.rows.map((l) => l.event_key))];
+  const linked = new Set(links.rows.map((l) => l.story_guid));
+  const ownGuids = new Set(own.rows.map((o) => o.guid));
+  const keys = [...new Set(links.rows.filter((l) => !ownGuids.has(l.story_guid)).map((l) => l.event_key))];
 
-  // Every story on those events, of any age, then which of them are the picked outlet's.
+  // Every story on those events, of any age: the picked outlet's decide what it covered, the others' build the rows.
   const members = await inBatches("read every story on those events", keys, (batch) =>
     supabase.from("story_events").select("story_guid,event_key").in("event_key", batch).order("story_guid"));
   if (members.failed) return members;
-  const eventOf = new Map(members.rows.map((l) => [l.story_guid, l.event_key]));
-  const theirs = await inBatches(`read ${outlet}'s stories on those events`, [...eventOf.keys()], (guids) =>
-    supabase.from("stories").select("guid").eq("source", outlet).in("guid", guids).order("guid"));
-  if (theirs.failed) return theirs;
-  const covered = new Set(theirs.rows.map((s) => eventOf.get(s.guid)));
+  const onEvents = await inBatches("read the stories on those events", [...new Set(members.rows.map((m) => m.story_guid))], (guids) =>
+    supabase.from("stories").select("guid,title,url,source,published_at").in("source", outlets).in("guid", guids).order("guid"));
+  if (onEvents.failed) return onEvents;
 
-  return { stories: recent.rows, links: links.rows, covered, ownRecent: own.count ?? 0 };
+  const eventOf = new Map(members.rows.map((m) => [m.story_guid, m.event_key]));
+  const covered = new Set(onEvents.rows.filter((s) => s.source === outlet).map((s) => eventOf.get(s.guid)));
+  const stories = new Map();
+  for (const s of [...recent.rows, ...onEvents.rows]) if (s.source !== outlet) stories.set(s.guid, s);
+
+  return {
+    stories: [...stories.values()],
+    links: [...links.rows, ...members.rows],
+    covered,
+    ownRecent: own.rows.length,
+    ownUnmatched: own.rows.filter((s) => !linked.has(s.guid)).length,
+  };
 }
 
 function Picker({ outlets, outlet }) {
@@ -87,7 +99,9 @@ export default async function AdminCoverage({ searchParams }) {
   const host = supabaseHost();
   const { feeds } = JSON.parse(readFileSync(path.join(process.cwd(), "data", "feeds.json"), "utf8"));
   const outlets = localOutlets(feeds);
-  const outlet = cleanOutlet((await searchParams)?.outlet, outlets);
+  const asked = (await searchParams)?.outlet;
+  const outlet = cleanOutlet(asked, outlets);
+  const askedName = (Array.isArray(asked) ? asked[0] : asked) || "";
 
   const note = `Events other local outlets ran in the last ${WINDOW_HOURS} hours that the outlet you choose did not.`;
   if (!outlet) {
@@ -95,7 +109,9 @@ export default async function AdminCoverage({ searchParams }) {
       <>
         <TitleRow title="Missed Stories" note={note} />
         <Picker outlets={outlets} outlet={null} />
-        <p>Choose a local outlet to see which events its competitors covered and it did not.</p>
+        {askedName
+          ? <p role="alert">&ldquo;{askedName}&rdquo; is not one of the local outlets. Choose one from the list to see which events its competitors covered and it did not.</p>
+          : <p>Choose a local outlet to see which events its competitors covered and it did not.</p>}
       </>
     );
   }
@@ -120,7 +136,7 @@ export default async function AdminCoverage({ searchParams }) {
     );
   }
 
-  const { rows, unmatched } = missedEvents({ outlet, outlets, stories: res.stories, links: res.links, covered: res.covered, now });
+  const { rows, unmatched, ownUnmatched, compared } = missedEvents({ outlet, outlets, stories: res.stories, links: res.links, covered: res.covered, ownUnmatched: res.ownUnmatched, now });
   return (
     <>
       <TitleRow title="Missed Stories" note={note} />
@@ -137,7 +153,12 @@ export default async function AdminCoverage({ searchParams }) {
       )}
       {unmatched > 0 && (
         <p className="sub">
-          {unmatched} recent {unmatched === 1 ? "story has" : "stories have"} no event yet and could not be compared, so {unmatched === 1 ? "it is" : "they are"} left out.
+          {unmatched} recent {unmatched === 1 ? "story from the other outlets has" : "stories from the other outlets have"} no event yet and could not be compared, so {unmatched === 1 ? "it is" : "they are"} left out.
+        </p>
+      )}
+      {ownUnmatched > 0 && (
+        <p className="sub">
+          {ownUnmatched} recent {ownUnmatched === 1 ? "story from" : "stories from"} {outlet} {ownUnmatched === 1 ? "has" : "have"} no event yet and could not be compared, so an event below may look missed only because of {ownUnmatched === 1 ? "it" : "them"}.
         </p>
       )}
       {rows.length > 0 && (
@@ -156,7 +177,10 @@ export default async function AdminCoverage({ searchParams }) {
           initialSort={{ key: "count", dir: "desc" }}
         />
       )}
-      {!rows.length && (
+      {!rows.length && compared === 0 && (
+        <p>There was nothing to compare: no other local outlet has a stored story with an event in the last {WINDOW_HOURS} hours.</p>
+      )}
+      {!rows.length && compared > 0 && (
         <p>
           No missed events: every event other local outlets ran in the last {WINDOW_HOURS} hours also has a story from {outlet}.
         </p>

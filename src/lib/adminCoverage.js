@@ -32,43 +32,57 @@ export function cleanOutlet(value, outlets) {
   return typeof name === "string" && outlets.includes(name) ? name : null;
 }
 
+/** The feed reader stores stories up to this many hours ahead on purpose (FUTURE_ALLOWANCE_HOURS in ingest.js). */
+export const FUTURE_ALLOWANCE_HOURS = 1;
+
 /**
+ * An event is LISTED when at least one other local outlet has a story on it inside the window; its row is then
+ * built from EVERY other local outlet's story on it, of any age, so the first outlet, headline, time and count
+ * are the true ones.
+ *
  * @param {object} p
  * @param {string} p.outlet            the picked outlet
  * @param {string[]} p.outlets         every local outlet's name
- * @param {{guid,title,url,source,published_at}[]} p.stories  stories to compare (any source; the function keeps only other local outlets inside the window)
+ * @param {{guid,title,url,source,published_at}[]} p.stories  other local outlets' stories: the recent ones plus every story, of any age, on the events they are on
  * @param {{story_guid,event_key}[]} p.links  event links of those stories
  * @param {Iterable<string>} p.covered event keys the picked outlet has a story on, of any age
+ * @param {number} [p.ownUnmatched]    the picked outlet's recent stories that have no event yet
  * @param {number} [p.now]  ms
- * @returns {{ rows: {eventKey,title,url,outlets:string[],count:number,firstAt:string}[], unmatched: number }}
+ * @returns {{ rows: {eventKey,title,url,outlets:string[],count:number,firstAt:string}[], unmatched: number, ownUnmatched: number, compared: number }}
+ *   unmatched = other outlets' recent stories with no event; compared = events with a recent story that were checked
  */
-export function missedEvents({ outlet, outlets, stories, links, covered, now = Date.now(), hours = WINDOW_HOURS }) {
+export function missedEvents({ outlet, outlets, stories, links, covered, ownUnmatched = 0, now = Date.now(), hours = WINDOW_HOURS }) {
   const since = now - hours * 3600 * 1000;
+  const until = now + FUTURE_ALLOWANCE_HOURS * 3600 * 1000;
   const eventOf = new Map(links.map((l) => [l.story_guid, l.event_key]));
   const have = new Set(covered);
-  const events = new Map(); // event_key -> { first story, outlet names }
+  const events = new Map(); // event_key -> { first story, outlet names, recent }
   const noEvent = new Set();
   for (const s of stories) {
     if (s.source === outlet || !outlets.includes(s.source)) continue;
     const at = Date.parse(s.published_at);
-    if (Number.isNaN(at) || at < since || at > now) continue;
+    if (Number.isNaN(at) || at > until) continue;
+    const recent = at >= since;
     const key = eventOf.get(s.guid);
-    if (key === undefined) { noEvent.add(s.guid); continue; }
-    if (have.has(key)) continue;
-    const e = events.get(key) || { first: s, firstAt: at, names: new Set() };
+    if (key === undefined) { if (recent) noEvent.add(s.guid); continue; }
+    const e = events.get(key) || { first: s, firstAt: at, names: new Set(), recent: false };
     e.names.add(s.source);
+    if (recent) e.recent = true;
     if (at < e.firstAt) { e.first = s; e.firstAt = at; }
     events.set(key, e);
   }
-  const rows = [...events].map(([eventKey, e]) => ({
-    eventKey,
-    title: e.first.title,
-    url: e.first.url,
-    outlets: [...e.names].sort((a, b) => a.localeCompare(b)),
-    count: e.names.size,
-    firstAt: e.first.published_at,
-    at: e.firstAt,
-  }));
+  const compared = [...events.values()].filter((e) => e.recent).length;
+  const rows = [...events]
+    .filter(([key, e]) => e.recent && !have.has(key))
+    .map(([eventKey, e]) => ({
+      eventKey,
+      title: e.first.title,
+      url: e.first.url,
+      outlets: [...e.names].sort((a, b) => a.localeCompare(b)),
+      count: e.names.size,
+      firstAt: e.first.published_at,
+      at: e.firstAt,
+    }));
   rows.sort((a, b) => b.count - a.count || b.at - a.at);
-  return { rows: rows.map(({ at, ...r }) => r), unmatched: noEvent.size };
+  return { rows: rows.map(({ at, ...r }) => r), unmatched: noEvent.size, ownUnmatched, compared };
 }
