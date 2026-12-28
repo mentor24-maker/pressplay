@@ -903,6 +903,23 @@ shows who is on the list. A hidden trap field gets the ordinary thank-you and
 saves nothing. No email address is written to a log. In the admin's page preview
 the form shows but cannot be sent, and a Vercel preview copy of the site saves
 nothing and says so. The rules are in `src/lib/subscribers.js`.
+An eighth block, **Sponsor Message** (PP-102), shows a paid message. Staff fill in
+a Business Name (required, up to 80 characters), a Message (required, up to 300,
+plain text), a Link (required, a full `https://` address; a path on this site is
+refused) and a Start Date and End Date (both required, real calendar dates, the
+end not before the start; one day is allowed). Readers see the words "Paid
+sponsor" (staff cannot edit or remove them), the business name, the message and a
+link reading "Visit" and the name, marked `rel="sponsored"`. Both dates count, in
+Mountain time: it runs from midnight at the start of the Start Date until midnight
+at the end of the End Date. The dates are kept and compared as `YYYY-MM-DD` text.
+A built page is drawn fresh on every visit, and the server leaves a message out
+when it is not running, so an ended message is never sent to a reader (scripts on
+or off), and a new one starts on its Start Date. This works with or without the
+server key. No click, view or reader detail is
+recorded. A finished message never blocks an edit: saving checks only the block's
+own rules, not today's date. The admin preview shows the message whatever the date,
+with a staff-only line giving its dates when it is not showing to readers. The
+rules are in `src/lib/sitePages.js`.
 **Subscribers** (`/admin/subscribers`, admins only; the menu link follows
 Players; an editor sees no link and is refused the page, the removal and the
 download) lists the signups newest first: email, signed up, page and consent

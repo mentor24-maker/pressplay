@@ -388,3 +388,81 @@ test("resolveBlocks reads the newest stories for headlines, by category and coun
   const down = await resolveBlocks(multiDb({ failStories: true }), [{ type: "heading", text: "Hi" }, { type: "headlines", count: 5, category: "all" }]);
   assert.deepEqual(down, [{ type: "heading", text: "Hi" }]);
 });
+
+// ---- Sponsor Message (PP-102) ----
+import { isRealDay, isSponsorRunning, withoutEndedSponsors } from "./sitePages.js";
+import { mountainDay } from "./gameEvents.js";
+
+const sponsor = (over = {}) => ({ type: "sponsor", name: "Joe's Diner", message: "Best pie in town.", href: "https://example.com", start: "2026-07-10", end: "2026-07-12", ...over });
+
+test("sponsor: a good block is kept as written, and is in the Add Block list", () => {
+  assert.ok(BLOCK_TYPES.includes("sponsor"));
+  const r = checkBlock({ ...sponsor(), extra: "x" });
+  assert.deepEqual(r, { ok: true, block: sponsor() });
+  assert.deepEqual(blankBlock("sponsor"), { type: "sponsor", name: "", message: "", href: "", start: "", end: "" });
+});
+
+test("sponsor: every missing or bad field is refused in plain words, naming the block", () => {
+  for (const [over, re] of [
+    [{ name: " " }, /business name/], [{ name: "x".repeat(81) }, /80/],
+    [{ message: "" }, /needs a message/], [{ message: "x".repeat(301) }, /300/],
+    [{ href: "" }, /needs a link/], [{ href: "/know-your-city" }, /https/], [{ href: "http://example.com" }, /https/], [{ href: "javascript:alert(1)" }, /https/], [{ href: "https://a b.com" }, /not a valid/],
+    [{ start: "" }, /Start Date/], [{ end: "" }, /End Date/],
+    [{ start: "2026-02-30" }, /not a real date/], [{ end: "2026-13-01" }, /not a real date/], [{ start: "07/10/2026" }, /not a real date/],
+    [{ start: "2026-07-12", end: "2026-07-11" }, /before/],
+  ]) {
+    const r = checkBlocks([{ type: "heading", text: "h" }, sponsor(over)]);
+    assert.equal(r.ok, false, JSON.stringify(over));
+    assert.match(r.error, /^Block 2: /);
+    assert.match(r.error, re, JSON.stringify(over));
+  }
+});
+
+test("sponsor: one day (both dates the same) is allowed; HTML stays plain characters", () => {
+  assert.equal(checkBlock(sponsor({ start: "2026-07-10", end: "2026-07-10" })).ok, true);
+  const r = checkBlock(sponsor({ name: "<b>Hi</b>", message: "<script>x</script>" }));
+  assert.equal(r.block.name, "<b>Hi</b>");
+  assert.equal(r.block.message, "<script>x</script>");
+});
+
+test("isRealDay refuses 30 February and non-dates, allows 29 February in a leap year", () => {
+  assert.equal(isRealDay("2026-02-30"), false);
+  assert.equal(isRealDay("2026-02-29"), false);
+  assert.equal(isRealDay("2028-02-29"), true);
+  assert.equal(isRealDay("2026-7-1"), false);
+  assert.equal(isRealDay(20260701), false);
+});
+
+test("sponsor runs on its Start Date and End Date in Mountain time, not the day before or after (summer and winter)", () => {
+  // Summer (MDT, UTC-6): midnight Mountain on 10 July is 06:00Z.
+  const day = (iso) => mountainDay(new Date(iso));
+  const s = sponsor();
+  assert.equal(isSponsorRunning(s, day("2026-07-10T05:59:59Z")), false); // 23:59:59 on 9 July
+  assert.equal(isSponsorRunning(s, day("2026-07-10T06:00:00Z")), true);  // 00:00 on 10 July
+  assert.equal(isSponsorRunning(s, day("2026-07-13T05:59:59Z")), true);  // 23:59:59 on 12 July
+  assert.equal(isSponsorRunning(s, day("2026-07-13T06:00:00Z")), false); // 00:00 on 13 July
+  // Winter (MST, UTC-7): midnight Mountain on 10 January is 07:00Z.
+  const w = sponsor({ start: "2026-01-10", end: "2026-01-12" });
+  assert.equal(isSponsorRunning(w, day("2026-01-10T06:59:59Z")), false);
+  assert.equal(isSponsorRunning(w, day("2026-01-10T07:00:00Z")), true);
+  assert.equal(isSponsorRunning(w, day("2026-01-13T06:59:59Z")), true);
+  assert.equal(isSponsorRunning(w, day("2026-01-13T07:00:00Z")), false);
+});
+
+test("sponsor: an unreadable block or day is never running; other blocks are untouched by the filter", () => {
+  assert.equal(isSponsorRunning(null, "2026-07-10"), false);
+  assert.equal(isSponsorRunning(sponsor({ start: "bad" }), "2026-07-10"), false);
+  assert.equal(isSponsorRunning(sponsor(), "nope"), false);
+  const blocks = [{ type: "heading", text: "h" }, sponsor(), sponsor({ name: "Old", start: "2026-06-01", end: "2026-06-02" })];
+  const shown = withoutEndedSponsors(blocks, "2026-07-11");
+  assert.deepEqual(shown.map((b) => b.name ?? b.text), ["h", "Joe's Diner"]);
+  assert.deepEqual(withoutEndedSponsors("x", "2026-07-11"), []);
+});
+
+test("sponsor: a page holding a finished message can still be saved", async () => {
+  const db = fakeDb([{ id: 1, slug: "p", title: "P", status: "published", blocks: [], updated_at: "2026-12-18T10:00:00Z" }]);
+  const old = sponsor({ start: "2020-01-01", end: "2020-01-02" });
+  const r = await savePage(db, 1, { title: "P", slug: "p", blocks: [old], now: Date.parse("2026-12-28T12:00:00Z") });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.page.blocks, [old]);
+});
