@@ -515,6 +515,44 @@ create table if not exists game_lesson_uses (
 alter table game_lesson_uses enable row level security;
 revoke all on game_lesson_uses from anon, authenticated;
 
+-- PP-113: newsrooms. The groundwork for each newsroom having its own games,
+-- feedback and lessons. Nothing reads `newsroom_id` yet, so nothing visible
+-- changes. Private: only the server reads or writes it. Run again safely.
+-- Newsroom 1 is the first newsroom; everything saved before this belongs to it,
+-- and a row added without naming a newsroom falls into it too.
+create table if not exists newsrooms (
+  id          bigint primary key,
+  name        text not null check (char_length(name) between 1 and 120),
+  created_at  timestamptz not null default now()
+);
+alter table newsrooms enable row level security;
+revoke all on newsrooms from anon, authenticated;
+insert into newsrooms (id, name) values (1, 'First newsroom') on conflict (id) do nothing;
+
+alter table staff add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update staff set newsroom_id = 1 where newsroom_id is null;
+alter table staff alter column newsroom_id set default 1;
+alter table staff alter column newsroom_id set not null;
+create index if not exists staff_newsroom_idx on staff (newsroom_id);
+
+alter table games add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update games set newsroom_id = 1 where newsroom_id is null;
+alter table games alter column newsroom_id set default 1;
+alter table games alter column newsroom_id set not null;
+create index if not exists games_newsroom_idx on games (newsroom_id);
+
+alter table game_feedback add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update game_feedback set newsroom_id = 1 where newsroom_id is null;
+alter table game_feedback alter column newsroom_id set default 1;
+alter table game_feedback alter column newsroom_id set not null;
+create index if not exists game_feedback_newsroom_idx on game_feedback (newsroom_id);
+
+alter table game_lessons add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update game_lessons set newsroom_id = 1 where newsroom_id is null;
+alter table game_lessons alter column newsroom_id set default 1;
+alter table game_lessons alter column newsroom_id set not null;
+create index if not exists game_lessons_newsroom_idx on game_lessons (newsroom_id);
+
 -- PP-106: the points ledger and the rules, levels and badges it runs on. All
 -- five tables are private: row security on, no policy, no access for the public
 -- or signed-in keys; only the server (service role) reads and writes them
