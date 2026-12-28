@@ -270,3 +270,23 @@ test("awardPlayer gives nothing for a player with no answers, and never throws",
   assert.ok((await awardPlayer({ from: () => { throw new Error("down"); } }, P)).error);
   assert.ok((await awardPlayer(fakeDb({ rules: [] }), P)).error, "no rules, no built-in numbers");
 });
+
+test("awardPlayer settles again when staff correct a result while it pays (PP-108)", async () => {
+  const question = "Pass the bill?";
+  const game = { id: 9, type: "predict", status: "published", published_at: "2026-12-01T00:00:00Z", payload: { question, options: ["Y", "N"], answer_date: "2027-01-30", outcome: 0 } };
+  const answers = [{ game_id: 9, question: questionKey(question, ["Y", "N"]), choice: 0, created_at: "2026-12-03T18:00:00Z" }];
+  const events = [];
+  const db = fakeDb({ answers, games: [game], events });
+  const save = db.rpc;
+  let flipped = false;
+  db.rpc = async (name, args) => {
+    const out = await save(name, args);
+    events.push(...args.p_awards.filter((a) => a.rule_key === "correct_prediction"));
+    if (!flipped) { flipped = true; game.payload = { ...game.payload, outcome: 1 }; } // staff correct the result right after the first payment
+    return out;
+  };
+  const r = await awardPlayer(db, P, [9]);
+  assert.equal(r.ok, true);
+  const net = db.saved.filter((a) => a.rule_key === "correct_prediction").reduce((sum, a) => sum + a.points, 0);
+  assert.equal(net, 0, "paid for the old result, then taken back: the player picked the old option");
+});

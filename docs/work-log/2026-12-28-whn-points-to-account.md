@@ -27,3 +27,16 @@ cannot land on someone else's. "Your points" now uses the whole ledger balance, 
 it never drops when a question leaves the page. And after a reload a signed-in
 player again sees how others picked. If two staff record different results at the
 same moment, the payment settles again so the last result recorded is the one paid.
+
+**After the second review.** Three more problems on the page are fixed. If the very
+first look at the account fails, the page no longer lets a signed-in player lock a
+pick as if they were a visitor: until the account can be read there is no lock
+button, no points total and no "you did not make a pick" line, and Retry brings
+them back. A visitor's pick is no longer erased from the browser when it did not
+reach the account: only picks the account now holds, and those for closed
+questions, are removed; an open one that failed stays (tied to that account) and is
+sent again. And if the sign-in ends while a pick is being locked, the pick is kept
+in the browser and the page says so, instead of silently vanishing. On the server,
+signing in now also pays any decided question the player has a pick on but no
+points for, so a payment that failed once is retried, and paying a player reads
+the result again and settles once more if staff corrected it in between.
