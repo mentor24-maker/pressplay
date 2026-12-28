@@ -15,8 +15,10 @@ const EXPLAIN = {
   satire: "This headline is a joke.",
 };
 
-export default function FactFictionSatireGame({ gameId, headlines }) {
+export default function FactFictionSatireGame({ gameId: pageGameId, headlines: pageHeadlines }) {
   const report = useAnswerReport();
+  // The round the player started stays theirs: a page refresh (registering refreshes it) may bring a newer round, and the reply held below belongs to this one.
+  const [{ gameId, headlines }] = useState({ gameId: pageGameId, headlines: pageHeadlines });
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [reveal, setReveal] = useState(null); // { answer: index in CHOICES, source, url } once known

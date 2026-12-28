@@ -52,3 +52,9 @@ test("latest reads the newest published round and surfaces errors", async () => 
   assert.equal(await latestFactFictionSatire(db({ data: [], error: null })), null);
   await assert.rejects(() => latestFactFictionSatire(db({ data: null, error: { message: "boom" } })), /boom/);
 });
+
+test("latest skips a newest round that is unusable and shows an older good one", async () => {
+  const bad = { ...round(), id: 9, payload: { ...round().payload, headlines: [round().payload.headlines[0]] } };
+  const db = (res) => ({ from: () => { const b = { select: () => b, eq: () => b, order: () => b, limit: () => Promise.resolve(res) }; return b; } });
+  assert.equal((await latestFactFictionSatire(db({ data: [bad, round()], error: null }))).id, 7);
+});

@@ -9,3 +9,7 @@ The admin preview and the sample newspaper page work out their answers on their 
 ### Review fixes
 
 Review found two gaps. First, Fact, Fiction, or Satire showed its headlines in an order worked out from the order they were saved in, and the drafter always saves the real ones first, so anyone could undo the shuffle and read the answers. The order now depends only on each headline's own text, so how it was saved no longer matters. Second, a player who opened a game that staff then unpublished or edited was stuck on a Retry that could never work. The game now says it has changed and offers to reload the page; Retry stays for every other failure.
+
+### Review round 3 (27 December)
+
+Two fixes. A player now finishes the quiz they started: if the page refreshes in the middle of a game (registering does this) and a newer quiz has come out, the answer shown can no longer be matched to the wrong question. Also, a test that checks the newest unusable round is skipped was put back.

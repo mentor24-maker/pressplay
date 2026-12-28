@@ -9,9 +9,11 @@ import { recordGameEvent } from "@/components/recordGameEvent";
 import { useAnswerReport } from "@/components/answerReport";
 
 /** `gameId` goes with each answer to the results panel (PP-104). `track` (PP-90) names the game in the anonymous reader counts; without it nothing is recorded. */
-export default function KnowYourCityGame({ gameId, questions, name = "Know Your City", closingLine, track }) {
+export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQuestions, name = "Know Your City", closingLine, track }) {
   const record = (kind) => { if (track) recordGameEvent(track, kind); };
   const report = useAnswerReport();
+  // The game the player started stays theirs: a page refresh (registering refreshes it) may bring a newer game, and the reply held below belongs to this one.
+  const [{ gameId, questions }] = useState({ gameId: pageGameId, questions: pageQuestions });
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [reveal, setReveal] = useState(null); // { answer, explanation, source, url } once known
