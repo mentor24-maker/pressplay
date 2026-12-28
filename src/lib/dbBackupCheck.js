@@ -3,15 +3,31 @@
 // scripts/db_backup_check.mjs, lists the backup folder and calls this.
 
 export const MAX_AGE_HOURS = 36;
+export const LAST_RUN_FILE = "last-run.json";
 const FILE = /^pressplay-(\d{4}-\d{2}-\d{2})\.sql\.gz$/;
 
 /**
  * files: [{ name, mtimeMs, size }] straight from the backup folder (anything
  * not named pressplay-YYYY-MM-DD.sql.gz is ignored, so a half-written
  * ".partial" file is never the newest copy). now: ms since the epoch.
+ * lastRun: what the script left in last-run.json ({ ok, at, reason, copy }),
+ * undefined when there is no record yet (judged on the files alone), or
+ * { unreadable: "<why>" } when the record could not be read (PP-119).
  * Returns { ok, message }: one plain line either way.
  */
-export function checkBackups(files, now) {
+export function checkBackups(files, now, lastRun) {
+  if (lastRun && lastRun.unreadable) {
+    return { ok: false, message: `The database backup's last-run record (${LAST_RUN_FILE}) cannot be read: ${lastRun.unreadable}.` };
+  }
+  if (lastRun !== undefined) {
+    const bad = typeof lastRun !== "object" || lastRun === null || typeof lastRun.ok !== "boolean";
+    if (bad) return { ok: false, message: `The database backup's last-run record (${LAST_RUN_FILE}) cannot be read: it is not the expected shape.` };
+    if (lastRun.ok === false) {
+      const reason = String(lastRun.reason || "no reason was recorded").replace(/\s+/g, " ").trim();
+      const kept = lastRun.copy ? ` The copy ${lastRun.copy} was kept.` : " No copy was kept.";
+      return { ok: false, message: `The last database backup run failed${lastRun.at ? ` (${lastRun.at})` : ""}: ${reason}.${kept}`.replace(/\.\.(?= |$)/g, ".") };
+    }
+  }
   const copies = files
     .filter((f) => FILE.test(f.name))
     .sort((a, b) => (a.name < b.name ? 1 : -1)); // newest name first

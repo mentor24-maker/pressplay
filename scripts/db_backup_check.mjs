@@ -2,10 +2,10 @@
 // Is last night's database backup there, fresh and not shrunken? (PP-35)
 // Prints one line; exits 1 when it is not. Spirality runs it as the
 // `db-backup` application check (spirality.project.json) and posts a failure.
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { checkBackups } from '../src/lib/dbBackupCheck.js';
+import { checkBackups, LAST_RUN_FILE } from '../src/lib/dbBackupCheck.js';
 
 const dir = process.env.PRESSPLAY_BACKUP_DIR || join(homedir(), 'pressplay-backups');
 let files = [];
@@ -20,6 +20,13 @@ try {
     process.exit(1);
   }
 }
-const { ok, message } = checkBackups(files, Date.now());
+// The script's record of its last run (PP-119); absent before the first run.
+let lastRun;
+try {
+  lastRun = JSON.parse(readFileSync(join(dir, LAST_RUN_FILE), 'utf8'));
+} catch (err) {
+  if (err.code !== 'ENOENT') lastRun = { unreadable: err instanceof SyntaxError ? 'it is not valid JSON' : err.code || err.message };
+}
+const { ok, message } = checkBackups(files, Date.now(), lastRun);
 console.log(message);
 process.exit(ok ? 0 : 1);

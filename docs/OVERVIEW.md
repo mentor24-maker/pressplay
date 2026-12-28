@@ -326,9 +326,16 @@ So the Mini takes its own copy every night at 2:45 AM Mountain time:
   `public` and `auth` schemas with `pg_dump` into
   `~/pressplay-backups/pressplay-YYYY-MM-DD.sql.gz`, keeping the newest 14. It
   writes to a hidden `.partial` file first and only renames it once the file
-  is whole: a valid gzip, ending with the dump's closing line, naming all 13
-  tables in `supabase/schema.sql`. A failed run exits non-zero with one plain
-  line (the password never appears) and leaves no new file.
+  is whole: a valid gzip, ending with the dump's closing line, naming at least
+  one of the tables in `supabase/schema.sql`. A copy that is whole but lacks
+  some of those tables (a change merged whose SQL has not been run yet) is
+  **kept**, and the run still exits non-zero with one plain line naming every
+  missing table and saying the copy was kept. A cut-off, empty or unrelated
+  copy is not kept. A failed run prints one plain line (the password never
+  appears).
+- Every run, good or failed, leaves `last-run.json` in the backup folder
+  (`{ "ok", "at", "reason", "copy" }`, never the password), written whole or
+  not at all.
 - The password is `SUPABASE_DB_PASSWORD` in Doppler (project `pressplay`).
   The address comes from `NEXT_PUBLIC_SUPABASE_URL`. If the Mini cannot reach
   the direct address (the free plan answers over IPv6 only), put the "Session
@@ -338,8 +345,11 @@ So the Mini takes its own copy every night at 2:45 AM Mountain time:
   (`com.pressplay.db-backup`); it has `--status`, `--uninstall` and
   `--print-plist`.
 - `npm run db-backup:check` (`src/lib/dbBackupCheck.js`) exits 1 with one line
-  when there is no copy, the newest is over 36 hours old, or it is under half
-  the size of the one before. Spirality runs it hourly as the `db-backup`
+  when there is no copy, the newest is over 36 hours old, it is under half
+  the size of the one before, or `last-run.json` says the last run failed
+  (even with a fresh copy in the folder; the next good run clears it). With no
+  record yet it judges the files alone; a record it cannot read fails the
+  check and says so. Spirality runs it hourly as the `db-backup`
   application check (`spirality.project.json`) and raises an alarm on
   PressPlay's bus.
 - No copy leaves the Mini.
