@@ -153,7 +153,21 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
     return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
   }
-  const payment = await payPrediction(supabase, { id: gameId, type: "predict", payload: up.data[0].payload }, { staffId, now });
+  let paying = up.data[0].payload;
+  let payment = await payPrediction(supabase, { id: gameId, type: "predict", payload: paying }, { staffId, now });
+  // Two people recording different results at nearly the same moment can each pay for their own: read the result again
+  // and settle once more while it is not the one just paid for (the last result recorded always ends up the one paid).
+  for (let again = 0; again < 3 && payment.ok; again += 1) {
+    const latest = await supabase.from("games").select("id,payload").eq("id", gameId).maybeSingle();
+    if (latest.error || !latest.data) {
+      payment = { error: `the result was saved, but it could not be read again to check the payment: ${latest.error?.message ?? "game not found"}` };
+      break;
+    }
+    if (latest.data.payload?.outcome === paying.outcome) break;
+    paying = latest.data.payload;
+    const more = await payPrediction(supabase, { id: gameId, type: "predict", payload: paying }, { staffId, now });
+    payment = more.ok ? { ok: true, paid: payment.paid + more.paid, takenBack: payment.takenBack + more.takenBack } : more;
+  }
   return { ok: true, outcome: pick, payment };
 }
 

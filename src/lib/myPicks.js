@@ -7,6 +7,8 @@
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
+import { predictionKey } from "./whatHappensNext.js";
+
 const MAX_IDS = 40;
 
 /** The game ids a request names ("3,7,9"): whole positive numbers, no repeats, at most 40; null when the list is bad. */
@@ -17,18 +19,71 @@ export function parseIds(text) {
   return [...new Set(ids)];
 }
 
+const PAGE = 1000;
+
+/** Every row of a query, a page at a time (the database returns at most 1,000 at once). `build()` returns a fresh query each call. */
+async function readAll(build) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1);
+    if (error) return { error: error.message };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return { rows };
+  }
+}
+
 /**
- * { picks: { [gameId]: optionIndex }, points: { [gameId]: net points in the ledger } } for one player, or { error }.
- * A game with no points row has no entry in `points`.
+ * { picks: { [gameId]: optionIndex }, points: { [gameId]: net points in the ledger }, total } for one player, or { error }.
+ * - A pick counts only if it was made on the question as it is written now (an edited question starts fresh).
+ * - A game with no points row has no entry in `points`.
+ * - `total` is the player's whole `correct_prediction` balance, for every game, not only those named: a question that
+ *   has left the page keeps its points in the total.
  */
 export async function myPicks(supabase, playerId, ids) {
-  const answers = await supabase.from("game_answers").select("game_id,choice").eq("player_id", playerId).in("game_id", ids).order("id");
+  const games = await supabase.from("games").select("id,type,payload").in("id", ids);
+  if (games.error) return { error: games.error.message };
+  const keys = new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)]));
+  const answers = await supabase.from("game_answers").select("game_id,question,choice").eq("player_id", playerId).in("game_id", ids).order("id");
   if (answers.error) return { error: answers.error.message };
-  const ledger = await supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").in("game_id", ids).order("id");
-  if (ledger.error) return { error: ledger.error.message };
+  const ledger = await readAll(() => supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").order("id"));
+  if (ledger.error) return { error: ledger.error };
   const picks = {};
-  for (const a of answers.data ?? []) if (!(a.game_id in picks)) picks[a.game_id] = a.choice;
+  for (const a of answers.data ?? []) if (!(a.game_id in picks) && keys.get(a.game_id) === a.question) picks[a.game_id] = a.choice;
   const points = {};
-  for (const e of ledger.data ?? []) points[e.game_id] = (points[e.game_id] ?? 0) + e.points;
-  return { picks, points };
+  let total = 0;
+  for (const e of ledger.rows) {
+    total += e.points;
+    if (ids.includes(e.game_id)) points[e.game_id] = (points[e.game_id] ?? 0) + e.points;
+  }
+  return { picks, points, total };
+}
+
+/**
+ * Moves the answers saved under this browser's visitor cookie to the player's account (the same move save_game_answer
+ * makes, but without needing a new answer). An answer the account already has for the same question wins: the
+ * visitor's copy is dropped. Never makes a new pick: a closed question is not reopened. Returns { gameIds } (the games
+ * whose answers moved, to be paid) or { error }.
+ */
+export async function claimVisitorAnswers(supabase, playerId, visitor) {
+  const mine = await readAll(() => supabase.from("game_answers").select("id,game_id,question").eq("visitor", visitor).order("id"));
+  if (mine.error) return { error: mine.error };
+  if (mine.rows.length === 0) return { gameIds: [] };
+  const gameIds = [...new Set(mine.rows.map((r) => r.game_id))];
+  const have = new Set();
+  for (let i = 0; i < gameIds.length; i += 100) {
+    const owned = await readAll(() => supabase.from("game_answers").select("game_id,question").eq("player_id", playerId).in("game_id", gameIds.slice(i, i + 100)).order("id"));
+    if (owned.error) return { error: owned.error };
+    for (const r of owned.rows) have.add(`${r.game_id}:${r.question}`);
+  }
+  const drop = mine.rows.filter((r) => have.has(`${r.game_id}:${r.question}`)).map((r) => r.id);
+  const move = mine.rows.filter((r) => !have.has(`${r.game_id}:${r.question}`)).map((r) => r.id);
+  for (let i = 0; i < drop.length; i += 200) {
+    const gone = await supabase.from("game_answers").delete().in("id", drop.slice(i, i + 200)).eq("visitor", visitor);
+    if (gone.error) return { error: gone.error.message };
+  }
+  for (let i = 0; i < move.length; i += 200) {
+    const moved = await supabase.from("game_answers").update({ player_id: playerId, visitor: null }).in("id", move.slice(i, i + 200)).eq("visitor", visitor);
+    if (moved.error) return { error: moved.error.message };
+  }
+  return { gameIds };
 }

@@ -17,6 +17,7 @@
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { STORY_TIME_ZONE } from "./storyTime.js";
+import { questionKey } from "./questionKey.js";
 
 export const PAGE_PATH = "/what-happens-next";
 const RECENT = 40;
@@ -31,6 +32,15 @@ export function isPrediction(game) {
   const p = game?.payload;
   return !!game && game.type === "predict" && !!p && typeof p.question === "string" && p.question.trim() !== ""
     && Array.isArray(p.options) && p.options.length >= 2 && p.options.every((o) => typeof o === "string" && o.trim());
+}
+
+/**
+ * The key a saved pick carries for the question AS IT IS WRITTEN NOW (the same one the answer route files it under).
+ * Editing the question or its options changes it, so a pick made on an older wording no longer matches. Null if not a prediction.
+ */
+export function predictionKey(game) {
+  if (!isPrediction(game)) return null;
+  return questionKey(game.payload.question.trim(), game.payload.options.map((o) => o.trim()));
 }
 
 /** The recorded outcome index, or null while the result is not known. */

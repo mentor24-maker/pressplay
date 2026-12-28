@@ -21,7 +21,7 @@
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { loadRules, makeAward, saveAwards } from "./points.js";
-import { outcomeOf, todayMountain } from "./whatHappensNext.js";
+import { outcomeOf, predictionKey, todayMountain } from "./whatHappensNext.js";
 
 const PAGE = 1000;
 const CHUNK = 500;
@@ -103,12 +103,15 @@ export async function payPrediction(supabase, game, { staffId = null, now = Date
     if (outcomeOf(game) === null) return { ok: true, paid: 0, takenBack: 0 };
     const loaded = await loadRules(supabase);
     if (loaded.error) return { error: loaded.error };
-    const picks = await readAll(() => supabase.from("game_answers").select("player_id,choice").eq("game_id", game.id).not("player_id", "is", null).order("id"));
+    const picks = await readAll(() => supabase.from("game_answers").select("player_id,choice,question").eq("game_id", game.id).not("player_id", "is", null).order("id"));
     if (picks.error) return { error: picks.error };
     const ledger = await readAll(() => supabase.from("point_events").select("player_id,points").eq("game_id", game.id).eq("rule_key", RULE).order("id"));
     if (ledger.error) return { error: ledger.error };
+    // Only a pick made on the question as it is written now counts: an edit gives the question a new key (PP-108 review).
+    const key = predictionKey(game);
+    const current = picks.rows.filter((p) => p.question === key);
     const { awards, errors, paid, takenBack } = predictionAwards({
-      game, picks: picks.rows, ledger: ledger.rows, rules: loaded.rules, day: todayMountain(now), staffId,
+      game, picks: current, ledger: ledger.rows, rules: loaded.rules, day: todayMountain(now), staffId,
     });
     if (errors.length) return { error: errors.join("; ") };
     const saved = await saveInChunks(supabase, awards);
@@ -122,13 +125,15 @@ export async function payPrediction(supabase, game, { staffId = null, now = Date
 /**
  * What one player is owed for the recorded results of `games` (full rows), as awards: the same rules as payPrediction,
  * for a player whose picks just joined their account (called by awardPlayer in pointsEarned.js).
- * `picks` are the player's saved answers { game_id, choice }; `ledger` their `correct_prediction` rows { game_id, points }.
+ * `picks` are the player's saved answers { game_id, question, choice }, of which only those made on the question as it is
+ * written now count; `ledger` their `correct_prediction` rows { game_id, points }.
  */
 export function playerPredictionAwards({ playerId, games, picks, ledger = [], rules, day }) {
   const awards = [];
   const errors = [];
   for (const game of games) {
-    const mine = picks.filter((p) => p.game_id === game.id).map((p) => ({ player_id: playerId, choice: p.choice }));
+    const key = predictionKey(game);
+    const mine = picks.filter((p) => p.game_id === game.id && p.question === key).map((p) => ({ player_id: playerId, choice: p.choice }));
     if (mine.length === 0) continue;
     const rows = ledger.filter((r) => r.game_id === game.id).map((r) => ({ player_id: playerId, points: r.points }));
     const r = predictionAwards({ game, picks: mine, ledger: rows, rules, day });

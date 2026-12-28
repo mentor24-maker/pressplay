@@ -483,14 +483,27 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   the same result again to finish; a daily catch-up is a later ticket).
   Otherwise the message says how many players were paid and how many had points
   taken back. A visitor's pick joins the account the next time they answer an open
-  question while signed in (the answers route), and `awardPlayer` then pays any
-  recorded result for it; a pick saved after the question closed is refused and
-  earns nothing. The page itself stays cached for five minutes and shared; a
-  signed-in player's own picks and points come from `/api/my-picks`
+  question while signed in (the answers route), or as soon as they sign in on
+  that browser: the page then posts to `/api/my-picks`, which moves the answers
+  saved under that browser's visitor cookie to the account (`claimVisitorAnswers`,
+  even for a question that has closed since: the pick was made while it was open)
+  and `awardPlayer` pays any recorded result for them; the browser's own copy of
+  the picks is then cleared, so they can never join a second person's account. A
+  pick saved after the question closed is refused and earns nothing. Only a pick
+  made on the question as it is written now counts (`predictionKey`): staff
+  editing the question or its options gives it a new key, so older picks are not
+  paid, not shown, and keep points already given. If two staff record different
+  results at nearly the same moment, `recordOutcome` reads the result again after
+  paying and settles once more, so the last result recorded is the one paid. The
+  page itself stays cached for five minutes and shared; a signed-in player's own
+  picks, points and whole `correct_prediction` balance (`total`, so a question
+  that left the page keeps its points) come from `/api/my-picks`
   (`src/lib/myPicks.js`), never cached, which returns only their own rows for the
   questions named. A pick shows as locked only once the account holds it, so it
-  is the same on any device. Picks made in the browser before signing in are sent
-  again for open questions. A visitor keeps the browser-only version (picks and
+  is the same on any device; if the account cannot be read, the last known picks
+  stay on screen with a Retry rather than showing the visitor version. After a
+  reload a signed-in player sees how others picked on their newest account pick.
+  A visitor keeps the browser-only version (picks and
   points in local storage). The points shown come from the rule, read by the
   page, not a number in the code. No use is made of the old `predictions` and
   `prediction_picks` tables, and points that exist only in a browser are not
