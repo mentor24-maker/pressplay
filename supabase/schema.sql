@@ -621,10 +621,11 @@ insert into game_badges (key, name, description, picture, measure, target, game)
 on conflict (key) do nothing;
 
 -- On the player's profile: whether they have left the leaderboard, and the
--- highest level they have reached (never lowered by a rule or ladder change).
+-- highest level they have reached (never lowered by a rule or ladder change: a level somebody holds
+-- cannot be deleted until those players are moved, `on delete restrict`).
 -- A player's own key cannot write either: only `display_name` is granted.
 alter table profiles add column if not exists leaderboard_hidden boolean not null default false;
-alter table profiles add column if not exists top_level bigint references game_levels(id) on delete set null;
+alter table profiles add column if not exists top_level bigint references game_levels(id) on delete restrict;
 revoke update on profiles from anon, authenticated;
 grant update (display_name) on profiles to authenticated;
 

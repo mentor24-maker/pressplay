@@ -35,9 +35,16 @@ test("makeAward takes its points from the rule, and a correction may set its own
 });
 
 test("makeAward refuses anything wrong, naming it", () => {
-  for (const bad of [{ rule: "made_up" }, { playerId: "nope" }, { playerId: undefined }, { awardKey: "" }, { day: "12/27/2026" }, { day: undefined }, { staffId: "x" }, { points: 1.5 }, { points: "5" }]) {
+  for (const bad of [{ rule: "made_up" }, { playerId: "nope" }, { playerId: undefined }, { awardKey: "" }, { day: "12/27/2026" }, { day: undefined }, { staffId: "x" }, { points: 1.5 }, { points: "5" }, { points: null }, { day: "2026-02-30" }]) {
     assert.ok(makeAward(rules, { ...base, ...bad }).error, JSON.stringify(bad));
   }
+});
+
+test("a switched-off rule pays nothing by itself, but a correction with its own points still works", () => {
+  const off = { streak_week: { label: "x", points: 25, enabled: false } };
+  const a = { ...base, rule: "streak_week" };
+  assert.match(makeAward(off, a).error, /switched off/);
+  assert.equal(makeAward(off, { ...a, points: -25, reason: "undo" }).award.points, -25);
 });
 
 test("saveAwards sends the list to add_point_events and returns how many were new", async () => {

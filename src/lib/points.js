@@ -17,6 +17,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_AWARDS = 500;
 
+/** True for a day that exists on the calendar (2026-02-30 does not). */
+function isRealDay(day) {
+  const d = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
+}
+
 /**
  * The rules as { rules: { [key]: { label, points, enabled } } }, or { error }.
  * A failed or empty read is an error: a built-in number would let a broken
@@ -42,9 +48,12 @@ export function makeAward(rules, { rule, playerId, awardKey, day, gameId = null,
   if (!found) return { error: `no points rule named ${rule}` };
   if (!UUID.test(playerId ?? "")) return { error: "an award needs a player" };
   if (typeof awardKey !== "string" || awardKey === "") return { error: "an award needs an award key" };
-  if (typeof day !== "string" || !DAY.test(day)) return { error: "an award needs its Mountain-time day, like 2026-12-27" };
+  if (typeof day !== "string" || !DAY.test(day) || !isRealDay(day)) return { error: "an award needs its Mountain-time day, like 2026-12-27" };
   if (staffId !== null && !UUID.test(staffId)) return { error: "the staff id is not valid" };
-  const value = points ?? found.points;
+  // Only a missing `points` takes the rule's value; an empty (null) one is refused below.
+  // A switched-off rule pays nothing on its own, but a correction that sets its own points still works.
+  if (points === undefined && found.enabled !== true) return { error: `the points rule ${rule} is switched off` };
+  const value = points === undefined ? found.points : points;
   if (!Number.isSafeInteger(value)) return { error: "an award's points must be a whole number" };
   return { award: { player_id: playerId, rule_key: rule, points: value, game_id: gameId, question, day, reason, staff_id: staffId, award_key: awardKey } };
 }
@@ -52,7 +61,9 @@ export function makeAward(rules, { rule, playerId, awardKey, day, gameId = null,
 /**
  * Saves a list of awards in one step and returns { ok: true, added }: how many
  * were new. An award already given (same award key) is skipped, so sending a
- * list twice adds its points once. A list the database refuses adds nothing.
+ * list twice adds its points once. A list the database refuses adds nothing:
+ * that includes one award for a player removed a moment earlier, so the caller
+ * must send awards only for players that still exist (or retry without them).
  */
 export async function saveAwards(supabase, awards) {
   if (!Array.isArray(awards) || awards.length > MAX_AWARDS) return { error: `send between 0 and ${MAX_AWARDS} awards at a time` };
