@@ -1,11 +1,12 @@
 /**
  * Preview as a player (PP-72): which public player plays a saved game, and the
- * game shaped by that public page's own function, so the preview and the site
- * cannot drift apart. Pure; the admin game page does the drawing.
+ * game shaped by the same functions the public page uses, so the preview and the
+ * site cannot drift apart. The preview keeps the answers (PP-105): it saves
+ * nothing, so it works them out itself. Pure; the admin game page does the drawing.
  */
-import { isKnowYourCity, publicQuiz as knowYourCityQuiz } from "./knowYourCity.js";
-import { isDailyNewsQuiz, publicQuiz as dailyNewsQuiz } from "./dailyNewsQuiz.js";
-import { publicRound } from "./factFictionSatire.js";
+import { isKnowYourCity, fullQuiz as knowYourCityQuiz } from "./knowYourCity.js";
+import { isDailyNewsQuiz, fullQuiz as dailyNewsQuiz } from "./dailyNewsQuiz.js";
+import { fullRound } from "./factFictionSatire.js";
 import { publicPrediction } from "./whatHappensNext.js";
 
 // A date before any decision date, so a prediction is always open for a pick.
@@ -33,7 +34,7 @@ export function previewFor(game) {
     return { player: null, reason: "This quiz's contents are not in a shape any public page plays, so it cannot be previewed." };
   }
   if (game.type === "satire") {
-    const round = publicRound(game);
+    const round = fullRound(game);
     if (round) return { player: "round", props: { headlines: round.headlines } };
     return { player: null, reason: "The public page needs at least two valid headlines, so this round cannot be previewed." };
   }

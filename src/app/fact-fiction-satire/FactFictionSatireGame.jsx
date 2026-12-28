@@ -1,5 +1,9 @@
 "use client";
-/** The playable Fact, Fiction, or Satire round (PP-41): one headline at a time, say what it is, see if you were right (a real one links to its story), a score at the end. */
+/**
+ * The playable Fact, Fiction, or Satire round (PP-41): one headline at a time, say what it is, see if you were right (a real one links to its story), a score at the end.
+ * The public page sends no answers (PP-105): the server tells the player after each pick. A headline that carries its own
+ * `answer` (the admin preview) is worked out here and saved nowhere.
+ */
 import { useState } from "react";
 import { useAnswerReport } from "@/components/answerReport";
 import { CHOICES } from "@/lib/factFictionSatire";
@@ -11,10 +15,15 @@ const EXPLAIN = {
   satire: "This headline is a joke.",
 };
 
-export default function FactFictionSatireGame({ gameId, headlines }) {
+export default function FactFictionSatireGame({ gameId: pageGameId, headlines: pageHeadlines }) {
   const report = useAnswerReport();
+  // The round the player started stays theirs: a page refresh (registering refreshes it) may bring a newer round, and the reply held below belongs to this one.
+  const [{ gameId, headlines }] = useState({ gameId: pageGameId, headlines: pageHeadlines });
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
+  const [reveal, setReveal] = useState(null); // { answer: index in CHOICES, source, url } once known
+  const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
 
   if (index >= headlines.length) {
@@ -23,7 +32,7 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
         <h3>You got {score} of {headlines.length}.</h3>
         <p className="snippet">A new round comes out each day.</p>
         <p style={{ marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>Play again</button>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); }}>Play again</button>
         </p>
       </div>
     );
@@ -31,12 +40,25 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
 
   const h = headlines[index];
   const answered = picked !== null;
+  const local = h.answer !== undefined;
+  const settle = async (c) => {
+    setFailed(false);
+    // The options are sent as the server knows them (CHOICES); the panel shows them with their first letter large.
+    const entry = { gameId, question: h.headline, options: CHOICES, labels: CHOICES.map((x) => LABELS[x]), choice: CHOICES.indexOf(c) };
+    let got = null;
+    try {
+      if (local) { report({ ...entry, answer: CHOICES.indexOf(h.answer) }); got = { answer: CHOICES.indexOf(h.answer), source: h.source, url: h.url }; }
+      else got = await report(entry);
+    } catch { got = null; }
+    if (got?.gone) { setGone(true); return; }
+    if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
+    setReveal(got);
+    if (CHOICES.indexOf(c) === got.answer) setScore((s) => s + 1);
+  };
   const choose = (c) => {
     if (answered) return;
     setPicked(c);
-    // The options are sent as the server knows them (CHOICES); the panel shows them with their first letter large.
-    report({ gameId, question: h.headline, options: CHOICES, labels: CHOICES.map((x) => LABELS[x]), choice: CHOICES.indexOf(c), answer: CHOICES.indexOf(h.answer) });
-    if (c === h.answer) setScore((s) => s + 1);
+    settle(c);
   };
 
   return (
@@ -45,16 +67,25 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
       <h3>{h.headline}</h3>
       <div className="options">
         {Object.keys(LABELS).map((c) => {
-          const state = !answered ? "" : c === h.answer ? " right" : c === picked ? " wrong" : "";
+          const state = !reveal ? "" : c === CHOICES[reveal.answer] ? " right" : c === picked ? " wrong" : "";
           return <button key={c} type="button" className={`option${state}`} disabled={answered} onClick={() => choose(c)}>{LABELS[c]}</button>;
         })}
       </div>
-      {answered && (
+      {answered && !reveal && (
+        <div className="reveal" aria-live="polite">
+          {gone
+            ? <p>This game has changed since you opened it. <button type="button" className="linkbtn" onClick={() => window.location.reload()}>Reload the page</button></p>
+            : failed
+            ? <p>We couldn’t check your answer. <button type="button" className="linkbtn" onClick={() => settle(picked)}>Retry</button></p>
+            : <p>Checking your answer…</p>}
+        </div>
+      )}
+      {reveal && (
         <div className="reveal">
-          <p><strong>{picked === h.answer ? "Correct." : "Not quite."}</strong> {EXPLAIN[h.answer]}</p>
-          {h.url && <p><a href={h.url} target="_blank" rel="noreferrer">Read the story{h.source ? ` in ${h.source}` : ""} →</a></p>}
+          <p><strong>{picked === CHOICES[reveal.answer] ? "Correct." : "Not quite."}</strong> {EXPLAIN[CHOICES[reveal.answer]]}</p>
+          {reveal.url && <p><a href={reveal.url} target="_blank" rel="noreferrer">Read the story{reveal.source ? ` in ${reveal.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>
-            <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); }}>
+            <button type="button" className="btn" onClick={() => { setIndex(index + 1); setPicked(null); setReveal(null); setFailed(false); }}>
               {index + 1 < headlines.length ? "Next headline" : "See my score"}
             </button>
           </p>

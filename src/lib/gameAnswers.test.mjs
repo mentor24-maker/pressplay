@@ -29,10 +29,13 @@ test("a question's key changes with its wording or its options, and is one parse
 
 test("questionsOf reads every kind of public game, and only published ones", () => {
   const key = questionKey(q.question, q.options);
-  assert.deepEqual(questionsOf(city, TODAY), [{ key, options: 3, open: true }]);
-  assert.deepEqual(questionsOf({ ...city, payload: { format: "daily_news", questions: [q] } }, TODAY), [{ key, options: 3, open: true }]);
+  const reveal = { answer: 1, explanation: "", source: "", url: "" };
+  assert.deepEqual(questionsOf(city, TODAY), [{ key, options: 3, open: true, reveal }]);
+  assert.deepEqual(questionsOf({ ...city, payload: { format: "daily_news", questions: [q] } }, TODAY), [{ key, options: 3, open: true, reveal }]);
   const round = { id: 8, type: "satire", status: "published", payload: { local: true, headlines: [{ headline: "A", answer: "fact" }, { headline: "B", answer: "satire" }] } };
   assert.deepEqual(questionsOf(round, TODAY).map((x) => x.key).sort(), ["A", "B"].map((h) => questionKey(h, CHOICES)).sort());
+  assert.deepEqual(questionsOf(round, TODAY).map((x) => x.reveal.answer).sort(), [0, 2]);
+  assert.equal(questionsOf(predict({ answer_date: "2026-12-30" }), TODAY)[0].reveal, null, "a prediction holds no answer");
   assert.equal(questionsOf(predict({ answer_date: "2026-12-30" }), TODAY)[0].open, true);
   assert.equal(questionsOf(predict({ answer_date: TODAY }), TODAY)[0].open, false, "picks close on the day of the decision");
   assert.equal(questionsOf(predict({ outcome: 0 }), TODAY)[0].open, false);
@@ -49,7 +52,7 @@ const ask = { gameId: 7, question: questionKey(q.question, q.options), choice: 1
 
 test("answerQuestion saves under who it was given and returns a count per option", async () => {
   const db = fakeDb(city);
-  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0] });
+  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" } });
   const [name, args] = db.calls[0];
   assert.equal(name, "save_game_answer");
   assert.deepEqual([args.p_player, args.p_visitor, args.p_save], [null, "v", true]);
@@ -68,8 +71,16 @@ test("a closed prediction and a preview are counted but not saved", async () => 
   await answerQuestion(closed, { gameId: 9, question: questionKey("Will it pass?", ["Yes", "No"]), choice: 1 }, { visitor: "v", today: TODAY });
   assert.equal(closed.calls[0][1].p_save, false);
   const preview = fakeDb(city);
-  await answerQuestion(preview, ask, { visitor: "v", save: false, today: TODAY });
+  const unsaved = await answerQuestion(preview, ask, { visitor: "v", save: false, today: TODAY });
   assert.equal(preview.calls[0][1].p_save, false);
+  assert.equal(unsaved.reveal.answer, 1, "the right answer is sent even when nothing is saved (PP-105)");
+});
+
+test("the database gives the public and signed-in keys no access to games (PP-105)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
+  assert.ok(!/create policy "published games are public"/.test(sql), "no policy lets the public key read a game's answers");
+  assert.match(sql, /revoke all on games from anon, authenticated;/);
 });
 
 test("a database error, or an answer that makes no sense, is an error", async () => {
@@ -79,8 +90,15 @@ test("a database error, or an answer that makes no sense, is an error", async ()
 
 test("someone without an account is never sent the figures", () => {
   const result = { ok: true, mine: 1, counts: [0, 3, 0] };
-  assert.deepEqual(publicReply(result, false), { registered: false });
-  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0] });
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal: null });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal: null });
+});
+
+test("everyone is told the right answer, and only registered players get the figures (PP-105)", () => {
+  const reveal = { answer: 1, explanation: "why", source: "X", url: "https://x.test/s" };
+  const result = { ok: true, mine: 1, counts: [0, 3, 0], reveal };
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal });
 });
 
 test("the shares and the comparison line", () => {

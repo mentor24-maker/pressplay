@@ -19,8 +19,11 @@ export function isKnowYourCity(game) {
     && Array.isArray(game.payload?.questions) && game.payload.questions.length > 0;
 }
 
-/** Only what the page needs from a quiz, so nothing else in the payload reaches the browser. */
-export function publicQuiz(game) {
+/**
+ * A quiz with its right answers, for the server and the admin preview only
+ * (PP-105). The public page never gets this: it gets publicQuiz below.
+ */
+export function fullQuiz(game) {
   if (!isKnowYourCity(game)) return null;
   const questions = game.payload.questions
     .filter((q) => q && typeof q.question === "string" && Array.isArray(q.options) && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length)
@@ -34,6 +37,12 @@ export function publicQuiz(game) {
     }));
   if (!questions.length) return null;
   return { id: game.id, title: typeof game.payload.title === "string" ? game.payload.title : "Know Your City", questions, publishedAt: game.published_at || null };
+}
+
+/** What the browser gets before a question is answered: the questions and options, and nothing that gives an answer away (PP-105). */
+export function publicQuiz(game) {
+  const full = fullQuiz(game);
+  return full && { ...full, questions: full.questions.map(({ question, options }) => ({ question, options })) };
 }
 
 async function recentQuizzes(supabase, status, orderBy) {
@@ -50,5 +59,5 @@ async function recentQuizzes(supabase, status, orderBy) {
 /** The newest published Know Your City quiz as the page shows it, or null. */
 export async function latestKnowYourCity(supabase) {
   const rows = await recentQuizzes(supabase, "published", "published_at");
-  return rows.length ? publicQuiz(rows[0]) : null;
+  return rows.length ? publicQuiz(rows[0]) : null; // the page sends the browser no answers; /api/answers sends each one after it is played
 }

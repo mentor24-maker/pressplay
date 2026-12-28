@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isKnowYourCity, publicQuiz, latestKnowYourCity } from "./knowYourCity.js";
+import { isKnowYourCity, fullQuiz, publicQuiz, latestKnowYourCity } from "./knowYourCity.js";
 
 const q = (extra = {}) => ({ question: "Q?", options: ["a", "b", "c"], answer: 1, explanation: "because", story_guid: "g1", source: "The Denver Post", url: "https://example.com/1", ...extra });
 const quiz = (extra = {}) => ({ id: 1, type: "quiz", status: "draft", payload: { local: true, title: "Know Your City", questions: [q()] }, created_at: "2026-12-16T10:00:00Z", published_at: null, ...extra });
@@ -46,13 +46,22 @@ test("only a local quiz without a format is Know Your City", () => {
   assert.equal(isKnowYourCity(null), false);
 });
 
-test("publicQuiz keeps only what the page needs and drops bad questions and links", () => {
+test("fullQuiz keeps only what the server needs and drops bad questions and links", () => {
   const g = quiz({ payload: { local: true, secret: "x", questions: [q({ url: "javascript:alert(1)" }), q({ answer: 9 })] } });
-  const p = publicQuiz(g);
+  const p = fullQuiz(g);
   assert.equal(p.questions.length, 1);
   assert.equal(p.questions[0].url, "");
+  assert.equal(p.questions[0].answer, 1);
   assert.equal("story_guid" in p.questions[0], false);
   assert.equal(JSON.stringify(p).includes("secret"), false);
+  assert.equal(fullQuiz(quiz({ payload: { local: true, questions: [q({ answer: 9 })] } })), null);
+});
+
+test("publicQuiz sends the questions and options and nothing that gives an answer away (PP-105)", () => {
+  const p = publicQuiz(quiz());
+  assert.deepEqual(p.questions, [{ question: "Q?", options: ["a", "b", "c"] }]);
+  const text = JSON.stringify(p);
+  for (const leak of ["because", "Denver Post", "example.com", "answer"]) assert.equal(text.includes(leak), false, leak);
   assert.equal(publicQuiz(quiz({ payload: { local: true, questions: [q({ answer: 9 })] } })), null);
 });
 

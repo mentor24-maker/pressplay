@@ -8,5 +8,10 @@ import { createContext, useContext } from "react";
 
 export const AnswerReport = createContext(() => {});
 
-/** report({ gameId, question, options, labels, choice, answer }): `labels` are the options as shown, when they differ; `answer` is the right option's index, or null when there is none yet. */
+/**
+ * report({ gameId, question, options, labels, choice, answer }): `labels` are the options as shown, when they differ; `answer` is the
+ * right option's index when the game already knows it (a prediction's result, a preview), else left out.
+ * It returns a promise of { answer, explanation, source, url }, the right answer the server sends back (PP-105), or null when that
+ * could not be had. Outside a PlayBoard it does nothing and returns nothing.
+ */
 export const useAnswerReport = () => useContext(AnswerReport);

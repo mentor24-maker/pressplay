@@ -269,7 +269,7 @@ columns).
 | Table | What it is for | Used by anything today? |
 |---|---|---|
 | `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five, or are hidden. Staff can hide a story from the public site (`hidden_at`); ingestion never un-hides it. | **Yes.** Ingestion writes it; the homepage reads it. |
-| `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. | No. |
+| `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. **Private since PP-105:** its payload holds the right answers, so only the server's key reads it. | No. |
 | `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played. | No. |
 | `plays` | One row each time a player plays a game: their answer, whether it was right, the points earned. A player can play each game only once. | No. |
 | `predictions` | "What happens next?" questions tied to a story, with the options, when it resolves, and (later) the outcome. | No. |
@@ -410,6 +410,20 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   (`src/lib/gameAnswers.js`): under the account, or under a random id in a
   cookie. When that browser signs in and next answers (registering in the panel
   counts), its answers move to the account.
+- **The game pages hold no right answers (PP-105).** A browser is sent the
+  questions and options only: no answer, explanation, source name or story
+  link (for Fact, Fiction, or Satire the source and link exist only on a real
+  headline, so they would give the answer away). Once a player answers,
+  `/api/answers` replies with the right answer, explanation, source and link
+  for that one question, to signed-in and signed-out players alike, and the
+  game shows "Checking your answer…" until it arrives (a failure shows Retry
+  with the same choice). The reply is sent even when nothing is saved by
+  design (a preview copy of the site, the day's limit on visitor answers).
+  Only registered players also get the figures. Each game module has a full
+  shape (`fullQuiz`, `fullRound`) for the server and the admin preview, and
+  the public shape (`publicQuiz`, `publicRound`) is cut down from it. The
+  `games` table is private: the public and signed-in keys cannot read it, and
+  the site reads it with the server's key. What Happens Next? is unchanged.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 
