@@ -7,7 +7,7 @@
  * someone registers, to join their answers to the account and get the figures.
  * A signed-in player's answer then earns points (PP-107, src/lib/pointsEarned.js).
  */
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
@@ -44,11 +44,15 @@ export async function POST(request) {
   if (result.full) console.error(`Answers without an account for game ${answer.gameId} reached the day's limit; this one was not saved.`);
 
   if (playerId && save) {
-    // Points are worked out after the answer is safely saved. A failure here never changes the reply:
-    // it is logged, and the daily catch-up pays what was missed.
-    const awarded = await awardPlayer(admin, playerId, result.paid ?? null);
-    if (awarded.error) console.error(`Points for a game answer were not awarded (game ${answer.gameId}): ${awarded.error}`);
-    else if (awarded.errors?.length) console.error(`Some points were not awarded (game ${answer.gameId}): ${awarded.errors.join("; ")}`);
+    // Points are worked out AFTER the reply is sent, so a slow or stalled points read can never hold up or lose the reply
+    // (the page gives up after 15 seconds). A failure is logged and never changes anything the player sees;
+    // the daily catch-up pays what was missed.
+    const paid = result.paid ?? null;
+    after(async () => {
+      const awarded = await awardPlayer(admin, playerId, paid);
+      if (awarded.error) console.error(`Points for a game answer were not awarded (game ${answer.gameId}): ${awarded.error}`);
+      else if (awarded.errors?.length) console.error(`Some points were not awarded (game ${answer.gameId}): ${awarded.errors.join("; ")}`);
+    });
   }
 
   const res = reply(200, publicReply(result, !!playerId));

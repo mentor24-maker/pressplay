@@ -76,8 +76,13 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
   // note which games they cover now, so each is paid. null = could not tell, so pay every game.
   let paid = [gameId];
   if (save && q.open && playerId && visitor) {
-    const moving = await supabase.from("game_answers").select("game_id").eq("visitor", visitor).limit(5000);
-    paid = moving.error ? null : [...new Set([gameId, ...(moving.data ?? []).map((r) => r.game_id)])];
+    paid = [gameId];
+    for (let from = 0; paid !== null; from += 1000) { // read in pages: the database returns at most 1,000 rows at a time, silently
+      const moving = await supabase.from("game_answers").select("game_id").eq("visitor", visitor).order("id").range(from, from + 999);
+      if (moving.error) { paid = null; break; }
+      paid = [...new Set([...paid, ...(moving.data ?? []).map((r) => r.game_id)])];
+      if ((moving.data ?? []).length < 1000) break;
+    }
   }
   const { data, error } = await supabase.rpc("save_game_answer", {
     p_game: gameId, p_question: question, p_choice: choice, p_player: playerId, p_visitor: visitor,

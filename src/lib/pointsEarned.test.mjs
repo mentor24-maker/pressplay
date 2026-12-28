@@ -45,8 +45,8 @@ test("working it out twice gives the same award keys, so the points are added on
 
 test("a round replaced more than 24 hours before the answer pays nothing; one replaced an hour before still pays", () => {
   const old = quiz(1, "2026-12-25T08:00:00Z");
-  const next = { type: "quiz", format: null, local: "true", published_at: "2026-12-26T08:00:00Z" };
-  const published = [{ type: "quiz", format: null, local: "true", published_at: old.published_at }, next];
+  const next = quiz(2, "2026-12-26T08:00:00Z");
+  const published = [old, next];
   assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-27T08:30:00Z") })), 0);
   assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-26T09:00:00Z") })), 75);
   assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-27T07:00:00Z") })), 75, "within the 24 hours");
@@ -54,9 +54,20 @@ test("a round replaced more than 24 hours before the answer pays nothing; one re
 
 test("a newer game of ANOTHER kind does not retire a round", () => {
   const g = quiz(1, "2026-12-25T08:00:00Z");
-  const published = [{ type: "quiz", format: "daily_news", local: null, published_at: "2026-12-26T08:00:00Z" }, { type: "satire", published_at: "2026-12-26T08:00:00Z" }];
+  const news = { id: 7, type: "quiz", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { format: "daily_news", questions: questions(5) } };
+  const satire = { id: 8, type: "satire", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { local: true, headlines: [{ headline: "A", answer: "fact" }, { headline: "B", answer: "satire" }] } };
+  const published = [news, satire];
   assert.equal(total(run({ games: [g], published, answers: play(g, 5, "2026-12-27T15:00:00Z") })), 75);
   assert.equal(kindOf({ type: "quiz", payload: { format: "daily_news", questions: [1] } }), "daily_news");
+});
+
+test("a published satire row the public page would skip does not retire a round", () => {
+  const g = quiz(1, "2026-12-25T08:00:00Z");
+  const notLocal = { id: 8, type: "satire", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { headlines: [{ headline: "A", answer: "fact" }, { headline: "B", answer: "satire" }] } };
+  const bad = { id: 9, type: "satire", status: "published", published_at: "2026-12-26T08:00:00Z", payload: { local: true, headlines: [{ headline: "A", answer: "nope" }] } };
+  assert.equal(kindOf(notLocal), null);
+  assert.equal(kindOf(bad), null);
+  assert.equal(total(run({ games: [g], published: [g, notLocal, bad], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 75);
 });
 
 test("only the games asked for are paid, but every game counts toward the streak", () => {
@@ -70,7 +81,7 @@ test("only the games asked for are paid, but every game counts toward the streak
 test("answers given before registering are paid by the same rules, on the day they were saved", () => {
   const a = quiz(1, "2026-12-20T14:00:00Z"), b = quiz(2, "2026-12-27T14:00:00Z");
   const answers = [...play(a, 5, "2026-12-20T15:00:00Z"), ...play(b, 4, "2026-12-27T15:00:00Z")];
-  const published = [{ type: "quiz", local: "true", published_at: a.published_at }, { type: "quiz", local: "true", published_at: b.published_at }];
+  const published = [a, b];
   const r = run({ games: [a, b], answers, published, payGames: [1, 2] });
   assert.equal(total(r), 75 + 45, "the first round was replaced a week before the points are worked out, but its answers were SAVED while it was current");
   assert.equal(r.awards.find((x) => x.rule_key === "finish_round" && x.game_id === 1).day, "2026-12-20");
@@ -90,6 +101,50 @@ test("the seventh day in a row pays once; a missed day starts the count again", 
   const streaks = full.awards.filter((x) => x.rule_key === "streak_week");
   assert.equal(streaks.length, 1);
   assert.deepEqual([streaks[0].day, streaks[0].points], ["2026-12-07", 25]);
+});
+
+/** Seven quiz days in a row, 1 to 7 December, then maybe more. */
+function week(days, from = 1) {
+  const games = [], answers = [];
+  for (let d = from; d < from + days; d++) {
+    const g = quiz(d, `2026-12-${String(d).padStart(2, "0")}T14:00:00Z`, 1);
+    games.push(g);
+    answers.push(...play(g, 0, `2026-12-${String(d).padStart(2, "0")}T18:00:00Z`, 1));
+  }
+  return { games, answers };
+}
+const streaksOf = (r) => r.awards.filter((x) => x.rule_key === "streak_week");
+
+test("the seventh-day bonus is not paid a second time when the run grows, a game is retired or earlier answers join", () => {
+  const w7 = week(7);
+  const first = run({ ...w7 });
+  assert.deepEqual(streaksOf(first).map((x) => x.day), ["2026-12-07"]);
+  const ledger = [...first.awards.filter((x) => x.rule_key === "finish_round"), ...streaksOf(first)].map((x) => ({ rule_key: x.rule_key, day: x.day }));
+
+  // day 8 is played and day 1's quiz is retired: the run is still one run, so nothing new
+  const w8 = week(8);
+  w8.games[0] = { ...w8.games[0], status: "retired" };
+  assert.equal(streaksOf(run({ ...w8, ledger })).length, 0);
+
+  // the same, from the answers alone, because the retired game still counts toward the streak
+  assert.equal(streaksOf(run({ ...w8, ledger: [{ rule_key: "streak_week", day: "2026-12-07" }] })).length, 0);
+
+  // earlier answers join the account: paid for Dec 8 first, then a run that now starts a day earlier
+  const early = week(9, 1); // 1..9
+  const paidFor8 = [{ rule_key: "streak_week", day: "2026-12-08" }];
+  assert.equal(streaksOf(run({ ...early, ledger: paidFor8 })).length, 0, "Dec 1 joining moves the seventh day to Dec 7, but the run was already paid");
+});
+
+test("a streak is not broken by staff retiring a game in the middle of it", () => {
+  const w = week(7);
+  w.games[2] = { ...w.games[2], status: "retired" };
+  assert.deepEqual(streaksOf(run({ ...w })).map((x) => x.day), ["2026-12-07"]);
+  const noGames = run({ games: [], answers: [], ledger: week(7).answers.map((a) => ({ rule_key: "finish_round", day: a.created_at.slice(0, 10) })) });
+  assert.deepEqual(streaksOf(noGames).map((x) => x.day), ["2026-12-07"], "the ledger alone keeps the days");
+});
+
+test("fourteen days in a row pay twice, once each seventh day", () => {
+  assert.deepEqual(streaksOf(run({ ...week(14) })).map((x) => x.day), ["2026-12-07", "2026-12-14"]);
 });
 
 test("a play just before and just after midnight Mountain time is two days, including when the clocks change", () => {
@@ -132,12 +187,12 @@ test("a question edited since it was answered no longer matches, and an unpublis
 });
 
 // A tiny in-memory database for awardPlayer.
-function fakeDb({ answers = [], games = [], published = [], rules, saved = [], failSave = false }) {
-  const rows = { game_answers: answers, games, game_rules: rules ?? Object.entries(RULES).map(([k, v]) => ({ key: k, ...v })) };
+function fakeDb({ answers = [], games = [], published = [], events = [], rules, saved = [], failSave = false }) {
+  const rows = { game_answers: answers, games, point_events: events, game_rules: rules ?? Object.entries(RULES).map(([k, v]) => ({ key: k, ...v })) };
   const from = (table) => {
     let isList = false;
     const q = {
-      select: (cols) => { if (String(cols).includes("format:")) isList = true; return q; },
+      select: (cols) => { if (String(cols).includes("payload") && table === "games" && String(cols).includes("status")) isList = true; return q; },
       eq: () => q, in: () => q, gte: () => q, order: () => q,
       range: async (a, b) => ({ data: (isList ? published : rows[table]).slice(a, b + 1), error: null }),
       then: (resolve) => resolve({ data: rows[table], error: null }),

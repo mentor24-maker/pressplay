@@ -61,12 +61,21 @@ test("answerQuestion saves under who it was given and returns a count per option
 test("a signed-in player's earlier answers as a visitor are paid too, game by game (PP-107)", async () => {
   const db = fakeDb(city);
   const moved = [{ game_id: 3 }, { game_id: 7 }, { game_id: 3 }];
-  const chain = { select: () => chain, eq: () => chain, limit: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) };
   const both = { ...db, from: (table) => (table === "game_answers" ? chain : db.from()) };
   assert.deepEqual((await answerQuestion(both, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, [7, 3]);
-  const broken = { ...db, from: (table) => (table === "game_answers" ? { select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: { message: "boom" } }) }) }) } : db.from()) };
+  const broken = { ...db, from: (table) => (table === "game_answers" ? { select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: "boom" } }) }) }) }) } : db.from()) };
   assert.equal((await answerQuestion(broken, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, null, "when the move cannot be read, every game is paid");
   assert.deepEqual((await answerQuestion(db, ask, { playerId: "p", visitor: null, today: TODAY })).paid, [7]);
+});
+
+test("a visitor with more than 1,000 earlier answers has every game paid, read a page at a time (PP-107)", async () => {
+  const db = fakeDb(city);
+  const all = Array.from({ length: 2100 }, (_, i) => ({ game_id: 100 + Math.floor(i / 5) })); // 420 games, the database hands back 1,000 at a time
+  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async (a, b) => ({ data: all.slice(a, Math.min(b, a + 999) + 1), error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const paid = (await answerQuestion({ ...db, from: (table) => (table === "game_answers" ? chain : db.from()) }, ask, { playerId: "p", visitor: "v", today: TODAY })).paid;
+  assert.equal(paid.length, 421);
+  assert.ok(paid.includes(7) && paid.includes(519));
 });
 
 test("answerQuestion refuses a question or option that is not in the game, without touching the answers", async () => {

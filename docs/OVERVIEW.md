@@ -427,9 +427,17 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   of its kind, or replaced less than 24 hours before the answer was saved); the
   day and that test use when the answer was SAVED. Answers given before
   registering are paid when they join the account, for every game they cover.
-  Every award has a fixed key, so working it out twice adds it once. A failed
-  award never loses the answer or changes the reply: it is logged, and the daily
-  catch-up (a later ticket) pays what was missed. Visitors without an account
+  Every award has a fixed key, so working it out twice adds it once. The points
+  are worked out after the reply has been sent (`after()` in the route), so a slow
+  or failed award never delays, loses or changes the reply: it is logged, and the
+  daily catch-up (a later ticket) pays what was missed. A streak is counted from
+  the answers and from the finished-round days already in the ledger, even if
+  staff later retire a game, and a seventh-day bonus already in the ledger is never
+  paid again when the run grows or earlier answers join. Switching `streak_week`
+  off and on again pays the bonuses earned while it was off (intended: the
+  rule is worked out from the answers each time); only a rule's points are never
+  changed for awards already given. A Fact, Fiction, or Satire row the public
+  page would skip does not count as a newer round. Visitors without an account
   earn nothing. What Happens Next? result points are the next ticket.
 - **The game pages hold no right answers (PP-105).** A browser is sent the
   questions and options only: no answer, explanation, source name or story
