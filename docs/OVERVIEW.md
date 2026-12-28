@@ -912,11 +912,10 @@ sponsor" (staff cannot edit or remove them), the business name, the message and 
 link reading "Visit" and the name, marked `rel="sponsored"`. Both dates count, in
 Mountain time: it runs from midnight at the start of the Start Date until midnight
 at the end of the End Date. The dates are kept and compared as `YYYY-MM-DD` text.
-The public page leaves a message out when it is not running (so it may appear a few
-minutes late, and on a quiet page only after the first visit), and because a page's
-saved copy can be days old, a small browser part (`src/components/SponsorMessage.jsx`)
-checks the End Date again in Mountain time and takes the message off the page. This
-check works with or without the server key. No click, view or reader detail is
+A built page is drawn fresh on every visit, and the server leaves a message out
+when it is not running, so an ended message is never sent to a reader (scripts on
+or off), and a new one starts on its Start Date. This works with or without the
+server key. No click, view or reader detail is
 recorded. A finished message never blocks an edit: saving checks only the block's
 own rules, not today's date. The admin preview shows the message whatever the date,
 with a staff-only line giving its dates when it is not showing to readers. The

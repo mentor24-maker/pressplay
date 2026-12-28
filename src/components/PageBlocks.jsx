@@ -3,7 +3,7 @@ import Link from "next/link";
 import StoryLink from "./StoryLink";
 import AskNewsroomForm from "./AskNewsroomForm";
 import NewsletterSignupForm from "./NewsletterSignupForm";
-import SponsorMessage, { SponsorBody } from "./SponsorMessage";
+import SponsorBody from "./SponsorMessage";
 import { isSponsorRunning } from "@/lib/sitePages";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
@@ -41,7 +41,7 @@ export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", 
       );
     }
     if (b?.type === "sponsor") {
-      if (!staffPreview) return <SponsorMessage key={i} block={b} />;
+      if (!staffPreview) return <SponsorBody key={i} block={b} />;
       return (
         <div key={i}>
           {!isSponsorRunning(b) && <p className="sub" role="note"><strong>Staff only:</strong> this message is not showing to readers. It runs {b.start} to {b.end} (Mountain time).</p>}

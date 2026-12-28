@@ -108,7 +108,7 @@ export default function PageEditor({ page, gameOptions = [] }) {
                   <label className="field-inline"><span>Start Date</span><input type="date" value={b.start || ""} onChange={(e) => edit(i, { start: e.target.value })} /></label>
                   <label className="field-inline"><span>End Date</span><input type="date" value={b.end || ""} onChange={(e) => edit(i, { end: e.target.value })} /></label>
                 </div>
-                <p className="field-hint">Both dates count, in Mountain time: the message runs from midnight at the start of the Start Date until midnight at the end of the End Date. On a quiet page it may appear a few minutes late.</p>
+                <p className="field-hint">Both dates count, in Mountain time: the message runs from midnight at the start of the Start Date until midnight at the end of the End Date.</p>
               </>
             )}
             <div className="btn-row">

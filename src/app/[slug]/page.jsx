@@ -12,7 +12,7 @@ import PageBlocks from "@/components/PageBlocks";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getPublishedPage, resolveBlocks, withoutEndedSponsors } from "@/lib/sitePages";
 
-export const revalidate = 300; // re-render at most every 5 minutes; saving or publishing refreshes it at once
+export const dynamic = "force-dynamic"; // drawn fresh on every visit (PP-102), so a Sponsor Message starts and ends on its dates; a saved copy could be days old
 
 function publicClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -44,7 +44,7 @@ export default async function BuiltPage({ params }) {
   const page = await load(slug).catch((e) => { console.error(e); return null; });
   if (!page) notFound();
   // Live content (a game card's game, the newest stories) is read on the server; a failed read leaves that block out.
-  // A Sponsor Message outside its dates is left out here, whether or not the server key is set; SponsorMessage checks the end date again in the browser, because this saved copy can be days old.
+  // A Sponsor Message outside its dates is left out here, whether or not the server key is set; the page is drawn fresh on every visit, so this check always uses today's Mountain date.
   const live = withoutEndedSponsors(page.blocks);
   const admin = supabaseAdmin();
   const blocks = admin ? await resolveBlocks(admin, live).catch((e) => { console.error(e); return []; }) : live.filter((b) => b?.type !== "game" && b?.type !== "headlines");
