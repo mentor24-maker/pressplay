@@ -450,7 +450,7 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   whatever its wording now. A Daily News Quiz, Know Your
   City quiz or Fact, Fiction, or Satire row the public page would skip does not
   count as a newer round. Visitors without an account
-  earn nothing. What Happens Next? result points are the next ticket.
+  earn nothing. What Happens Next? pays when staff record a result (next point).
 - **The game pages hold no right answers (PP-105).** A browser is sent the
   questions and options only: no answer, explanation, source name or story
   link (for Fact, Fiction, or Satire the source and link exist only on a real
@@ -464,7 +464,80 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   shape (`fullQuiz`, `fullRound`) for the server and the admin preview, and
   the public shape (`publicQuiz`, `publicRound`) is cut down from it. The
   `games` table is private: the public and signed-in keys cannot read it, and
-  the site reads it with the server's key. What Happens Next? is unchanged.
+  the site reads it with the server's key. What Happens Next? holds no answer
+  (the result is public once staff record it).
+- **What Happens Next? picks earn points on the account (PP-108).** When staff
+  record a result at `/admin/games`, `recordOutcome` saves it and then
+  `payPrediction` (`src/lib/predictionPoints.js`) pays the `correct_prediction`
+  rule's points to every registered player whose saved pick matches. Correcting
+  a result compares what each player should hold for that game with what the
+  ledger already gives and adds the difference: a negative row takes points back
+  from players paid for the wrong option, and the right ones are paid. Nothing in
+  the ledger is edited or deleted, so A to B and back to A shows +20, -20, +20.
+  Recording the same result again changes nobody. Each row's award key counts the
+  player's rows for that game, so the same step worked out twice (a retry, two
+  clicks at once) is kept once. A player already paid keeps what they were
+  paid if the rule's points change later. A switched-off rule pays nobody new
+  but still takes back a wrong payment. The result is saved first: if the payment
+  fails, it stays saved and the admin message says players were not paid (record
+  the same result again to finish; a daily catch-up is a later ticket).
+  Otherwise the message says how many players were paid and how many had points
+  taken back. A visitor's pick joins the account the next time they answer an open
+  question while signed in (the answers route), or as soon as they sign in on
+  that browser: the page then posts to `/api/my-picks`, which moves the answers
+  saved under that browser's visitor cookie to the account (`claimVisitorAnswers`,
+  even for a question that has closed since: the pick was made while it was open)
+  and `awardPlayer` pays any recorded result for them (every sign-in check
+  then pays everything the player is owed, every game they answered and not only
+  the ones on the page, so a payment that failed once is tried again, and
+  `awardPlayer` reads the result again after paying and settles once more if staff
+  corrected it meanwhile). A player paid late has the points dated the day the
+  result was recorded (`resolved_at`), not the day they were paid. Only a pick made on the question as it is written now counts (`predictionKey`):
+  staff editing the question or its options gives it a new key, so older picks are not
+  paid, not shown, and keep points already given; once a result is recorded the wording
+  and options are kept exactly as stored (only the date can change). Recording the same
+  result again keeps its first `resolved_at`, so points are dated by the day it was first
+  recorded. A pick saved after the question closed is refused and earns nothing. If two
+  staff record different results at nearly the same moment, `recordOutcome` reads the
+  result again after paying and settles once more, so the last result recorded is the one
+  paid.
+  **The server is the only place a pick is kept.** The browser keeps no copy of a pick,
+  for a visitor or a player (older copies in local storage are removed when the page
+  opens). `/api/answers` saves a pick (a visitor's under the random id in their cookie),
+  and `/api/my-picks` (never cached, only theirs; `src/lib/myPicks.js`) reads it back:
+  a signed-in player's picks, points and whole `correct_prediction` balance (`total`, so a
+  question that left the page keeps its points), or a visitor's picks under their own
+  cookie. A pick shows as locked only once the server holds it, so it is the same on any
+  device a player signs in on. Every pick the page sends names the player it was made for
+  (the `X-Expect-Player` header, empty for a visitor); if the sign-in has changed, the
+  server answers 409 and saves nothing, so one person's pick is never saved as another's
+  or as a visitor's, and the page says the sign-in changed. When someone signs in, the
+  page posts to `/api/my-picks`, which moves the picks saved under that browser's visitor
+  cookie to the account (`claimVisitorAnswers`, even for a question that has closed since:
+  the pick was made while it was open) and pays everything the player is owed before it
+  replies, so the next read of the total is complete (it waits for the payment at most
+  8 seconds: the picks have moved by then, and a payment still running finishes after the
+  reply). If that move fails the page says so,
+  offers Retry and offers no lock until it works. Until the check of who is playing has
+  finished (and while it cannot be read) the page offers no lock button, no points and no
+  "you did not make a pick". Reads are numbered, and a slow old reply never replaces a
+  newer one. After a reload the page shows how others picked on the player's newest pick.
+  The same check (read, move the visitor's picks to the account, read again; one function,
+  `src/lib/whnCheck.js`) runs on arrival, when someone signs in, and after a pick was
+  refused because the sign-in changed. The results panel beside the page (`PlayBoard`)
+  asks for its figures again when someone signs in: a visitor's last pick is first joined
+  to the account and then asked for as the player who signed in
+  (`src/lib/whnLastPick.js`), and a pick made for someone else is refused by the server
+  and clears the panel, never leaving it on "Loading…". When a question has reached the
+  day's limit of picks without an account, the reply says `full` and the page says that
+  registering lets the visitor pick now.
+  The page itself stays cached for five minutes and shared. A visitor's points are worked
+  out by `/api/my-picks` (`visitorPoints`) from every pick saved under their cookie, so a
+  question that left the page keeps its points; they are not stored. A pick a visitor
+  made before the server saved picks (it lived only in that browser) is not carried over:
+  it cannot be checked. The points shown come from the rule, read by the page, not a
+  number in the code. No use is made of the old `predictions` and `prediction_picks`
+  tables, and points that exist only in a browser are not copied to an account.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 

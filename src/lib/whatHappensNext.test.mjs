@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPrediction, isResultDue, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain, listPredictions, POINTS_CORRECT } from "./whatHappensNext.js";
+import { isPrediction, isResultDue, publicPrediction, outcomeOf, pointsFor, totalPoints, mergeEarned, earnedTotal, isOpenNow, validPick, heldPick, todayMountain, listPredictions } from "./whatHappensNext.js";
 import { recordOutcome } from "./adminGames.js";
+
+const POINTS_CORRECT = 20; // the rule's value, which the page hands in (PP-108)
 
 const game = (payload = {}, extra = {}) => ({
   id: 5, type: "predict", status: "published", published_at: "2026-12-17T12:00:00Z",
@@ -37,13 +39,14 @@ test("a non-web story link is dropped", () => {
 });
 
 test("points: correct pick earns the points, anything else none, and totals add up", () => {
-  assert.equal(pointsFor(1, 1), POINTS_CORRECT);
-  assert.equal(pointsFor(0, 1), 0);
-  assert.equal(pointsFor(0, null), 0);
-  assert.equal(pointsFor(undefined, 0), 0);
+  assert.equal(pointsFor(1, 1, POINTS_CORRECT), POINTS_CORRECT);
+  assert.equal(pointsFor(0, 1, POINTS_CORRECT), 0);
+  assert.equal(pointsFor(0, null, POINTS_CORRECT), 0);
+  assert.equal(pointsFor(undefined, 0, POINTS_CORRECT), 0);
+  assert.equal(pointsFor(1, 1, undefined), 0, "no rule value, no points");
   const ps = [{ id: 1, outcome: 0 }, { id: 2, outcome: 1 }, { id: 3, outcome: null }];
-  assert.equal(totalPoints(ps, { 1: 0, 2: 0, 3: 1 }), POINTS_CORRECT);
-  assert.equal(totalPoints(ps, null), 0);
+  assert.equal(totalPoints(ps, { 1: 0, 2: 0, 3: 1 }, POINTS_CORRECT), POINTS_CORRECT);
+  assert.equal(totalPoints(ps, null, POINTS_CORRECT), 0);
 });
 
 test("todayMountain uses the Mountain calendar day", () => {
@@ -87,7 +90,9 @@ function fake(row, { lose = false, failUpdate = false } = {}) {
 test("recordOutcome writes the result, trims the note and reads it back", async () => {
   const db = fake(game());
   const r = await recordOutcome(db, 5, { outcome: "1", note: "  Failed 4-3  ", now: Date.parse("2026-12-21T00:00:00Z") });
-  assert.deepEqual(r, { ok: true, outcome: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.outcome, 1);
+  assert.ok(r.payment.error, "this one-table fake cannot pay anyone: the result is saved and the payment says it failed"); // payments are tested in predictionPoints.test.mjs
   assert.equal(db.t.payload.outcome, 1);
   assert.equal(db.t.payload.outcome_note, "Failed 4-3");
   assert.equal(db.t.payload.question, "Will the council pass it?"); // the rest of the payload is kept
@@ -106,12 +111,12 @@ test("recordOutcome refuses a bad option, a draft, another game type, and says w
 test("points already earned do not shrink when a question leaves the list", () => {
   const q5 = publicPrediction(game({ outcome: 1 }), "2026-12-21");
   const picks = { 5: 1 };
-  const earned = mergeEarned({}, [q5], picks);
+  const earned = mergeEarned({}, [q5], picks, POINTS_CORRECT);
   assert.equal(earnedTotal(earned), POINTS_CORRECT);
   // question 5 is pushed off the list (or unpublished): the saved total stays
-  assert.equal(earnedTotal(mergeEarned(earned, [], picks)), POINTS_CORRECT);
+  assert.equal(earnedTotal(mergeEarned(earned, [], picks, POINTS_CORRECT)), POINTS_CORRECT);
   // a wrong pick earns nothing, and bad saved data is ignored
-  assert.equal(earnedTotal(mergeEarned(null, [q5], { 5: 0 })), 0);
+  assert.equal(earnedTotal(mergeEarned(null, [q5], { 5: 0 }, POINTS_CORRECT)), 0);
   assert.equal(earnedTotal({ a: -3, b: "x", c: 10 }), 10);
 });
 
@@ -139,4 +144,17 @@ test("isResultDue: decision day today or earlier with no result", () => {
   assert.equal(isResultDue(game({ answer_date: "" }), today), false);
   assert.equal(isResultDue(game({ answer_date: undefined }), today), false);
   assert.equal(isResultDue(game({ answer_date: "2026-12-10" }, { type: "quiz" }), today), false);
+});
+
+test("a pick is shown only when this page has the question's options in the order the pick was made on (round 6)", async () => {
+  const { questionKey } = await import("./questionKey.js");
+  const page = { id: 5, question: "Will it pass?", options: ["Yes", "No"] };
+  const held = { picks: { 5: 1 }, keys: { 5: questionKey("Will it pass?", ["Yes", "No"]) } };
+  assert.equal(heldPick(held, page), 1);
+  const reordered = { picks: { 5: 1 }, keys: { 5: questionKey("Will it pass?", ["No", "Yes"]) } };
+  assert.equal(heldPick(reordered, page), null, "the page's old order would show the opposite option as locked");
+  assert.equal(heldPick({ picks: { 5: 1 } }, page), null, "no key, no pick");
+  assert.equal(heldPick({ picks: {}, keys: {} }, page), null);
+  assert.equal(heldPick(null, page), null);
+  assert.equal(heldPick({ picks: { 5: 7 }, keys: held.keys }, page), null, "not an option");
 });

@@ -9,14 +9,17 @@
  * A reader's pick is remembered in their own browser (see WhatHappensNextGame).
  *
  * POINTS ONLY, NO PRIZES (docs/TOP_3_GAMES.md, the contest-law warning):
- * a correct pick earns POINTS_CORRECT points and nothing else is given out.
+ * a correct pick earns the `correct_prediction` rule's points and nothing else
+ * is given out. For a registered player the points are in the ledger
+ * (src/lib/predictionPoints.js, PP-108); the browser's own tally below is only
+ * for a visitor.
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { STORY_TIME_ZONE } from "./storyTime.js";
+import { questionKey } from "./questionKey.js";
 
 export const PAGE_PATH = "/what-happens-next";
-export const POINTS_CORRECT = 10;
 const RECENT = 40;
 
 /** Today's date "YYYY-MM-DD" in Mountain time. */
@@ -29,6 +32,15 @@ export function isPrediction(game) {
   const p = game?.payload;
   return !!game && game.type === "predict" && !!p && typeof p.question === "string" && p.question.trim() !== ""
     && Array.isArray(p.options) && p.options.length >= 2 && p.options.every((o) => typeof o === "string" && o.trim());
+}
+
+/**
+ * The key a saved pick carries for the question AS IT IS WRITTEN NOW (the same one the answer route files it under).
+ * Editing the question or its options changes it, so a pick made on an older wording no longer matches. Null if not a prediction.
+ */
+export function predictionKey(game) {
+  if (!isPrediction(game)) return null;
+  return questionKey(game.payload.question.trim(), game.payload.options.map((o) => o.trim()));
 }
 
 /** The recorded outcome index, or null while the result is not known. */
@@ -78,15 +90,15 @@ export async function listPredictions(supabase, today = todayMountain()) {
   return (data || []).map((g) => publicPrediction(g, today)).filter(Boolean);
 }
 
-/** Points for one pick: POINTS_CORRECT when it matches a recorded outcome, else 0. */
-export function pointsFor(pick, outcome) {
-  return Number.isInteger(pick) && outcome !== null && pick === outcome ? POINTS_CORRECT : 0;
+/** Points for one pick: `points` (the rule's value) when it matches a recorded outcome, else 0. */
+export function pointsFor(pick, outcome, points) {
+  return Number.isInteger(pick) && Number.isInteger(points) && outcome !== null && pick === outcome ? points : 0;
 }
 
 /** A reader's total over `predictions`, given `picks` = { [gameId]: optionIndex }. */
-export function totalPoints(predictions, picks) {
+export function totalPoints(predictions, picks, points) {
   let total = 0;
-  for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome);
+  for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome, points);
   return total;
 }
 
@@ -96,11 +108,11 @@ export function totalPoints(predictions, picks) {
  * that later drops off the list (newer ones push it out, or staff unpublish it)
  * cannot take points away. Returns a new map.
  */
-export function mergeEarned(earned, predictions, picks) {
+export function mergeEarned(earned, predictions, picks, points) {
   const next = { ...(earned && typeof earned === "object" && !Array.isArray(earned) ? earned : {}) };
   for (const p of predictions) {
     if (p.outcome === null || !Number.isInteger(picks?.[p.id])) continue;
-    const pts = pointsFor(picks[p.id], p.outcome);
+    const pts = pointsFor(picks[p.id], p.outcome, points);
     if (!(next[p.id] >= pts)) next[p.id] = pts;
   }
   return next;
@@ -121,4 +133,15 @@ export function isOpenNow(prediction, today) {
 /** A saved pick that is a real option index, else null. */
 export function validPick(value, optionCount) {
   return Number.isInteger(value) && value >= 0 && value < optionCount ? value : null;
+}
+
+/**
+ * The pick the server holds for a question, as the PAGE may show it (PP-108): null when the server holds none, or holds one
+ * made on the question as written now while this page still has the older order of options (a page cached before staff
+ * reordered them would otherwise show the opposite option as locked). `held` is { picks, keys } from /api/my-picks.
+ */
+export function heldPick(held, prediction) {
+  const pick = validPick(held?.picks?.[prediction.id], prediction.options.length);
+  if (pick === null) return null;
+  return held?.keys?.[prediction.id] === questionKey(prediction.question, prediction.options) ? pick : null;
 }

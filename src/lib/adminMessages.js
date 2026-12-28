@@ -27,6 +27,21 @@ function backTo(state, running = state.running, held = state.held) {
   return latest;
 }
 
+/**
+ * What staff are told after recording a What Happens Next? result (PP-108): { message } when the points followed,
+ * { error } when the result is saved but the payment failed (the result is NOT lost; the same result recorded again finishes the payment).
+ * `payment` is what recordOutcome returns: { ok, paid, takenBack } or { error }.
+ */
+export function resultMessage(payment) {
+  if (!payment || payment.error || payment.ok !== true) {
+    return { error: `Result recorded, but players were not paid: ${payment?.error || "the payment did not finish"}. The daily catch-up will finish it, or record the same result again to retry now.` };
+  }
+  const plural = (n) => `${n} ${n === 1 ? "player" : "players"}`;
+  const parts = [`${plural(payment.paid)} paid`];
+  if (payment.takenBack > 0) parts.push(`${plural(payment.takenBack)} had points taken back`);
+  return { message: `Result recorded. ${parts.join(", ")}.` };
+}
+
 /** How long a message lasts before it closes by itself, in milliseconds, or null when it stays. */
 export function lastsMs(message) {
   return message ? KINDS[message.kind] ?? null : null;

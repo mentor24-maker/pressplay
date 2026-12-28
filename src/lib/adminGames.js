@@ -10,6 +10,8 @@
  * The game tickets (PP-41 to PP-43) call these rather than adding their own
  * approve step. No `@/` imports, so `node --test` can load it with a fake client.
  */
+import { payPrediction } from "./predictionPoints.js";
+
 export const GAME_TYPES = ["quiz", "predict", "poll", "satire"];
 export const GAME_STATUSES = ["draft", "approved", "published", "retired"];
 
@@ -124,8 +126,15 @@ export const retireGame = (supabase, id, opts) => change(supabase, "retire", id,
  * explanation shown to readers. Only a published predict game takes one, the
  * write is guarded on the status it was read in, and read back. Recording
  * again replaces the earlier outcome (a correction).
+ *
+ * Then the points follow (PP-108, src/lib/predictionPoints.js): every registered
+ * player whose saved pick matches is paid, and a correction takes back what was
+ * paid for the wrong option. The result is saved first and stays saved if the
+ * payment fails: the reply is { ok: true, outcome, payment } where `payment` is
+ * { ok: true, paid, takenBack } or { error }, and recording the result again
+ * finishes a payment that failed (nobody is paid twice).
  */
-export async function recordOutcome(supabase, id, { outcome, note, now = Date.now() } = {}) {
+export async function recordOutcome(supabase, id, { outcome, note, now = Date.now(), staffId = null } = {}) {
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
   const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
@@ -138,13 +147,30 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   const pick = typeof outcome === "string" && /^\d+$/.test(outcome) ? Number(outcome) : outcome;
   if (!Number.isInteger(pick) || pick < 0 || pick >= options.length) return { ok: false, error: "choose which option happened" };
   const cleanNote = typeof note === "string" ? note.trim().slice(0, 300) : "";
-  const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: new Date(now).toISOString() };
+  // Recording the same result again (to finish a payment that failed) keeps the day it was first recorded: the points are dated by it.
+  const same = g.payload?.outcome === pick && typeof g.payload?.resolved_at === "string" && g.payload.resolved_at !== "";
+  const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: same ? g.payload.resolved_at : new Date(now).toISOString() };
   const up = await supabase.from("games").update({ payload }).eq("id", gameId).eq("status", "published").select("id,payload");
   if (up.error) return { ok: false, error: `could not record the result for game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
     return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
   }
-  return { ok: true, outcome: pick };
+  let paying = up.data[0].payload;
+  let payment = await payPrediction(supabase, { id: gameId, type: "predict", payload: paying }, { staffId, now });
+  // Two people recording different results at nearly the same moment can each pay for their own: read the result again
+  // and settle once more while it is not the one just paid for (the last result recorded always ends up the one paid).
+  for (let again = 0; again < 3 && payment.ok; again += 1) {
+    const latest = await supabase.from("games").select("id,payload").eq("id", gameId).maybeSingle();
+    if (latest.error || !latest.data) {
+      payment = { error: `the result was saved, but it could not be read again to check the payment: ${latest.error?.message ?? "game not found"}` };
+      break;
+    }
+    if (latest.data.payload?.outcome === paying.outcome) break;
+    paying = latest.data.payload;
+    const more = await payPrediction(supabase, { id: gameId, type: "predict", payload: paying }, { staffId, now });
+    payment = more.ok ? { ok: true, paid: payment.paid + more.paid, takenBack: payment.takenBack + more.takenBack } : more;
+  }
+  return { ok: true, outcome: pick, payment };
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +287,14 @@ function editPredict(payload, f) {
   const date = clean(f.answer_date);
   const t = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== date) return { error: "The answer date must be a real date like 2026-12-31." };
+  // Once a result is recorded, points have been paid for the question as it was written: rewording it would leave those
+  // points with nothing to answer to, and a later correction would miss them (PP-108). The date may still change.
+  const decided = Number.isInteger(payload.outcome);
+  if (decided && (question !== clean(payload.question) || options.some((o, i) => o !== clean(payload.options[i])))) {
+    return { error: "A result is already recorded for this question, so its wording and options cannot change." };
+  }
+  // Keep the stored wording exactly as it is once a result exists: tidying a double space would change the question's key.
+  if (decided) return { payload: { ...payload, answer_date: date } };
   return { payload: { ...payload, question, options, answer_date: date } };
 }
 

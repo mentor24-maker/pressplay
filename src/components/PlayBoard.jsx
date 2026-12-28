@@ -5,13 +5,14 @@
  * figures are for registered players: anyone else is invited to register, in
  * the panel, so they keep their place in the game and see the figures at once.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import RegisterForm from "@/app/register/RegisterForm";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { AnswerReport } from "@/components/answerReport";
 import { checkPlayer } from "@/lib/playerAuth";
 import { questionKey, shares, compareLine } from "@/lib/questionKey";
+import { lastPickPlan, asPlayer, panelKeeps, isForgettable } from "@/lib/whnLastPick";
 
 export default function PlayBoard({ path, children }) {
   const [player, setPlayer] = useState("checking"); // checking | signed-in | signed-out | unavailable
@@ -24,23 +25,35 @@ export default function PlayBoard({ path, children }) {
   // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
   const queue = useRef(Promise.resolve());
 
+  /** The panel has nothing to ask about any more: a What Happens Next? pick the server does not hold is forgotten (no Retry, nothing sent later). */
+  const forgetPick = useCallback((entry) => {
+    if (lastRef.current !== entry) return;
+    lastRef.current = null;
+    setLast(null); setFigures(null); setFailed(false); setGone(false); setRevealed(null);
+  }, []);
+  const forget = useCallback((gameId) => { if (isForgettable(lastRef.current, gameId)) forgetPick(lastRef.current); }, [forgetPick]);
+
   const send = useCallback(async (entry) => {
     setFailed(false);
     const post = async () => {
       const res = await fetch("/api/answers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // `expect` (What Happens Next?, PP-108): who the pick was made for, "" for a visitor. If the sign-in has changed the server refuses it.
+        headers: { "Content-Type": "application/json", ...(typeof entry.expect === "string" ? { "X-Expect-Player": entry.expect } : {}) },
         keepalive: true, // an answer given just before leaving the page still counts
         signal: AbortSignal.timeout(15000), // a stuck save must not hold up the ones after it
         body: JSON.stringify({ gameId: entry.gameId, question: questionKey(entry.question, entry.options), choice: entry.choice }),
       });
+      if (res.status === 409) return { conflict: true }; // the sign-in is not the one the pick was made for: nothing was saved
       if (res.status === 404) return { gone: true }; // the game was unpublished or edited since this page loaded: Retry cannot help
       return res.ok ? res.json() : null;
     };
     queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
     const data = await queue.current;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
-      if (!data) setFailed(true);
+      if (!panelKeeps(entry, data)) forgetPick(entry); // a pick that was not saved, or was refused as full: the game says so, and the panel must never send it later
+      else if (!data) setFailed(true);
+      else if (data.conflict) { lastRef.current = null; setLast(null); setFigures(null); } // the pick was made for someone else: nothing was saved, so the panel starts again (never "Loading…")
       else if (data.gone) { setGone(true); setFigures(null); }
       else {
         setPlayer(data.registered ? "signed-in" : "signed-out");
@@ -49,7 +62,7 @@ export default function PlayBoard({ path, children }) {
       }
     }
     return data;
-  }, []);
+  }, [forgetPick]);
 
   // The game waits on this: the reply carries the right answer, so it is shown only once the answer is in (PP-105).
   const report = useCallback((entry) => {
@@ -58,15 +71,42 @@ export default function PlayBoard({ path, children }) {
     setFigures(null);
     setGone(false);
     setRevealed(null);
-    return send(entry).then((data) => (data?.gone ? { gone: true } : data?.reveal ?? null));
+    return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true }
+      : typeof entry.expect === "string" ? (data ? (data.full ? { full: true } : { ok: true, reveal: data.reveal ?? null }) : null) // What Happens Next?: `full`, or `ok` when the server answered, so the game can tell a closed question from a failed save
+        : data?.reveal ?? null)); // the quizzes keep their reply
   }, [send]);
+
+  const reportWithForget = useMemo(() => Object.assign((entry) => report(entry), { forget }), [report, forget]);
+
+  // Moves the picks saved under this browser as a visitor to the account that just signed in. The player's id, or null.
+  const join = useCallback(async () => {
+    try {
+      const res = await fetch("/api/my-picks", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.signedIn && typeof data.player === "string" ? data.player : null;
+    } catch { return null; }
+  }, []);
 
   const check = useCallback(async () => {
     const { status } = await checkPlayer(() => fetch("/api/player", { cache: "no-store" }));
     setPlayer(status);
-    if (status !== "signed-in") setFigures(null);
-    else if (lastRef.current) send(lastRef.current); // just registered: join the answers to the account and show the figures
-  }, [send]);
+    if (status !== "signed-in") { setFigures(null); return; }
+    const entry = lastRef.current;
+    const plan = lastPickPlan(entry);
+    if (plan === "none") return;
+    if (plan === "resend") { send(entry); return; } // just signed in: show the figures (a pick made for someone else is refused by the server)
+    // The last pick was a visitor's: it is asked for again as the player who signed in, once the picks have joined the account.
+    // Asking with the old "visitor" label would be refused, and the panel would never get its figures.
+    setFailed(false);
+    const player = await join();
+    if (lastRef.current !== entry) return; // a newer answer has taken the panel
+    if (!player) { setFailed(true); return; }
+    const mine = asPlayer(entry, player);
+    lastRef.current = mine;
+    setLast(mine);
+    send(mine);
+  }, [send, join]);
   useEffect(() => {
     check();
     window.addEventListener(PLAYER_CHANGED, check);
@@ -74,7 +114,7 @@ export default function PlayBoard({ path, children }) {
   }, [check]);
 
   return (
-    <AnswerReport.Provider value={report}>
+    <AnswerReport.Provider value={reportWithForget}>
       <div className="playboard">
         <div className="playboard-game">{children}</div>
         <aside className="results" aria-label="How everyone answered">
@@ -87,7 +127,7 @@ export default function PlayBoard({ path, children }) {
             {(player === "checking" || (player === "signed-in" && last && !figures && !failed && !gone)) && <p>Loading…</p>}
             {(player === "unavailable" || (player === "signed-in" && failed)) && (
               <p>{last ? "The results could not be loaded." : "We couldn’t check your sign-in. You can still play."}{" "}
-                <button type="button" className="linkbtn" onClick={() => (last && player === "signed-in" ? send(last) : check())}>Retry</button>
+                <button type="button" className="linkbtn" onClick={() => check()}>Retry</button>
               </p>
             )}
           </div>

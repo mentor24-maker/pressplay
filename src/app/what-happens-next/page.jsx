@@ -6,6 +6,7 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPredictions, todayMountain } from "@/lib/whatHappensNext";
+import { loadRules } from "@/lib/points";
 import WhatHappensNextGame from "./WhatHappensNextGame";
 import PlayBoard from "@/components/PlayBoard";
 import GameHeader from "@/components/GameHeader";
@@ -18,8 +19,12 @@ export default async function WhatHappensNext() {
   const supabase = supabaseAdmin();
   let predictions = [];
   let failure = null;
+  let pointsCorrect = null; // the rule's points; null when the rule cannot be read or is switched off
   if (supabase) {
     try { predictions = await listPredictions(supabase, todayMountain()); } catch (err) { failure = err.message; }
+    const loaded = await loadRules(supabase).catch(() => ({}));
+    const rule = loaded.rules?.correct_prediction;
+    if (rule?.enabled && Number.isInteger(rule.points)) pointsCorrect = rule.points;
   }
 
   return (
@@ -28,7 +33,7 @@ export default async function WhatHappensNext() {
       {!supabase && <p>Supabase is not connected, so there are no questions to show.</p>}
       {failure && <div className="setup"><p><strong>The questions could not be read:</strong> {failure}</p></div>}
       {supabase && !failure && !predictions.length && <NoGameYet>No question is ready yet. Check back soon.</NoGameYet>}
-      {predictions.length > 0 && <PlayBoard path="/what-happens-next"><WhatHappensNextGame predictions={predictions} /></PlayBoard>}
+      {predictions.length > 0 && <PlayBoard path="/what-happens-next"><WhatHappensNextGame predictions={predictions} pointsCorrect={pointsCorrect} /></PlayBoard>}
     </main>
   );
 }

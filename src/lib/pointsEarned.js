@@ -17,6 +17,8 @@
  *   has a fixed key, so working it out twice adds its points once.
  * - The day and the "was it current" test use the time the answer was SAVED, never
  *   the time of the award, so a late catch-up pays the same as a prompt one.
+ * - A What Happens Next? pick whose result is recorded pays `correct_prediction` (src/lib/predictionPoints.js). Staff
+ *   recording a result pays everyone who had picked; this pays a player whose picks only now joined their account.
  * - Editing a question gives it a new key, so an old answer no longer matches it;
  *   points already given stay.
  *
@@ -27,7 +29,8 @@ import { loadRules, makeAward, saveAwards } from "./points.js";
 import { isKnowYourCity, fullQuiz as fullKnowYourCity } from "./knowYourCity.js";
 import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound } from "./factFictionSatire.js";
-import { todayMountain } from "./whatHappensNext.js";
+import { todayMountain, outcomeOf } from "./whatHappensNext.js";
+import { playerPredictionAwards } from "./predictionPoints.js";
 
 /** How long after a newer round is published the older one still pays. */
 export const GRACE_MS = 24 * 3600 * 1000;
@@ -225,11 +228,45 @@ export async function awardPlayer(supabase, playerId, gameIds = null) {
     if (events.error) return { error: events.error };
 
     const { awards, errors } = earnedAwards({ playerId, rules: loaded.rules, answers: answers.rows, games, published, ledger: events.rows, payGames: gameIds });
+
+    // A prediction whose result is already recorded pays too (a visitor's pick that has just joined the account).
+    const paysPrediction = (g) => g.type === "predict" && outcomeOf(g) !== null
+      && (g.status === "published" || (g.status === "retired" && timeOf(g.published_at) !== null));
+    const decided = games.filter((g) => paysPrediction(g) && (!gameIds || gameIds.includes(g.id)));
+    const used = new Map(decided.map((g) => [g.id, outcomeOf(g)])); // the result each decided game was paid for
+    const owedFor = async (list) => {
+      const given = await readAll(() => supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").in("game_id", list.map((g) => g.id)).order("id"));
+      if (given.error) return { error: given.error };
+      return playerPredictionAwards({ playerId, games: list, picks: answers.rows, ledger: given.rows, rules: loaded.rules, day: dayOf(Date.now()) });
+    };
+    if (decided.length > 0) {
+      const owed = await owedFor(decided);
+      if (owed.error) return { error: owed.error };
+      awards.push(...owed.awards);
+      errors.push(...owed.errors);
+    }
     let added = 0;
     for (let i = 0; i < awards.length; i += 500) {
       const saved = await saveAwards(supabase, awards.slice(i, i + 500));
       if (saved.error) return { error: saved.error };
       added += saved.added;
+    }
+    // Staff may correct a result while this runs: read the results again and settle once more for any that changed, so
+    // a player never keeps points for the old option (the last result recorded always ends up the one paid).
+    for (let again = 0; again < 3 && used.size > 0; again += 1) {
+      const latest = await supabase.from("games").select("id,type,status,payload,published_at").in("id", [...used.keys()]);
+      if (latest.error) return { error: `points were saved, but the results could not be read again to check them: ${latest.error.message}` };
+      const changed = (latest.data ?? []).filter((g) => paysPrediction(g) && outcomeOf(g) !== used.get(g.id));
+      if (changed.length === 0) break;
+      for (const g of changed) used.set(g.id, outcomeOf(g));
+      const more = await owedFor(changed);
+      if (more.error) return { error: more.error };
+      errors.push(...more.errors);
+      for (let i = 0; i < more.awards.length; i += 500) {
+        const saved = await saveAwards(supabase, more.awards.slice(i, i + 500));
+        if (saved.error) return { error: saved.error };
+        added += saved.added;
+      }
     }
     return { ok: true, added, errors };
   } catch (e) {
