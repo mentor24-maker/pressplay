@@ -625,7 +625,12 @@ on conflict (key) do nothing;
 -- cannot be deleted until those players are moved, `on delete restrict`).
 -- A player's own key cannot write either: only `display_name` is granted.
 alter table profiles add column if not exists leaderboard_hidden boolean not null default false;
-alter table profiles add column if not exists top_level bigint references game_levels(id) on delete restrict;
+alter table profiles add column if not exists top_level bigint;
+-- Dropped and added back by name on every run, so a database that already ran the
+-- first version of this file (`on delete set null`) ends with the right rule too.
+alter table profiles drop constraint if exists profiles_top_level_fkey;
+alter table profiles add constraint profiles_top_level_fkey
+  foreign key (top_level) references game_levels(id) on delete restrict;
 revoke update on profiles from anon, authenticated;
 grant update (display_name) on profiles to authenticated;
 
