@@ -48,7 +48,7 @@ export const GAMES = Object.freeze([
     kicker: "04 / Spot the difference",
     title: "Fact, Fiction, or Satire",
     blurb: "Real headline, made-up story, or a joke? Make the call, then see why.",
-    image: "/home/fact-fiction-satire.png",
+    image: "/home/fact-fiction-satire.jpg",
     color: "#F1E6FC",
     ink: "#7436C4",
     href: "/fact-fiction-satire",
