@@ -16,7 +16,6 @@
  * No `@/` imports, so `node --test` can load it with a fake client.
  */
 import { mountainDay } from "./gameEvents.js";
-import { mountainMidnight } from "./mountainMidnight.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
 
 export const MAX_TITLE = 120;
@@ -162,7 +161,8 @@ export async function saveEvent(supabase, value, now = new Date()) {
  * { rows } or { error } (the database's error: a failed read is never an empty list).
  */
 export async function listUpcoming(supabase, now = new Date()) {
-  const since = mountainMidnight(now);
+  // Worked out from the calendar day: mountainMidnight is an hour off on the two clock-change days.
+  const since = mountainToInstant(`${mountainDay(now)}T00:00`).instant.toISOString();
   const rows = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase.from("community_events").select("id,title,starts_at,place,description,link")

@@ -169,6 +169,8 @@ test("an event stays until the end of its Mountain time day and is gone after mi
   assert.equal(await at("2026-12-29T06:59:00Z"), "2026-12-28T07:00:00.000Z"); // 11:59 PM on Dec 28: events from 00:00 Dec 28 still listed
   assert.equal(await at("2026-12-29T07:01:00Z"), "2026-12-29T07:00:00.000Z"); // just after midnight: Dec 28 events are gone
   assert.equal(await at("2027-07-01T05:59:00Z"), "2027-06-30T06:00:00.000Z"); // summer: midnight is 06:00 UTC
+  assert.equal(await at("2027-11-07T19:00:00Z"), "2027-11-07T06:00:00.000Z"); // noon on the fall-back day
+  assert.equal(await at("2027-03-14T18:00:00Z"), "2027-03-14T07:00:00.000Z"); // noon on the spring-forward day
 });
 
 test("a failed read is an error, never an empty list", async () => {
