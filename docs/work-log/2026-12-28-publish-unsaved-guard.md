@@ -1,0 +1,3 @@
+## 2026-12-28 — Stop Publish from discarding unsaved edits to a game
+
+On a game's edit page, an editor could fix a wrong answer, press Publish without pressing Save first, and the old wording would go public while the correction was thrown away. Now Publish (and Approve and Publish on a satire game) switches off while any field differs from the saved copy, with the line "You have unsaved changes. Save them first: publishing works on the saved copy." Putting a field back turns it on again, and a good Save turns it on without a reload. A refused Save keeps the typed words and Publish stays off. The Games list and the Retire and Unpublish buttons are unchanged.

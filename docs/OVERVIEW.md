@@ -698,7 +698,7 @@ changed answer would change their score, so a published or retired game shows
 two or more different options, a right answer that points at one of them, an
 explanation not emptied) and reads the row back after writing; a refusal says
 what is wrong in plain words, e.g. "Question 2 has no right answer.", and
-writes nothing. The same page has the Publish button.
+writes nothing. The same page has the Publish button. **Publish waits for Save** (PP-118): while any field differs from the saved copy (text or Right Answer; putting it back counts as no change), Publish and Approve and Publish are off with "You have unsaved changes. Save them first: publishing works on the saved copy.", and come back after a good Save, including one saved but not kept as AI feedback; the Games list's buttons are unchanged.
 
 **Train the AI** (PP-111, modelled on StarCaster's Outreach Wizard). Under a
 game the AI drafted, **Rate This Game** lists each question or headline with
