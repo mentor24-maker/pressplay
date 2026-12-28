@@ -339,6 +339,59 @@ $$;
 revoke all on function save_game_event(text, uuid, text, date, integer) from public, anon, authenticated;
 grant execute on function save_game_event(text, uuid, text, date, integer) to service_role;
 
+-- PP-97: which headlines readers followed to the outlet that wrote them. One row
+-- per browser, story and day (Mountain time): the day, a random id from the
+-- reader's own browser, the story's permanent feed id (`guid`), and its outlet
+-- and headline copied at the time of the click, so the count outlives the
+-- story's 14-day deletion. No name, email, IP address or account. Deliberately
+-- NOT a foreign key to `stories`: the clean-up would delete the clicks or be
+-- refused. Private: only the server reads and writes it (src/lib/storyClicks.js).
+create table if not exists story_clicks (
+  id         bigint generated always as identity primary key,
+  day        date not null,
+  visitor    uuid not null,
+  guid       text not null,
+  source     text not null,
+  title      text not null,
+  created_at timestamptz not null default now(),
+  unique (day, visitor, guid)
+);
+create index if not exists story_clicks_day_idx on story_clicks (day);
+alter table story_clicks enable row level security;
+revoke all on story_clicks from anon, authenticated;
+
+-- Saves one click as one step: looks the story up by its number (a missing or
+-- hidden story saves nothing), takes a lock for the day, then counts and saves,
+-- so a burst cannot pass the day's limit. Returns 'saved' (new or already
+-- there), 'full' (the day's limit is reached) or 'unknown' (no such shown story).
+-- Only the server's service-role key may call it.
+create or replace function save_story_click(p_story bigint, p_visitor uuid, p_day date, p_max integer)
+returns text
+language plpgsql
+set search_path = public
+as $$
+declare
+  s record;
+begin
+  select guid, source, title into s from stories where id = p_story and hidden_at is null;
+  if not found then
+    return 'unknown';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('story_clicks:' || p_day::text, 0));
+  if exists (select 1 from story_clicks where day = p_day and visitor = p_visitor and guid = s.guid) then
+    return 'saved';
+  end if;
+  if (select count(*) from story_clicks where day = p_day) >= p_max then
+    return 'full';
+  end if;
+  insert into story_clicks (day, visitor, guid, source, title) values (p_day, p_visitor, s.guid, s.source, s.title)
+    on conflict (day, visitor, guid) do nothing;
+  return 'saved';
+end;
+$$;
+revoke all on function save_story_click(bigint, uuid, date, integer) from public, anon, authenticated;
+grant execute on function save_story_click(bigint, uuid, date, integer) to service_role;
+
 -- PP-104: what players answered, so a registered player can see how everyone
 -- else did. One row per person per question: `player_id` is the account, or
 -- `visitor` a random id from a cookie for someone without one. `question` is a
