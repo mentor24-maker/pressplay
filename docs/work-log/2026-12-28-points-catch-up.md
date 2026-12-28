@@ -1,0 +1,3 @@
+## 2026-12-28 — Answers given before points existed earn nothing: add a daily catch-up that pays what was missed
+
+Until now a player only earned points at the moment they answered. Anyone who played before points existed got nothing, and any award that failed in the moment was lost. This adds a once-a-day catch-up (after midnight Mountain time) that goes through every registered player's saved answers and pays what is missing, using the very same rules as live play. Running it twice never pays twice. If it runs out of time it remembers where it stopped and carries on the next day. There is a report-only mode that counts what it would pay and changes nothing, and the admin dashboard now shows when it last ran and whether it worked or failed.

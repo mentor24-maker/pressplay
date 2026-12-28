@@ -25,11 +25,12 @@ export function firstErrorLine(errors) {
 /**
  * The row for one finished run, from runDrafter's answer ({ ok, capped, report, errors }).
  * Outcome: "ok" (ran, including "already drafted today" or "nothing to draft": the report says which),
+ * "partial" (the points catch-up ran out of time and carries on next run, PP-109),
  * "capped" (stopped by the $10 monthly cap, no call made) or "failed".
  */
 export function runRow(drafter, result, now = Date.now()) {
   const r = result || {};
-  const outcome = r.ok ? "ok" : r.capped ? "capped" : "failed";
+  const outcome = r.ok ? (r.partial ? "partial" : "ok") : r.capped ? "capped" : "failed";
   return {
     drafter,
     ran_at: new Date(now).toISOString(),
@@ -82,6 +83,7 @@ export function latestPerDrafter(rows, names = DRAFTER_NAMES) {
 /** Plain wording for the outcome word. */
 export function outcomeLabel(outcome, capUsd = 10) {
   if (outcome === "ok") return "ran";
+  if (outcome === "partial") return "ran, more to do next run";
   if (outcome === "capped") return `skipped, the $${capUsd} monthly cap is reached`;
   if (outcome === "failed") return "FAILED";
   if (outcome == null) return "has not run today";

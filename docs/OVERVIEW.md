@@ -466,6 +466,22 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   `games` table is private: the public and signed-in keys cannot read it, and
   the site reads it with the server's key. What Happens Next? holds no answer
   (the result is public once staff record it).
+- **A daily catch-up pays what was missed (PP-109).** Once a day, after midnight
+  Mountain time (`/api/cron/points`, `30 7 * * *` UTC: 12:30 AM in winter, 1:30 AM in
+  summer), `catchUp` (`src/lib/pointsCatchUp.js`) goes through every registered player
+  with a saved answer and calls `awardPlayer`, the same function live play uses, so the
+  rules are written once. The first run pays answers given before points existed; later
+  runs pay anything live play missed. It is safe to repeat and to run while people play:
+  every award has a fixed key, so a second run straight after pays nothing. It never
+  takes points away, except to finish a result correction left half done. It works in
+  parts and stops before the time limit (240 seconds); its record in `drafter_runs`
+  (filed as `points-catch-up`, outcome `partial`) ends with `next:<player id>`, and the
+  next run carries on from there. A failed read or save stops it, and the record says
+  `failed`. **Report-only** mode (`npm run points:report`, or `/api/cron/points?report=1`
+  with the secret) counts what a run would pay by rule and writes nothing. `npm run points`
+  runs it by hand without the time limit. It refuses without a matching `CRON_SECRET`.
+  The admin dashboard shows its last run under Game Drafters Today. No levels or badges
+  yet, and nothing for answers without an account.
 - **What Happens Next? picks earn points on the account (PP-108).** When staff
   record a result at `/admin/games`, `recordOutcome` saves it and then
   `payPrediction` (`src/lib/predictionPoints.js`) pays the `correct_prediction`
