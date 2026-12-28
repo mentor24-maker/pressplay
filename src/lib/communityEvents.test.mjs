@@ -87,6 +87,20 @@ test("a link that is not http or https is refused", () => {
   assert.equal(safeLink("https://example.com/a?b=1"), "https://example.com/a?b=1");
 });
 
+test("a mistyped or disguised link is refused", () => {
+  for (const bad of ["https:/example.com", "https:example.com", "http:///example.com", "https://cityhall.gov@evil.example/x", "https://user:pw@example.com", "https://example.com\\evil"]) {
+    assert.equal(checkLink(bad).ok, false, bad);
+    assert.equal(safeLink(bad), null, bad);
+  }
+});
+
+test("the description keeps its line breaks and the other fields do not", () => {
+  const r = checkEvent(good({ description: "Doors 6 PM\r\nMusic   7 PM\n\n\n\nBring chairs", title: "A\nB" }), NOW);
+  assert.equal(r.ok, true);
+  assert.equal(r.value.description, "Doors 6 PM\nMusic 7 PM\n\nBring chairs");
+  assert.equal(r.value.title, "A B");
+});
+
 test("control characters are removed and text is never treated as HTML", () => {
   const r = checkEvent(good({ title: "A\u0000B\u0007<script>x</script>" }), NOW);
   assert.equal(r.ok, true);

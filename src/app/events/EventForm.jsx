@@ -4,8 +4,20 @@ import { useActionState } from "react";
 import { submitEvent } from "./actions";
 import { THANKS, MAX_TITLE, MAX_PLACE, MAX_DESCRIPTION, MAX_LINK } from "@/lib/communityEvents";
 
+const FIELDS = ["title", "when", "place", "description", "link"];
+
+// A dropped connection makes the server action throw; catch it here so the form stays and keeps what was typed.
+async function send(previous, formData) {
+  try {
+    return await submitEvent(previous, formData);
+  } catch {
+    const values = Object.fromEntries(FIELDS.map((f) => [f, typeof formData.get(f) === "string" ? formData.get(f) : ""]));
+    return { error: "Your event could not be sent. Please check your connection and try again.", values, nonce: Date.now() };
+  }
+}
+
 export default function EventForm({ preview = false }) {
-  const [state, action, pending] = useActionState(submitEvent, null);
+  const [state, action, pending] = useActionState(send, null);
   if (state?.done) {
     return (
       <div className="playbox" role="status">

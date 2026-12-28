@@ -48,7 +48,7 @@ export default async function EventsPage() {
                 <li key={e.id}>
                   <h3>{e.title}</h3>
                   <p className="eventmeta">{timeOfDay(e.starts_at)} Mountain time &middot; {e.place}</p>
-                  <p>{e.description}</p>
+                  <p style={{ whiteSpace: "pre-line" }}>{e.description}</p>
                   {href && <p><a href={href} target="_blank" rel="nofollow noopener noreferrer">{href}</a></p>}
                 </li>
               );

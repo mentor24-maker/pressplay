@@ -19,3 +19,7 @@ their day. To keep out bots and floods, the form has a hidden trap field, a
 limit of 100 a day across the site and 5 in 10 minutes from one address (the
 address is only held in memory, never saved). The database needs one new table
 and one new function, which the pull request gives as SQL to run.
+
+### Review fixes (second round)
+
+Review found five problems and all are fixed. If the visitor's connection drops while sending an event, the form now stays on the page with everything typed and a plain message, instead of an error page. If staff press Approve or Decline while the staff-role lookup is failing, they now see an error message instead of a crashed page. A mistyped link such as `https:/example.com` is now refused on the form with a clear message, rather than being blamed on our side. Links that hide a user name (`https://cityhall.gov@evil.example`) are refused, so a link cannot pass for a city address while opening somewhere else. Line breaks typed in the description are now kept and shown on the public page.

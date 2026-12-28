@@ -75,14 +75,21 @@ export function mountainToInstant(local) {
 
 const text = (v) => (typeof v === "string" ? v.replace(CONTROL, " ").replace(/\s+/g, " ").trim() : "");
 
+// The description alone keeps its line breaks (at most one blank line in a row), the way reader questions do.
+const longText = (v) => (typeof v === "string"
+  ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").split("\n").map((l) => l.replace(/[ \t\u00A0]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim()
+  : "");
+
 /** { ok: true, value } or { ok: false, error } for a link: http or https only, or left blank (value null). */
 export function checkLink(raw) {
   const link = text(raw);
   if (!link) return { ok: true, value: null };
   if (link.length > MAX_LINK) return { ok: false, error: `The link may be at most ${MAX_LINK} characters.` };
+  if (!/^https?:\/\/[^/]/i.test(link) || /[\s\\]/.test(link)) return { ok: false, error: "The link must start with https:// or http://, or be left blank." };
   let url;
   try { url = new URL(link); } catch { return { ok: false, error: "The link does not look right. Start it with https:// or http://, or leave it blank." }; }
-  if ((url.protocol !== "https:" && url.protocol !== "http:") || /\s/.test(link)) return { ok: false, error: "The link must start with https:// or http://, or be left blank." };
+  if (!url.hostname) return { ok: false, error: "The link does not look right. Start it with https:// or http://, or leave it blank." };
+  if (url.username || url.password) return { ok: false, error: "The link may not hold a user name or password. Use the plain address." };
   return { ok: true, value: link };
 }
 
@@ -98,7 +105,7 @@ export function safeLink(link) {
 export function checkEvent(input, now = new Date()) {
   const title = text(input?.title);
   const place = text(input?.place);
-  const description = text(input?.description);
+  const description = longText(input?.description);
   if (!title) return { ok: false, error: "Give the event a title." };
   if (title.length > MAX_TITLE) return { ok: false, error: `The title may be at most ${MAX_TITLE} characters.` };
   const when = text(input?.when);
