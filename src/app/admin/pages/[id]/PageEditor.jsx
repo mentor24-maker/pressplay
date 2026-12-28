@@ -87,6 +87,12 @@ export default function PageEditor({ page, gameOptions = [] }) {
                 </label>
               </div>
             )}
+            {b.type === "ask" && (
+              <>
+                <label className="field"><span>Heading</span><input type="text" maxLength={200} value={b.heading || ""} onChange={(e) => edit(i, { heading: e.target.value })} className="w-long" /></label>
+                <label className="field"><span>Introduction (Optional)</span><textarea rows={3} maxLength={500} value={b.intro || ""} onChange={(e) => edit(i, { intro: e.target.value })} className="w-long" /><span className="field-hint">Up to 500 characters, shown above the form.</span></label>
+              </>
+            )}
             <div className="btn-row">
               <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move Up</button>
               <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move Down</button>

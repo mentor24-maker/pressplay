@@ -71,6 +71,10 @@
  "players/page.jsx": [
   "q"
  ],
+ "questions/QuestionStatus.jsx": [
+  "id",
+  "status"
+ ],
  "register/RegisterForm.jsx": [
   "token_hash",
   "type",

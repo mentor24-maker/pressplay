@@ -26,7 +26,7 @@ export default async function PagePreview({ params }) {
       <div className="public-look">
         <main className="wrap">
           <h1>{p.title}</h1>
-          <PageBlocks blocks={blocks} countClicks={false} />
+          <PageBlocks blocks={blocks} countClicks={false} pageSlug={p.slug} canSend={false} />
         </main>
       </div>
     </>
