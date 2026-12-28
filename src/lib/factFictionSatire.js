@@ -4,7 +4,7 @@
  * The drafter (src/lib/localSatire.js) saves a round as a DRAFT in `games`
  * (type 'satire'). Publishing is the admin Games manager's one path
  * (src/lib/adminGames.js); this module only has:
- * - isRound / publicRound: what counts as a playable round, and what of it the browser gets
+ * - isRound / fullRound / publicRound: what counts as a playable round, all of it, and what of it the browser gets
  * - latestFactFictionSatire: the public page reads the newest published round
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
@@ -36,8 +36,8 @@ export function shuffled(list, seed) {
   return out;
 }
 
-/** Only what the page needs from a round. Null when fewer than two valid headlines. */
-export function publicRound(game) {
+/** A round with its answers, sources and links, for the server and the admin preview only (PP-105). Null when fewer than two valid headlines. */
+export function fullRound(game) {
   if (!isRound(game)) return null;
   const headlines = game.payload.headlines
     .filter((h) => h && typeof h.headline === "string" && h.headline.trim() && CHOICES.includes(h.answer))
@@ -54,6 +54,12 @@ export function publicRound(game) {
     headlines: shuffled(headlines, game.id),
     publishedAt: game.published_at || null,
   };
+}
+
+/** What the browser gets before a headline is answered: the headline alone. A real headline's source and link would give it away (PP-105). */
+export function publicRound(game) {
+  const full = fullRound(game);
+  return full && { ...full, headlines: full.headlines.map(({ headline }) => ({ headline })) };
 }
 
 /** The newest published round as the page shows it, or null. */

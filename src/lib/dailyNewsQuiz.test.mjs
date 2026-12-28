@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  draftDailyNewsQuiz, readQuiz, publicQuiz, latestDailyNewsQuiz, isDailyNewsQuiz, quizReportLine, nationalStories,
+  draftDailyNewsQuiz, readQuiz, fullQuiz, publicQuiz, latestDailyNewsQuiz, isDailyNewsQuiz, quizReportLine, nationalStories,
   SPEND_PURPOSE, QUIZ_TITLE, FORMAT, MAX_STORIES,
 } from "./dailyNewsQuiz.js";
 import { isKnowYourCity } from "./knowYourCity.js";
@@ -159,6 +159,8 @@ test("the page shows only published Daily News Quizzes, and Know Your City does 
   const latest = await latestDailyNewsQuiz(db);
   assert.equal(latest.id, 3);
   assert.ok(!JSON.stringify(latest).includes(SECRET), "nothing but the question fields reaches the browser");
+  assert.deepEqual(latest.questions, [{ question: "About n1?", options: ["A", "B", "C", "D"] }], "and no answer, explanation, source or link (PP-105)");
+  assert.equal(fullQuiz(game(3, "published")).questions[0].answer, 1);
   assert.equal(isKnowYourCity(game(1, "published")), false);
   assert.equal(isDailyNewsQuiz({ id: 4, type: "quiz", payload: { local: true, questions: [q("n1")] } }), false);
   assert.equal(publicQuiz({ id: 9, type: "quiz", payload: { format: FORMAT, questions: [{ question: "x", options: ["a", "b"], answer: 5 }] } }), null);

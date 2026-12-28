@@ -247,9 +247,12 @@ revoke insert, update, delete on pages from anon, authenticated;
 alter table failed_links enable row level security;
 revoke all on failed_links from anon, authenticated;
 
+-- games: private (PP-105). A game's payload holds its right answers, so the public
+-- and signed-in keys read nothing; the site reads it with the server's key and
+-- sends a player each answer only after they have given theirs.
 alter table games enable row level security;
 drop policy if exists "published games are public" on games;
-create policy "published games are public" on games for select using (status = 'published');
+revoke all on games from anon, authenticated;
 
 alter table profiles enable row level security;
 drop policy if exists "read own profile" on profiles;

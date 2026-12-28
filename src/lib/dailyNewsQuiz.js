@@ -258,8 +258,8 @@ export function quizReportLine(r) {
   return line;
 }
 
-/** Only what the page needs from a quiz, so nothing else in the payload reaches the browser. */
-export function publicQuiz(game) {
+/** A quiz with its right answers, for the server and the admin preview only (PP-105). The public page gets publicQuiz. */
+export function fullQuiz(game) {
   if (!isDailyNewsQuiz(game)) return null;
   const questions = game.payload.questions
     .filter((q) => q && typeof q.question === "string" && Array.isArray(q.options) && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length)
@@ -273,6 +273,12 @@ export function publicQuiz(game) {
     }));
   if (!questions.length) return null;
   return { id: game.id, title: typeof game.payload.title === "string" ? game.payload.title : QUIZ_TITLE, questions, publishedAt: game.published_at || null };
+}
+
+/** What the browser gets before a question is answered: the questions and options only (PP-105). */
+export function publicQuiz(game) {
+  const full = fullQuiz(game);
+  return full && { ...full, questions: full.questions.map(({ question, options }) => ({ question, options })) };
 }
 
 /** The newest published Daily News Quiz as the page shows it, or null. */

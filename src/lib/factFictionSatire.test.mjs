@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isRound, publicRound, shuffled, latestFactFictionSatire } from "./factFictionSatire.js";
+import { isRound, fullRound, publicRound, shuffled, latestFactFictionSatire } from "./factFictionSatire.js";
 
 const h = (headline, answer, extra = {}) => ({ headline, answer, needs_editor_check: answer !== "fact", ...extra });
 const round = (extra = {}) => ({
@@ -18,15 +18,23 @@ test("isRound accepts local satire rounds only", () => {
   assert.ok(!isRound(null));
 });
 
-test("publicRound keeps source links on facts only and drops bad urls", () => {
-  const r = publicRound(round());
+test("publicRound sends the headlines alone: no answer, source or link (PP-105)", () => {
+  const r = publicRound(round({ payload: { local: true, headlines: [h("A", "fact", { source: "Reuters", url: "https://example.com/a" }), h("B", "satire")] } }));
+  assert.deepEqual(r.headlines.map((x) => Object.keys(x)), [["headline"], ["headline"]]);
+  const text = JSON.stringify(r);
+  for (const leak of ["fact", "satire", "Reuters", "example.com", "answer"]) assert.equal(text.includes(leak), false, leak);
+  assert.equal(publicRound(round({ payload: { local: true, headlines: [h("A", "fact")] } })), null);
+});
+
+test("fullRound keeps source links on facts only and drops bad urls", () => {
+  const r = fullRound(round());
   assert.equal(r.headlines.length, 3);
   const fact = r.headlines.find((x) => x.answer === "fact");
   assert.equal(fact.url, "https://example.com/a");
   assert.equal(r.headlines.find((x) => x.answer === "fiction").url, "");
-  const bad = publicRound(round({ payload: { local: true, headlines: [h("A", "fact", { url: "javascript:alert(1)" }), h("B", "satire")] } }));
+  const bad = fullRound(round({ payload: { local: true, headlines: [h("A", "fact", { url: "javascript:alert(1)" }), h("B", "satire")] } }));
   assert.equal(bad.headlines.find((x) => x.answer === "fact").url, "");
-  assert.equal(publicRound(round({ payload: { local: true, headlines: [h("A", "fact")] } })), null);
+  assert.equal(fullRound(round({ payload: { local: true, headlines: [h("A", "fact")] } })), null);
 });
 
 test("shuffle is deterministic and keeps every item", () => {

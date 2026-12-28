@@ -9,9 +9,9 @@
  * The save, the move and the count are one database function, save_game_answer
  * (supabase/schema.sql). Plain module, no `@/` imports, so `node --test` can load it.
  */
-import { publicQuiz as cityQuiz } from "./knowYourCity.js";
-import { publicQuiz as newsQuiz } from "./dailyNewsQuiz.js";
-import { publicRound, CHOICES } from "./factFictionSatire.js";
+import { fullQuiz as cityQuiz } from "./knowYourCity.js";
+import { fullQuiz as newsQuiz } from "./dailyNewsQuiz.js";
+import { fullRound, CHOICES } from "./factFictionSatire.js";
 import { publicPrediction } from "./whatHappensNext.js";
 import { questionKey } from "./questionKey.js";
 
@@ -36,16 +36,22 @@ export function parseAnswer(text) {
   return { gameId, question, choice };
 }
 
-/** A published game's questions as { key, options, open }: shaped by the public page's own functions, so the two cannot disagree. `today` is the Mountain date. */
+/**
+ * A published game's questions as { key, options, open, reveal }. They come from
+ * the same full shapes the public pages are cut down from (PP-105), so the two
+ * cannot disagree. `reveal` is what the player is told after answering,
+ * { answer, explanation, source, url }, or null for a prediction, which holds
+ * no answer until its result is public. `today` is the Mountain date.
+ */
 export function questionsOf(game, today) {
   if (game?.status !== "published") return [];
-  const entry = (question, options, open = true) => ({ key: questionKey(question, options), options: options.length, open });
-  const round = publicRound(game);
-  if (round) return round.headlines.map((h) => entry(h.headline, CHOICES));
+  const entry = (question, options, open = true, reveal = null) => ({ key: questionKey(question, options), options: options.length, open, reveal });
+  const round = fullRound(game);
+  if (round) return round.headlines.map((h) => entry(h.headline, CHOICES, true, { answer: CHOICES.indexOf(h.answer), explanation: "", source: h.source, url: h.url }));
   const prediction = publicPrediction(game, today);
   if (prediction) return [entry(prediction.question, prediction.options, prediction.open)];
   const quiz = cityQuiz(game) || newsQuiz(game);
-  return quiz ? quiz.questions.map((q) => entry(q.question, q.options)) : [];
+  return quiz ? quiz.questions.map((q) => entry(q.question, q.options, true, { answer: q.answer, explanation: q.explanation, source: q.source, url: q.url })) : [];
 }
 
 /** The answers' counts as one number per option: [{ choice, n }] -> [4, 0, 2]. */
@@ -57,7 +63,7 @@ export function countList(rows, options) {
 
 /**
  * Save an answer (unless `save` is false or the question has closed) and count
- * everyone's. Returns { ok, full, mine, counts }, { missing: true } for a
+ * everyone's. Returns { ok, full, mine, counts, reveal }, { missing: true } for a
  * question that is not being played, or { error }.
  */
 export async function answerQuestion(supabase, { gameId, question, choice }, { playerId = null, visitor = null, save = true, today }) {
@@ -71,10 +77,15 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
   });
   if (error) return { error: error.message };
   if (!data || !Array.isArray(data.counts)) return { error: "the database gave no clear answer" };
-  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options) };
+  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal };
 }
 
-/** What the browser is told: the figures for a registered player, and nothing but "not registered" for anyone else. */
+/**
+ * What the browser is told. Everyone gets the right answer to the question just
+ * answered (PP-105); only a registered player gets the figures, and anyone else
+ * nothing but "not registered".
+ */
 export function publicReply(result, registered) {
-  return registered ? { registered: true, mine: result.mine, counts: result.counts } : { registered: false };
+  const reveal = result.reveal ?? null;
+  return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal } : { registered: false, reveal };
 }

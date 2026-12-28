@@ -1,5 +1,9 @@
 "use client";
-/** The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end. */
+/**
+ * The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end.
+ * The public pages send no answers (PP-105): the right one comes back from the server once the player has answered. A question that
+ * carries its own `answer` (the admin preview, the sample newspaper page) is worked out here and saved nowhere.
+ */
 import { useState } from "react";
 import { recordGameEvent } from "@/components/recordGameEvent";
 import { useAnswerReport } from "@/components/answerReport";
@@ -10,6 +14,8 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
   const report = useAnswerReport();
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
+  const [reveal, setReveal] = useState(null); // { answer, explanation, source, url } once known
+  const [failed, setFailed] = useState(false);
   const [score, setScore] = useState(0);
   const done = index >= questions.length;
 
@@ -21,21 +27,33 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
           ? <p className="snippet">A new {name} comes out each day.</p>
           : closingLine ? <p className="snippet">{closingLine}</p> : null}
         <p style={{ marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>Play again</button>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); }}>Play again</button>
         </p>
       </div>
     );
   }
 
   const q = questions[index];
-  const answered = picked !== null;
+  const answered = picked !== null; // chosen: no second click, even while the right answer is on its way
+  // Ask for the right answer. Failing is shown, never guessed at; Retry asks again with the same choice.
+  const settle = async (i) => {
+    setFailed(false);
+    let got = null;
+    try {
+      if (q.answer !== undefined) { report({ gameId, question: q.question, options: q.options, choice: i, answer: q.answer }); got = q; }
+      else got = await report({ gameId, question: q.question, options: q.options, choice: i });
+    } catch { got = null; }
+    if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
+    setReveal(got);
+    if (i === got.answer) setScore((s) => s + 1);
+  };
   const choose = (i) => {
     if (answered) return;
     setPicked(i);
-    report({ gameId, question: q.question, options: q.options, choice: i, answer: q.answer });
     if (index === 0) record("start");
-    if (i === q.answer) setScore((s) => s + 1);
+    settle(i);
   };
+  const next = () => { if (index + 1 === questions.length) record("finish"); setIndex(index + 1); setPicked(null); setReveal(null); setFailed(false); };
 
   return (
     <div className="story game">
@@ -43,20 +61,27 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
       <h3>{q.question}</h3>
       <div className="options">
         {q.options.map((o, i) => {
-          const state = !answered ? "" : i === q.answer ? " right" : i === picked ? " wrong" : "";
+          const state = !reveal ? "" : i === reveal.answer ? " right" : i === picked ? " wrong" : "";
           return (
             <button key={i} type="button" className={`option${state}`} disabled={answered} onClick={() => choose(i)}>{o}</button>
           );
         })}
       </div>
-      {answered && (
+      {answered && !reveal && (
+        <div className="reveal" aria-live="polite">
+          {failed
+            ? <p>We couldn’t check your answer. <button type="button" className="linkbtn" onClick={() => settle(picked)}>Retry</button></p>
+            : <p>Checking your answer…</p>}
+        </div>
+      )}
+      {reveal && (
         <div className="reveal">
-          <p><strong>{picked === q.answer ? "Correct." : "Not quite."}</strong> {q.explanation}</p>
+          <p><strong>{picked === reveal.answer ? "Correct." : "Not quite."}</strong> {reveal.explanation}</p>
           {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
-          {q.url?.startsWith("#") && <p><a href={q.url} onClick={() => record("story")}>See it in the story</a></p>}
-          {q.url && !q.url.startsWith("#") && <p><a href={q.url} target="_blank" rel="noreferrer">Read the story{q.source ? ` in ${q.source}` : ""} →</a></p>}
+          {reveal.url?.startsWith("#") && <p><a href={reveal.url} onClick={() => record("story")}>See it in the story</a></p>}
+          {reveal.url && !reveal.url.startsWith("#") && <p><a href={reveal.url} target="_blank" rel="noreferrer">Read the story{reveal.source ? ` in ${reveal.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>
-            <button type="button" className="btn" onClick={() => { if (index + 1 === questions.length) record("finish"); setIndex(index + 1); setPicked(null); }}>
+            <button type="button" className="btn" onClick={next}>
               {index + 1 < questions.length ? "Next question" : "See my score"}
             </button>
           </p>

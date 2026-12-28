@@ -1,6 +1,8 @@
 /**
  * Saves a player's answer and says how everyone answered (PP-104). The figures
  * go to registered players only; the rules are in src/lib/gameAnswers.js.
+ * The reply to everyone, signed in or not, carries the right answer for the one
+ * question just answered (PP-105): the game pages hold none until then.
  * Sending the same answer again changes nothing, so the page repeats it after
  * someone registers, to join their answers to the account and get the figures.
  */

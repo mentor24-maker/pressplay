@@ -18,6 +18,7 @@ export default function PlayBoard({ path, children }) {
   const [last, setLast] = useState(null); // the question just answered
   const [figures, setFigures] = useState(null); // { mine, counts } for `last`, or null
   const [failed, setFailed] = useState(false);
+  const [revealed, setRevealed] = useState(null); // the right answer's index, as the server sent it for `last`
   const lastRef = useRef(null);
   // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
   const queue = useRef(Promise.resolve());
@@ -36,17 +37,24 @@ export default function PlayBoard({ path, children }) {
     };
     queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
     const data = await queue.current;
-    if (lastRef.current !== entry) return; // a newer answer has taken the panel
-    if (!data) { setFailed(true); return; }
-    setPlayer(data.registered ? "signed-in" : "signed-out");
-    setFigures(data.registered ? { mine: data.mine, counts: data.counts } : null);
+    if (lastRef.current === entry) { // else a newer answer has taken the panel
+      if (!data) setFailed(true);
+      else {
+        setPlayer(data.registered ? "signed-in" : "signed-out");
+        setFigures(data.registered ? { mine: data.mine, counts: data.counts } : null);
+        setRevealed(Number.isInteger(data.reveal?.answer) ? data.reveal.answer : null);
+      }
+    }
+    return data;
   }, []);
 
+  // The game waits on this: the reply carries the right answer, so it is shown only once the answer is in (PP-105).
   const report = useCallback((entry) => {
     lastRef.current = entry;
     setLast(entry);
     setFigures(null);
-    send(entry);
+    setRevealed(null);
+    return send(entry).then((data) => data?.reveal ?? null);
   }, [send]);
 
   const check = useCallback(async () => {
@@ -70,7 +78,7 @@ export default function PlayBoard({ path, children }) {
           <div aria-live="polite">
             {player === "signed-out" && <Invitation path={path} answered={!!last} />}
             {player === "signed-in" && !last && <p>Answer a question, and this is where you see how other players answered it.</p>}
-            {player === "signed-in" && last && figures && <Results entry={last} figures={figures} />}
+            {player === "signed-in" && last && figures && <Results entry={{ ...last, answer: revealed ?? last.answer ?? null }} figures={figures} />}
             {(player === "checking" || (player === "signed-in" && last && !figures && !failed)) && <p>Loading…</p>}
             {(player === "unavailable" || (player === "signed-in" && failed)) && (
               <p>{last ? "The results could not be loaded." : "We couldn’t check your sign-in. You can still play."}{" "}
