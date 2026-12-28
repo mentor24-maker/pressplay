@@ -3,6 +3,8 @@ import Link from "next/link";
 import StoryLink from "./StoryLink";
 import AskNewsroomForm from "./AskNewsroomForm";
 import NewsletterSignupForm from "./NewsletterSignupForm";
+import SponsorMessage, { SponsorBody } from "./SponsorMessage";
+import { isSponsorRunning } from "@/lib/sitePages";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 
@@ -11,8 +13,8 @@ function paragraphs(text) {
 }
 
 /** `blocks` come from resolveBlocks (src/lib/sitePages.js), which fills in a game card's `card` and the headlines' `stories`. */
-/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). `pageSlug` tells an Ask the Newsroom form which page it sits on, and `canSend` is false in the preview, where the form cannot be sent (PP-99, PP-101). */
-export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", canSend = true }) {
+/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). `pageSlug` tells an Ask the Newsroom form which page it sits on, and `canSend` is false in the preview, where the form cannot be sent (PP-99, PP-101). `staffPreview` (admin preview only) shows a Sponsor Message whatever the date, with a staff-only line when it is outside its dates (PP-102). */
+export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", canSend = true, staffPreview = false }) {
   if (!Array.isArray(blocks)) return null;
   return blocks.map((b, i) => {
     if (b?.type === "heading") return <h2 key={i}>{b.text}</h2>;
@@ -35,6 +37,15 @@ export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", 
           <span className="chip">{b.card.type}</span>
           <h3>{b.card.title}</h3>
           {b.card.href && <Link className="btn" href={b.card.href} style={{ display: "inline-block", textDecoration: "none" }}>Play</Link>}
+        </div>
+      );
+    }
+    if (b?.type === "sponsor") {
+      if (!staffPreview) return <SponsorMessage key={i} block={b} />;
+      return (
+        <div key={i}>
+          {!isSponsorRunning(b) && <p className="sub" role="note"><strong>Staff only:</strong> this message is not showing to readers. It runs {b.start} to {b.end} (Mountain time).</p>}
+          <SponsorBody block={b} />
         </div>
       );
     }

@@ -21,13 +21,14 @@
  */
 import { CATEGORY_LABELS } from "./categories.js";
 import { PAGE_PATH, isKnowYourCity } from "./knowYourCity.js";
+import { mountainDay } from "./gameEvents.js";
 
 export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_SLUG = 60;
 export const MAX_TITLE = 120;
 export const MAX_BLOCKS = 100;
-export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines", "ask", "newsletter"];
-export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines", ask: "Ask the Newsroom", newsletter: "Newsletter Signup" };
+export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines", "ask", "newsletter", "sponsor"];
+export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines", ask: "Ask the Newsroom", newsletter: "Newsletter Signup", sponsor: "Sponsor Message" };
 export const ASK_HEADING = "Ask the Newsroom";
 export const MAX_ASK_HEADING = 200;
 export const MAX_ASK_INTRO = 500;
@@ -35,6 +36,9 @@ export const NEWSLETTER_HEADING = "Get Our Newsletter";
 export const NEWSLETTER_CONSENT = "By signing up, you agree that we may email you our newsletter. You can ask us to stop at any time.";
 export const MAX_NEWSLETTER_HEADING = 200;
 export const MAX_NEWSLETTER_CONSENT = 300;
+export const SPONSOR_LABEL = "Paid sponsor";
+export const MAX_SPONSOR_NAME = 80;
+export const MAX_SPONSOR_MESSAGE = 300;
 export const HEADLINES_DEFAULT = 5;
 export const HEADLINES_MAX = 10;
 
@@ -81,6 +85,34 @@ export function checkHref(value) {
     return { ok: false, error: "That https:// address is not valid." };
   }
   return { ok: false, error: "A button address must start with / (a path on this site) or https://." };
+}
+
+/** A real calendar date written YYYY-MM-DD ("2026-02-30" is not one: Date would quietly move it to March). */
+export function isRealDay(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+/**
+ * Is a Sponsor Message block running on `today` (a Mountain-time YYYY-MM-DD)?
+ * Both its dates count. The dates stay as text and are compared as text, which
+ * orders correctly for YYYY-MM-DD and cannot slip a day the way Date can.
+ * Anything unreadable is "not running".
+ */
+export function isSponsorRunning(block, today = mountainDay()) {
+  if (!block || block.type !== "sponsor" || !isRealDay(block.start) || !isRealDay(block.end) || !isRealDay(today)) return false;
+  return block.start <= today && today <= block.end;
+}
+
+/** A sponsor's link: an https:// address only (a path on this site is refused). */
+function checkSponsorLink(value) {
+  const href = typeof value === "string" ? value.trim() : "";
+  if (!href) return { ok: false, error: "A Sponsor Message block needs a link." };
+  if (!/^https:\/\//i.test(href)) return { ok: false, error: "A Sponsor Message link must start with https://." };
+  const res = checkHref(href);
+  return res.ok ? res : { ok: false, error: "That Sponsor Message link is not a valid https:// address." };
 }
 
 /** One block, cleaned: { ok: true, block } or { ok: false, error }. Only the fields its type uses are kept. */
@@ -137,7 +169,25 @@ export function checkBlock(block) {
     if (consent.length > MAX_NEWSLETTER_CONSENT) return { ok: false, error: `A Newsletter Signup consent sentence may be at most ${MAX_NEWSLETTER_CONSENT} characters.` };
     return { ok: true, block: { type: "newsletter", heading, consent } };
   }
-  return { ok: false, error: "A block must be a heading, text, button link, game card, latest headlines, Ask the Newsroom or Newsletter Signup." };
+  if (block.type === "sponsor") {
+    const name = str(block.name).replace(/\s+/g, " ");
+    if (!name) return { ok: false, error: "A Sponsor Message block needs a business name." };
+    if (name.length > MAX_SPONSOR_NAME) return { ok: false, error: `A Sponsor Message business name may be at most ${MAX_SPONSOR_NAME} characters.` };
+    const message = typeof block.message === "string" ? block.message.replace(/\s+/g, " ").trim() : "";
+    if (!message) return { ok: false, error: "A Sponsor Message block needs a message." };
+    if (message.length > MAX_SPONSOR_MESSAGE) return { ok: false, error: `A Sponsor Message may be at most ${MAX_SPONSOR_MESSAGE} characters.` };
+    const href = checkSponsorLink(block.href);
+    if (!href.ok) return href;
+    const start = str(block.start);
+    const end = str(block.end);
+    if (!start) return { ok: false, error: "A Sponsor Message block needs a Start Date." };
+    if (!end) return { ok: false, error: "A Sponsor Message block needs an End Date." };
+    if (!isRealDay(start)) return { ok: false, error: "A Sponsor Message Start Date is not a real date." };
+    if (!isRealDay(end)) return { ok: false, error: "A Sponsor Message End Date is not a real date." };
+    if (end < start) return { ok: false, error: "A Sponsor Message End Date may not be before its Start Date." };
+    return { ok: true, block: { type: "sponsor", name, message, href: href.href, start, end } };
+  }
+  return { ok: false, error: "A block must be a heading, text, button link, game card, latest headlines, Ask the Newsroom, Newsletter Signup or Sponsor Message." };
 }
 
 /** Every block, cleaned. The error names the block's place ("Block 2: A heading needs text."). */
@@ -178,7 +228,14 @@ export function blankBlock(type) {
   if (type === "headlines") return { type, count: HEADLINES_DEFAULT, category: "all" };
   if (type === "ask") return { type, heading: ASK_HEADING, intro: "" };
   if (type === "newsletter") return { type, heading: NEWSLETTER_HEADING, consent: NEWSLETTER_CONSENT };
+  if (type === "sponsor") return { type, name: "", message: "", href: "", start: "", end: "" };
   return null;
+}
+
+/** The blocks a reader may see today: a Sponsor Message outside its dates is left out. */
+export function withoutEndedSponsors(blocks, today = mountainDay()) {
+  if (!Array.isArray(blocks)) return [];
+  return blocks.filter((b) => b?.type !== "sponsor" || isSponsorRunning(b, today));
 }
 
 /** The type a reader sees for a game: Know Your City, Quiz, Prediction, Poll, or Fact, Fiction, or Satire. */

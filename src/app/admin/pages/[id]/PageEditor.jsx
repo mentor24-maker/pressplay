@@ -99,6 +99,18 @@ export default function PageEditor({ page, gameOptions = [] }) {
                 <label className="field"><span>Consent Sentence</span><textarea rows={3} maxLength={300} value={b.consent || ""} onChange={(e) => edit(i, { consent: e.target.value })} className="w-long" /><span className="field-hint">Required, up to 300 characters. Shown under the email box and saved with each signup. Changing it does not change what earlier signups saw.</span></label>
               </>
             )}
+            {b.type === "sponsor" && (
+              <>
+                <label className="field"><span>Business Name</span><input type="text" maxLength={80} value={b.name || ""} onChange={(e) => edit(i, { name: e.target.value })} className="w-long" /></label>
+                <label className="field"><span>Message</span><textarea rows={3} maxLength={300} value={b.message || ""} onChange={(e) => edit(i, { message: e.target.value })} className="w-long" /><span className="field-hint">Required, plain text, up to 300 characters. Readers see "Paid sponsor" above it; that label cannot be changed.</span></label>
+                <label className="field"><span>Link</span><input type="text" placeholder="https://…" value={b.href || ""} onChange={(e) => edit(i, { href: e.target.value })} className="w-long" /><span className="field-hint">Required, a full https:// address.</span></label>
+                <div className="btn-row">
+                  <label className="field-inline"><span>Start Date</span><input type="date" value={b.start || ""} onChange={(e) => edit(i, { start: e.target.value })} /></label>
+                  <label className="field-inline"><span>End Date</span><input type="date" value={b.end || ""} onChange={(e) => edit(i, { end: e.target.value })} /></label>
+                </div>
+                <p className="field-hint">Both dates count, in Mountain time: the message runs from midnight at the start of the Start Date until midnight at the end of the End Date. On a quiet page it may appear a few minutes late.</p>
+              </>
+            )}
             <div className="btn-row">
               <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, -1))} disabled={i === 0}>Move Up</button>
               <button type="button" className="btn" onClick={() => apply(moveBlock(blocks, i, 1))} disabled={i === blocks.length - 1}>Move Down</button>
