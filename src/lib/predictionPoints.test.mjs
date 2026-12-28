@@ -103,6 +103,14 @@ test("changing the result from A to B and back to A leaves everyone right, with 
   assert.equal(new Set(m.db.point_events.map((e) => e.award_key)).size, m.db.point_events.length);
 });
 
+test("7: points are dated the day the result was recorded, not the day a late player is paid", () => {
+  const g = gameRow({ outcome: 0, resolved_at: "2026-12-20T20:00:00Z" });
+  const r = predictionAwards({ game: g, picks: [{ player_id: pid(1), choice: 0 }], ledger: [], rules: RULES, day: "2026-12-28" });
+  assert.equal(r.awards[0].day, "2026-12-20");
+  const none = predictionAwards({ game: gameRow({ outcome: 0 }), picks: [{ player_id: pid(1), choice: 0 }], ledger: [], rules: RULES, day: "2026-12-28" });
+  assert.equal(none.awards[0].day, "2026-12-28", "no recorded time: the day given");
+});
+
 test("a result worked out twice at once pays once: the same step has the same key", async () => {
   const m = memory({ answers: [pick(1, 0)] });
   await rec(m, 0);

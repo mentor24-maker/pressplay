@@ -487,14 +487,23 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   that browser: the page then posts to `/api/my-picks`, which moves the answers
   saved under that browser's visitor cookie to the account (`claimVisitorAnswers`,
   even for a question that has closed since: the pick was made while it was open)
-  and `awardPlayer` pays any recorded result for them (the same call also pays any
-  decided question on the page the player has a pick on but no points for, so a
-  payment that failed once is tried again, and `awardPlayer` reads the result again
-  after paying and settles once more if staff corrected it meanwhile). The browser
+  and `awardPlayer` pays any recorded result for them (every sign-in check
+  then pays everything the player is owed, every game they answered and not only
+  the ones on the page, so a payment that failed once is tried again, and
+  `awardPlayer` reads the result again after paying and settles once more if staff
+  corrected it meanwhile). A player paid late has the points dated the day the
+  result was recorded (`resolved_at`), not the day they were paid. The browser
   then drops its copy of every pick the account now holds and of closed questions;
-  an open pick the account does not hold (its save failed) stays, tied to that
-  account so it can never join a second person's, and is sent again on the next
-  check or Retry. A
+  an open pick the account does not hold (its save failed) stays. Each browser
+  pick is stored with its question's key as written when it was made and its
+  owner (`src/lib/whnBrowserPicks.js`): nothing from the browser is shown or sent
+  until the account check has finished, and then only a pick whose key matches the
+  question as written now (so a reworded or reordered question never locks the
+  wrong option) and whose owner is empty or this player (so one player's leftover
+  pick is never saved as another's answer on a shared computer). Picks stored the
+  old way, as a bare number, are never used. Reads of the account are numbered, and
+  a slow old reply never replaces a newer one. Editing a published-then-unpublished
+  question's wording or options is refused once a result is recorded. A
   pick saved after the question closed is refused and earns nothing. Only a pick
   made on the question as it is written now counts (`predictionKey`): staff
   editing the question or its options gives it a new key, so older picks are not
@@ -509,7 +518,7 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   is the same on any device; if the account cannot be read, the last known picks
   stay on screen with a Retry rather than showing the visitor version. Until the
   first read works, the page offers no lock button, no points and no "you did not
-  make a pick". If the sign-in ends while a pick is being locked, the pick is kept
+  make a pick"; no pick is shown as locked from the browser while the account cannot be read. If the sign-in ends while a pick is being locked, the pick is kept
   in the browser as a visitor's and the page says the sign-in ended. After a
   reload a signed-in player sees how others picked on their newest account pick.
   A visitor keeps the browser-only version (picks and

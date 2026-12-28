@@ -40,3 +40,18 @@ in the browser and the page says so, instead of silently vanishing. On the serve
 signing in now also pays any decided question the player has a pick on but no
 points for, so a payment that failed once is retried, and paying a player reads
 the result again and settles once more if staff corrected it in between.
+
+**After the third review.** The shared-computer problems are fixed at the root.
+Every pick kept in a browser now remembers which question wording it was made on
+and whose it is. Nothing from the browser is shown or sent until the page knows who
+is playing, and then only a pick that matches the question as it is written now
+and belongs to nobody or to this player. So one player's leftover pick can no
+longer become the next player's answer, a reworded or reordered question can no
+longer lock the opposite option, and a pick is never shown as locked while the
+account cannot be read. Reads of the account are numbered so a slow old reply
+cannot undo a newer one (the lock button no longer reappears after a pick is
+saved). Staff can no longer reword a question or its options once a result is
+recorded, so a later correction always reaches everyone who was paid. Signing in
+now pays everything the player is owed, points are dated the day the result was
+recorded, and with the rule switched off a correct player just sees "You called
+it." The which-picks-may-be-used rules now live in one plain file with tests.

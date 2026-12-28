@@ -285,6 +285,12 @@ function editPredict(payload, f) {
   const date = clean(f.answer_date);
   const t = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== date) return { error: "The answer date must be a real date like 2026-12-31." };
+  // Once a result is recorded, points have been paid for the question as it was written: rewording it would leave those
+  // points with nothing to answer to, and a later correction would miss them (PP-108). The date may still change.
+  const decided = Number.isInteger(payload.outcome);
+  if (decided && (question !== clean(payload.question) || options.some((o, i) => o !== clean(payload.options[i])))) {
+    return { error: "A result is already recorded for this question, so its wording and options cannot change." };
+  }
   return { payload: { ...payload, question, options, answer_date: date } };
 }
 

@@ -4,9 +4,8 @@
  * Someone signed out gets { signedIn: false } and nothing else.
  *
  * POST moves the answers this browser saved as a visitor to the signed-in player's account and pays what they earn,
- * so a visitor who registers after a result is recorded is still paid. It also pays any decided question named in
- * `?ids=` that the player has a pick on but no points for, so a payment that failed once is tried again.
- * It never saves a new pick.
+ * so a visitor who registers after a result is recorded is still paid. It then pays everything the player is owed (every
+ * game they answered), so a payment that failed once is tried again. It never saves a new pick.
  */
 import { NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -48,7 +47,6 @@ export async function POST(request) {
   if (error && authCheckOutcome(error) === "unavailable") return reply(503, { error: "sign-in check unavailable" });
   const playerId = (!error && data?.user?.id) || null;
   if (!playerId) return reply(200, { signedIn: false });
-  const pageIds = parseIds(new URL(request.url).searchParams.get("ids") ?? "") ?? [];
   const cookie = request.cookies.get(VISITOR_COOKIE)?.value;
   let moved = [];
   if (isVisitorId(cookie) && process.env.VERCEL_ENV !== "preview") {
@@ -59,14 +57,13 @@ export async function POST(request) {
     }
     moved = claimed.gameIds;
   }
-  // Pay what the answers that just joined earned, and also any decided question on the page the player has a pick on but
-  // no points for: a payment that failed once, after the answers had already moved, would otherwise never be tried again.
-  // Paying is safe to repeat: a player already paid for a result gets nothing more.
-  const toPay = [...new Set([...moved, ...pageIds])];
-  if (toPay.length > 0 && process.env.VERCEL_ENV !== "preview") {
+  // Pay everything this player is owed, not only the answers that just joined or the questions on this page: a payment that
+  // failed once, after the answers had already moved, would otherwise never be tried again (a quiz played elsewhere too).
+  // Paying is safe to repeat: an award already given is skipped.
+  if (process.env.VERCEL_ENV !== "preview") {
     // Paid after the reply is sent, as the answer route does; a failure is logged and the daily catch-up finishes it.
     after(async () => {
-      const awarded = await awardPlayer(admin, playerId, toPay);
+      const awarded = await awardPlayer(admin, playerId, null);
       if (awarded.error) console.error(`Points for a player's picks were not awarded: ${awarded.error}`);
       else if (awarded.errors?.length) console.error(`Some points were not awarded: ${awarded.errors.join("; ")}`);
     });

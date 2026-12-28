@@ -51,6 +51,9 @@ export function predictionAwards({ game, picks, ledger = [], rules, day = todayM
   const empty = { awards: [], errors: [], paid: 0, takenBack: 0 };
   if (outcome === null || !rules?.[RULE]) return empty;
   const options = game.payload.options.length;
+  // Dated the day the result was recorded, so a player paid late still lands in the week the result came in (not today's).
+  const recorded = Date.parse(game.payload?.resolved_at);
+  const awardDay = Number.isNaN(recorded) ? day : todayMountain(recorded);
   const held = new Map(); // player -> { total, rows }
   for (const row of ledger) {
     const h = held.get(row.player_id) ?? { total: 0, rows: 0 };
@@ -73,7 +76,7 @@ export function predictionAwards({ game, picks, ledger = [], rules, day = todayM
     if (change === 0) continue;
     const made = makeAward(rules, {
       rule: RULE, playerId: pick.player_id, awardKey: `predict:${game.id}:${pick.player_id}:${h.rows + 1}`,
-      day, gameId: game.id, question: null, reason: reason ?? (change > 0 ? "Called the result" : "Result corrected: points taken back"),
+      day: awardDay, gameId: game.id, question: null, reason: reason ?? (change > 0 ? "Called the result" : "Result corrected: points taken back"),
       staffId, points: change,
     });
     if (made.error) { out.errors.push(made.error); continue; }

@@ -223,6 +223,17 @@ test("a predict draft edits question, options and date", async () => {
   assert.equal(db.rows[0].payload.answer_date, "2027-01-05");
 });
 
+test("5: once a result is recorded the question's wording and options cannot change (points were paid for them)", async () => {
+  const payload = { question: "Will X?", options: ["Yes", "No"], answer_date: "2026-12-30", outcome: 0, resolved_at: "2026-12-30T20:00:00Z" };
+  const db = fakeDb([game({ type: "predict", status: "draft", payload })]);
+  const f = { question: "Will X?", opt0: "Yes", opt1: "No", answer_date: "2027-01-05" };
+  assert.match((await editGame(db, 1, { fields: { ...f, question: "Will X pass?" } })).error, /result is already recorded/);
+  assert.match((await editGame(db, 1, { fields: { ...f, opt1: "Nope" } })).error, /result is already recorded/);
+  assert.equal((await editGame(db, 1, { fields: f })).ok, true, "the date may still change");
+  assert.equal(db.rows[0].payload.answer_date, "2027-01-05");
+  assert.equal(db.rows[0].payload.question, "Will X?");
+});
+
 test("a poll draft edits question and choices, and has no right answer to check", async () => {
   const payload = { title: "T", question: "Which?", choices: ["A", "B", "C"], headline: "H", source: "S", url: "u" };
   const db = fakeDb([game({ type: "poll", payload })]);
