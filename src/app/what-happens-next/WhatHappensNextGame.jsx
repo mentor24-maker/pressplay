@@ -8,7 +8,7 @@
  * Every pick is sent with the player the page believes is signed in (`expect`): if the sign-in has changed since, the
  * server refuses it and nothing is saved, so one person's pick is never filed as another's.
  * The points come from the points ledger, which is filled when staff record a result; `pointsCorrect` is the rule's value.
- * A visitor's points are worked out here from their picks and the results.
+ * A visitor's points are worked out by /api/my-picks from every pick saved under their cookie (the page's questions are only a fallback).
  *
  * `preview` (PP-72, the admin game page): picks stay in memory only, nothing is sent, and a question is always open.
  */
@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAnswerReport } from "@/components/answerReport";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { pointsFor, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain } from "@/lib/whatHappensNext";
+import { checkSequence } from "@/lib/whnCheck";
 
 // What older versions kept in this browser. Nothing is kept there now; the old copies are removed once the page opens.
 const OLD_KEYS = ["pressplay.whn.picks", "pressplay.whn.earned", "pressplay.whn.owner"];
@@ -35,6 +36,8 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
   const [accountError, setAccountError] = useState(false); // the account could not be read just now; what shows is the last known
   const [joinFailed, setJoinFailed] = useState(false); // this browser's earlier picks could not join the account yet
   const [changedNote, setChangedNote] = useState(false); // the sign-in changed while a pick was being locked: it was not saved
+  const [fullNote, setFullNote] = useState(false); // this question reached the day's limit of picks without an account: the pick was not saved
+  const runCheck = useRef(null); // the whole check of who is playing, for a pick that was refused because the sign-in had changed
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const playerRef = useRef(null); // the account the last good read named
@@ -72,7 +75,7 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
       return { state: "unavailable", stale: !fresh };
     }
     if (!data.signedIn) {
-      const mine = { picks: data.picks ?? {}, points: {}, total: null };
+      const mine = { picks: data.picks ?? {}, points: {}, total: Number.isFinite(data.total) ? data.total : null };
       if (fresh) { setSession("out"); setAccountError(false); setAccount(mine); playerRef.current = null; }
       return { state: "out", mine, stale: !fresh };
     }
@@ -106,21 +109,13 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
       checkRef.current += 1;
       const mine = checkRef.current;
       const current = () => live && checkRef.current === mine;
-      setSettled(false); setJoinFailed(false);
-      const first = await refresh();
-      if (!current()) return;
-      let found = first;
-      if (first.state === "in" && first.player) {
-        // Picks saved under this browser as a visitor join the account on the server, even for a question that has closed
-        // since (they were made while it was open), and are paid if the result is already in.
-        const joined = await claim();
-        if (!current()) return;
-        if (!joined) { setJoinFailed(true); setSettled(true); return; } // say so, and offer no lock: the earlier picks are not on the account yet
-        const again = await refresh();
-        if (!current()) return;
-        if (again.state === "in" && again.player !== first.player) return; // someone else signed in: their own check follows
-        found = again.state === "unavailable" ? first : again;
-      }
+      setSettled(false); setJoinFailed(false); setChangedNote(false); setFullNote(false);
+      // Picks saved under this browser as a visitor join the account on the server, even for a question that has closed
+      // since (they were made while it was open), and are paid if the result is already in.
+      const done = await checkSequence({ refresh, claim, isCurrent: current });
+      if (done.stale || done.someoneElse) return; // a newer check, or another player's own check, follows
+      if (done.joinFailed) { setJoinFailed(true); setSettled(true); return; } // say so, and offer no lock: the earlier picks are not on the account yet
+      const found = done.found;
       setSettled(true);
       if (found.state === "unavailable" || !found.mine) return;
       // Coming back: show how everyone picked on the newest question this player has picked.
@@ -129,9 +124,10 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
         if (picked) { told.current = true; tell(picked, found.mine.picks[picked.id], found.state === "in" ? found.player : ""); }
       }
     };
+    runCheck.current = check;
     check();
     window.addEventListener(PLAYER_CHANGED, check);
-    return () => { live = false; window.removeEventListener(PLAYER_CHANGED, check); };
+    return () => { live = false; runCheck.current = null; window.removeEventListener(PLAYER_CHANGED, check); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `tell` only wraps the panel's stable function
   }, [predictions, preview, refresh, claim]);
 
@@ -149,15 +145,17 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
     if (!settled || joinFailed || (session !== "in" && session !== "out")) return;
     const expect = signedIn ? playerRef.current : "";
     if (expect === null) return; // signed in, but the account's id is not known: wait for a good read
-    setSaveError(false);
+    setSaveError(false); setChangedNote(false); setFullNote(false);
     told.current = true;
     const sent = await tell(p, i, expect);
     if (sent?.conflict) {
-      // Another sign-in took over while the pick was being locked: the server saved nothing. Show who is playing now.
-      await refresh();
+      // Another sign-in took over while the pick was being locked: the server saved nothing. Run the whole check for whoever
+      // is playing now (read, move their earlier picks to the account, read again), then say so.
+      if (runCheck.current) await runCheck.current(); else await refresh();
       setChangedNote(true);
       return;
     }
+    if (sent?.full) { await refresh(); setFullNote(true); return; } // a visitor's pick the server would not take: Try again cannot help
     const r = await refresh();
     if (r.state === "unavailable") return; // could not confirm either way: the Retry message shows, and nothing says it is locked
     if (r.state === "in" ? r.player !== expect : expect !== "") { setChangedNote(true); return; } // the sign-in changed meanwhile
@@ -168,9 +166,10 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
   const shown = pointsCorrect === null ? null : pointsCorrect;
   // A signed-in player's total is the whole ledger balance (a question that left the page keeps its points), else the page's questions.
   const picksNow = preview ? previewPicks : account.picks;
-  const total = signedIn
-    ? (account.total ?? Object.values(account.points).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0))
-    : earnedTotal(mergeEarned({}, predictions, picksNow, pointsCorrect));
+  // The server works the total out from every pick they saved (a visitor's too), so a question that left the page keeps its points.
+  const total = account.total ?? (signedIn
+    ? Object.values(account.points).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0)
+    : earnedTotal(mergeEarned({}, predictions, picksNow, pointsCorrect)));
 
   return (
     <div>
@@ -184,6 +183,7 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
           <button type="button" className="linkbtn" onClick={() => window.dispatchEvent(new Event(PLAYER_CHANGED))}>Retry</button></p>
       )}
       {changedNote && <p role="alert"><strong>The sign-in changed while your pick was being locked, so it was not saved. Check who is signed in, then lock it again.</strong></p>}
+      {fullNote && <p role="alert"><strong>Today&rsquo;s picks without an account on this question are all taken, so yours was not saved. Register free and you can pick now.</strong></p>}
       {saveError && <p role="alert"><strong>Your pick could not be saved, so it was not locked. Try again.</strong></p>}
       {predictions.map((p) => {
         const pick = pickOf(p);

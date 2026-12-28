@@ -8,16 +8,19 @@
  * so a visitor who registers after a result is recorded is still paid. It then pays everything the player is owed (every
  * game they answered), so a payment that failed once is tried again. It never saves a new pick.
  */
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
 import { sameSite } from "@/lib/gameEvents";
 import { awardPlayer } from "@/lib/pointsEarned";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/gameAnswers";
-import { parseIds, myPicks, visitorPicks, claimVisitorAnswers } from "@/lib/myPicks";
+import { loadRules } from "@/lib/points";
+import { parseIds, myPicks, visitorPicks, visitorPoints, claimVisitorAnswers, settleWithin } from "@/lib/myPicks";
 
 export const dynamic = "force-dynamic";
+
+const PAY_WAIT_MS = 8000; // the longest sign-in waits for the points: the picks have moved by then, the rest finishes after the reply
 
 const reply = (status, body) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -38,7 +41,13 @@ export async function GET(request) {
       console.error(`A visitor's picks could not be read: ${seen.error}`);
       return reply(503, { error: "not available" });
     }
-    return reply(200, { signedIn: false, picks: seen.picks });
+    // A visitor's points are worked out on the server from every pick they saved, so a question that has left the page keeps its points.
+    const loaded = await loadRules(admin).catch(() => ({}));
+    const rule = loaded.rules?.correct_prediction;
+    const pay = rule?.enabled && Number.isInteger(rule.points) ? rule.points : null;
+    const earned = await visitorPoints(admin, cookie, pay).catch((e) => ({ error: e.message }));
+    if (earned.error) console.error(`A visitor's points could not be worked out: ${earned.error}`);
+    return reply(200, { signedIn: false, picks: seen.picks, total: Number.isFinite(earned.total) ? earned.total : null });
   }
   const mine = await myPicks(admin, playerId, ids).catch((e) => ({ error: e.message }));
   if (mine.error) {
@@ -71,11 +80,19 @@ export async function POST(request) {
   // failed once, after the answers had already moved, would otherwise never be tried again (a quiz played elsewhere too).
   // Paying is safe to repeat: an award already given is skipped.
   if (process.env.VERCEL_ENV !== "preview") {
-    // Paid before the reply is sent, so the page's next read of the total already holds these points. A failure is logged
-    // and never changes the reply (the answers have moved); the next sign-in check tries again.
-    const awarded = await awardPlayer(admin, playerId, null).catch((e) => ({ error: e.message }));
-    if (awarded.error) console.error(`Points for a player's picks were not awarded: ${awarded.error}`);
-    else if (awarded.errors?.length) console.error(`Some points were not awarded: ${awarded.errors.join("; ")}`);
+    // The page's next read of the total should already hold these points, so sign-in waits for the payment, but never for
+    // long: the picks have moved, and a slow payment must not make the page say they could not be moved. A payment still
+    // running when the reply goes out is finished after it (`after`); a failure is logged and never changes the reply, and
+    // the next sign-in check tries again.
+    const paying = awardPlayer(admin, playerId, null).then(
+      (awarded) => {
+        if (awarded.error) console.error(`Points for a player's picks were not awarded: ${awarded.error}`);
+        else if (awarded.errors?.length) console.error(`Some points were not awarded: ${awarded.errors.join("; ")}`);
+      },
+      (e) => console.error(`Points for a player's picks were not awarded: ${e.message}`),
+    );
+    await settleWithin(paying, PAY_WAIT_MS);
+    after(() => paying);
   }
-  return reply(200, { signedIn: true, moved: moved.length });
+  return reply(200, { signedIn: true, player: playerId, moved: moved.length });
 }

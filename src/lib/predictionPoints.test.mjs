@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { predictionAwards, payPrediction } from "./predictionPoints.js";
 import { recordOutcome } from "./adminGames.js";
 import { awardPlayer } from "./pointsEarned.js";
-import { parseIds, myPicks, visitorPicks, claimVisitorAnswers } from "./myPicks.js";
+import { parseIds, myPicks, visitorPicks, visitorPoints, settleWithin, claimVisitorAnswers } from "./myPicks.js";
+import { publicReply } from "./gameAnswers.js";
 import { questionKey } from "./questionKey.js";
 import { resultMessage } from "./adminMessages.js";
 
@@ -323,4 +324,34 @@ test("the same result recorded again keeps the day it was first recorded", async
   assert.equal(m.db.games[0].payload.resolved_at, "2026-12-20T20:00:00Z", "a retry is not a new result");
   assert.equal((await rec(m, 1)).ok, true);
   assert.equal(m.db.games[0].payload.resolved_at, "2026-12-28T20:00:00.000Z", "a different result is dated now");
+});
+
+test("a visitor's points come from every pick they saved, so a question that left the page keeps its points", async () => {
+  const V = "11111111-1111-4111-8111-111111111111";
+  const row = (game, choice, key = KEY) => ({ id: game * 10, game_id: game, question: key, choice, visitor: V, player_id: null });
+  const m = memory({
+    games: [gameRow({ outcome: 0 }), { ...gameRow({ outcome: 1 }), id: 6 }, { ...gameRow({ outcome: 0 }), id: 7 }, { ...gameRow({ outcome: 0 }), id: 8 }],
+    answers: [row(5, 0), row(6, 1), row(7, 1), row(8, 0, "an older wording")],
+  });
+  assert.deepEqual(await visitorPoints(m, V, 20), { total: 40 }, "two right picks; a wrong one and an older wording earn nothing");
+  assert.deepEqual(await visitorPoints(m, "33333333-3333-4333-8333-333333333333", 20), { total: 0 });
+  assert.deepEqual(await visitorPoints(m, V, null), { total: null }, "the rule is off");
+  assert.match((await visitorPoints(memory({ failTable: "game_answers" }), V, 20)).error, /down/);
+});
+
+test("sign-in waits for a payment only so long, and the payment carries on", async () => {
+  let finished = false;
+  const slow = new Promise((resolve) => setTimeout(() => { finished = true; resolve(); }, 40));
+  assert.equal(await settleWithin(slow, 5), "late");
+  assert.equal(finished, false, "the reply can go out while the payment is still running");
+  await slow;
+  assert.equal(finished, true);
+  assert.equal(await settleWithin(Promise.resolve(), 50), "done");
+  assert.equal(await settleWithin(Promise.reject(new Error("down")), 50), "done", "a failed payment is logged by its caller, never thrown at sign-in");
+});
+
+test("a visitor whose answer was refused for the day's limit is told so, and nobody else is", () => {
+  assert.deepEqual(publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, false), { registered: false, reveal: null, full: true });
+  assert.equal("full" in publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, true), false);
+  assert.equal("full" in publicReply({ ok: true, full: false, mine: 0, counts: [1, 0] }, false), false);
 });

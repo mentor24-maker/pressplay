@@ -71,3 +71,21 @@ pick". Also fixed: recording the same result again keeps its first date, a
 date-only edit keeps the question's stored wording exactly, and signing in pays
 the points before the page reads the total. The old browser-pick file and its
 tests are gone; new tests cover each of these.
+
+**After the fifth review.** Three page problems and four smaller ones are fixed.
+A visitor who locks a pick and then registers from the "How Everyone Answered"
+panel now sees the figures: the panel first moves their picks to the new account
+and then asks as the player who signed in (before, it asked as a visitor, was
+refused and stayed on "Loading…" for ever). If a sign-in ends while a pick is
+being locked, the panel clears instead of sticking. The old "It was not saved"
+warning no longer stays beside "Your pick is locked". If a visitor signs in from
+another tab and then locks a pick here, the page runs the whole check again, so
+their earlier picks move to the account too and are not offered a second time.
+Signing in no longer waits more than 8 seconds for the points to be paid (the
+payment finishes after the reply), so the page no longer says the picks could
+not be moved when they had. A visitor's points are now worked out on the server
+from every pick they saved, so they do not drop when a question leaves the page.
+When a question has used up its picks for visitors without an account, the page
+says registering lets them pick now, instead of "Try again". New tests cover the
+panel's choice of what to do with the last pick, the shared check, the visitor
+total, the payment wait and the "full" reply.

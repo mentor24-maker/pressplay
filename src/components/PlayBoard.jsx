@@ -12,6 +12,7 @@ import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { AnswerReport } from "@/components/answerReport";
 import { checkPlayer } from "@/lib/playerAuth";
 import { questionKey, shares, compareLine } from "@/lib/questionKey";
+import { lastPickPlan, asPlayer } from "@/lib/whnLastPick";
 
 export default function PlayBoard({ path, children }) {
   const [player, setPlayer] = useState("checking"); // checking | signed-in | signed-out | unavailable
@@ -43,7 +44,7 @@ export default function PlayBoard({ path, children }) {
     const data = await queue.current;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
       if (!data) setFailed(true);
-      else if (data.conflict) setFigures(null);
+      else if (data.conflict) { lastRef.current = null; setLast(null); setFigures(null); } // the pick was made for someone else: nothing was saved, so the panel starts again (never "Loading…")
       else if (data.gone) { setGone(true); setFigures(null); }
       else {
         setPlayer(data.registered ? "signed-in" : "signed-out");
@@ -61,15 +62,39 @@ export default function PlayBoard({ path, children }) {
     setFigures(null);
     setGone(false);
     setRevealed(null);
-    return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true } : data?.reveal ?? null));
+    return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true }
+      : data?.full && typeof entry.expect === "string" ? { full: true } : data?.reveal ?? null)); // `full` is only for What Happens Next?, which says so; the quizzes keep their reply
   }, [send]);
+
+  // Moves the picks saved under this browser as a visitor to the account that just signed in. The player's id, or null.
+  const join = useCallback(async () => {
+    try {
+      const res = await fetch("/api/my-picks", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.signedIn && typeof data.player === "string" ? data.player : null;
+    } catch { return null; }
+  }, []);
 
   const check = useCallback(async () => {
     const { status } = await checkPlayer(() => fetch("/api/player", { cache: "no-store" }));
     setPlayer(status);
-    if (status !== "signed-in") setFigures(null);
-    else if (lastRef.current) send(lastRef.current); // just registered: join the answers to the account and show the figures
-  }, [send]);
+    if (status !== "signed-in") { setFigures(null); return; }
+    const entry = lastRef.current;
+    const plan = lastPickPlan(entry);
+    if (plan === "none") return;
+    if (plan === "resend") { send(entry); return; } // just signed in: show the figures (a pick made for someone else is refused by the server)
+    // The last pick was a visitor's: it is asked for again as the player who signed in, once the picks have joined the account.
+    // Asking with the old "visitor" label would be refused, and the panel would never get its figures.
+    setFailed(false);
+    const player = await join();
+    if (lastRef.current !== entry) return; // a newer answer has taken the panel
+    if (!player) { setFailed(true); return; }
+    const mine = asPlayer(entry, player);
+    lastRef.current = mine;
+    setLast(mine);
+    send(mine);
+  }, [send, join]);
   useEffect(() => {
     check();
     window.addEventListener(PLAYER_CHANGED, check);
@@ -90,7 +115,7 @@ export default function PlayBoard({ path, children }) {
             {(player === "checking" || (player === "signed-in" && last && !figures && !failed && !gone)) && <p>Loading…</p>}
             {(player === "unavailable" || (player === "signed-in" && failed)) && (
               <p>{last ? "The results could not be loaded." : "We couldn’t check your sign-in. You can still play."}{" "}
-                <button type="button" className="linkbtn" onClick={() => (last && player === "signed-in" ? send(last) : check())}>Retry</button>
+                <button type="button" className="linkbtn" onClick={() => check()}>Retry</button>
               </p>
             )}
           </div>

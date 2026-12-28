@@ -7,7 +7,7 @@
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
-import { predictionKey } from "./whatHappensNext.js";
+import { predictionKey, outcomeOf, pointsFor } from "./whatHappensNext.js";
 
 const MAX_IDS = 40;
 
@@ -63,6 +63,34 @@ export async function visitorPicks(supabase, visitor, ids) {
   const answers = await supabase.from("game_answers").select("game_id,question,choice").eq("visitor", visitor).in("game_id", ids).order("id");
   if (answers.error) return { error: answers.error.message };
   return { picks: picksOf(answers.data, keys.keys) };
+}
+
+/**
+ * { total } what a visitor's saved picks have earned so far under the rule's `pointsCorrect`, over EVERY question they
+ * picked (not only those on the page, so a question that has left the page keeps its points), or { error }.
+ * Only picks made on the question as written now count; `total` is null when the rule is off.
+ */
+export async function visitorPoints(supabase, visitor, pointsCorrect) {
+  if (!Number.isInteger(pointsCorrect)) return { total: null };
+  const mine = await readAll(() => supabase.from("game_answers").select("game_id,question,choice").eq("visitor", visitor).order("id"));
+  if (mine.error) return { error: mine.error };
+  const gameIds = [...new Set(mine.rows.map((r) => r.game_id))];
+  let total = 0;
+  for (let i = 0; i < gameIds.length; i += 100) {
+    const games = await supabase.from("games").select("id,type,payload").in("id", gameIds.slice(i, i + 100));
+    if (games.error) return { error: games.error.message };
+    const rows = mine.rows.filter((r) => gameIds.slice(i, i + 100).includes(r.game_id));
+    const picks = picksOf(rows, new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)])));
+    for (const g of games.data ?? []) total += pointsFor(picks[g.id], outcomeOf(g), pointsCorrect);
+  }
+  return { total };
+}
+
+/** Waits for `promise` for at most `ms`: resolves "done" when it finished (or failed) first, "late" when the time ran out. The promise carries on either way. */
+export function settleWithin(promise, ms) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve("late"), ms); });
+  return Promise.race([Promise.resolve(promise).then(() => "done", () => "done"), late]).finally(() => clearTimeout(timer));
 }
 
 async function keysOf(supabase, ids) {

@@ -108,5 +108,7 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
  */
 export function publicReply(result, registered) {
   const reveal = result.reveal ?? null;
-  return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal } : { registered: false, reveal };
+  // `full`: a visitor's answer was not saved because this question reached the day's limit of answers without an account.
+  const full = result.full === true && !registered ? { full: true } : {};
+  return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal } : { registered: false, reveal, ...full };
 }

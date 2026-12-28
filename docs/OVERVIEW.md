@@ -515,13 +515,25 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   page posts to `/api/my-picks`, which moves the picks saved under that browser's visitor
   cookie to the account (`claimVisitorAnswers`, even for a question that has closed since:
   the pick was made while it was open) and pays everything the player is owed before it
-  replies, so the next read of the total is complete. If that move fails the page says so,
+  replies, so the next read of the total is complete (it waits for the payment at most
+  8 seconds: the picks have moved by then, and a payment still running finishes after the
+  reply). If that move fails the page says so,
   offers Retry and offers no lock until it works. Until the check of who is playing has
   finished (and while it cannot be read) the page offers no lock button, no points and no
   "you did not make a pick". Reads are numbered, and a slow old reply never replaces a
   newer one. After a reload the page shows how others picked on the player's newest pick.
+  The same check (read, move the visitor's picks to the account, read again; one function,
+  `src/lib/whnCheck.js`) runs on arrival, when someone signs in, and after a pick was
+  refused because the sign-in changed. The results panel beside the page (`PlayBoard`)
+  asks for its figures again when someone signs in: a visitor's last pick is first joined
+  to the account and then asked for as the player who signed in
+  (`src/lib/whnLastPick.js`), and a pick made for someone else is refused by the server
+  and clears the panel, never leaving it on "Loading…". When a question has reached the
+  day's limit of picks without an account, the reply says `full` and the page says that
+  registering lets the visitor pick now.
   The page itself stays cached for five minutes and shared. A visitor's points are worked
-  out on the page from their picks and the results; they are not stored. A pick a visitor
+  out by `/api/my-picks` (`visitorPoints`) from every pick saved under their cookie, so a
+  question that left the page keeps its points; they are not stored. A pick a visitor
   made before the server saved picks (it lived only in that browser) is not carried over:
   it cannot be checked. The points shown come from the rule, read by the page, not a
   number in the code. No use is made of the old `predictions` and `prediction_picks`
