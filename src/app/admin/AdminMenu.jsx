@@ -8,6 +8,7 @@ import { menuFor } from "@/lib/staffRole";
 const LINKS = [
   ["Dashboard", "/admin", "dashboard"],
   ["Today's Five", "/admin/today", "today"],
+  ["Newsletter Draft", "/admin/newsletter", "newsletter"],
   ["Stories", "/admin/stories", "stories"],
   ["Sources", "/admin/sources", "sources"],
   ["Missed Stories", "/admin/coverage", "coverage"],
