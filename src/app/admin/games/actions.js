@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { resultMessage } from "@/lib/adminMessages";
 import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
@@ -40,7 +41,7 @@ async function run(change, done, formData) {
   revalidatePath(SATIRE_PATH);
   revalidatePath(PREDICT_PATH);
   revalidatePath(NEWS_QUIZ_PATH);
-  return { message: done };
+  return typeof done === "function" ? done(res) : { message: done };
 }
 
 export async function publishAction(_prev, formData) { return run(publishGame, "Published.", formData); }
@@ -51,8 +52,8 @@ export async function recordOutcomeAction(_prev, formData) {
   const outcome = formData.get("outcome");
   const note = formData.get("note");
   return run(
-    (supabase, id) => recordOutcome(supabase, id, { outcome: typeof outcome === "string" ? outcome : undefined, note: typeof note === "string" ? note : "" }),
-    "Result recorded.",
+    (supabase, id, opts) => recordOutcome(supabase, id, { outcome: typeof outcome === "string" ? outcome : undefined, note: typeof note === "string" ? note : "", staffId: opts.userId }),
+    (res) => resultMessage(res.payment),
     formData,
   );
 }

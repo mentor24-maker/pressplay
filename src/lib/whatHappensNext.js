@@ -9,14 +9,16 @@
  * A reader's pick is remembered in their own browser (see WhatHappensNextGame).
  *
  * POINTS ONLY, NO PRIZES (docs/TOP_3_GAMES.md, the contest-law warning):
- * a correct pick earns POINTS_CORRECT points and nothing else is given out.
+ * a correct pick earns the `correct_prediction` rule's points and nothing else
+ * is given out. For a registered player the points are in the ledger
+ * (src/lib/predictionPoints.js, PP-108); the browser's own tally below is only
+ * for a visitor.
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { STORY_TIME_ZONE } from "./storyTime.js";
 
 export const PAGE_PATH = "/what-happens-next";
-export const POINTS_CORRECT = 10;
 const RECENT = 40;
 
 /** Today's date "YYYY-MM-DD" in Mountain time. */
@@ -78,15 +80,15 @@ export async function listPredictions(supabase, today = todayMountain()) {
   return (data || []).map((g) => publicPrediction(g, today)).filter(Boolean);
 }
 
-/** Points for one pick: POINTS_CORRECT when it matches a recorded outcome, else 0. */
-export function pointsFor(pick, outcome) {
-  return Number.isInteger(pick) && outcome !== null && pick === outcome ? POINTS_CORRECT : 0;
+/** Points for one pick: `points` (the rule's value) when it matches a recorded outcome, else 0. */
+export function pointsFor(pick, outcome, points) {
+  return Number.isInteger(pick) && Number.isInteger(points) && outcome !== null && pick === outcome ? points : 0;
 }
 
 /** A reader's total over `predictions`, given `picks` = { [gameId]: optionIndex }. */
-export function totalPoints(predictions, picks) {
+export function totalPoints(predictions, picks, points) {
   let total = 0;
-  for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome);
+  for (const p of predictions) total += pointsFor(picks?.[p.id], p.outcome, points);
   return total;
 }
 
@@ -96,11 +98,11 @@ export function totalPoints(predictions, picks) {
  * that later drops off the list (newer ones push it out, or staff unpublish it)
  * cannot take points away. Returns a new map.
  */
-export function mergeEarned(earned, predictions, picks) {
+export function mergeEarned(earned, predictions, picks, points) {
   const next = { ...(earned && typeof earned === "object" && !Array.isArray(earned) ? earned : {}) };
   for (const p of predictions) {
     if (p.outcome === null || !Number.isInteger(picks?.[p.id])) continue;
-    const pts = pointsFor(picks[p.id], p.outcome);
+    const pts = pointsFor(picks[p.id], p.outcome, points);
     if (!(next[p.id] >= pts)) next[p.id] = pts;
   }
   return next;

@@ -17,6 +17,8 @@
  *   has a fixed key, so working it out twice adds its points once.
  * - The day and the "was it current" test use the time the answer was SAVED, never
  *   the time of the award, so a late catch-up pays the same as a prompt one.
+ * - A What Happens Next? pick whose result is recorded pays `correct_prediction` (src/lib/predictionPoints.js). Staff
+ *   recording a result pays everyone who had picked; this pays a player whose picks only now joined their account.
  * - Editing a question gives it a new key, so an old answer no longer matches it;
  *   points already given stay.
  *
@@ -27,7 +29,8 @@ import { loadRules, makeAward, saveAwards } from "./points.js";
 import { isKnowYourCity, fullQuiz as fullKnowYourCity } from "./knowYourCity.js";
 import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound } from "./factFictionSatire.js";
-import { todayMountain } from "./whatHappensNext.js";
+import { todayMountain, outcomeOf } from "./whatHappensNext.js";
+import { playerPredictionAwards } from "./predictionPoints.js";
 
 /** How long after a newer round is published the older one still pays. */
 export const GRACE_MS = 24 * 3600 * 1000;
@@ -225,6 +228,17 @@ export async function awardPlayer(supabase, playerId, gameIds = null) {
     if (events.error) return { error: events.error };
 
     const { awards, errors } = earnedAwards({ playerId, rules: loaded.rules, answers: answers.rows, games, published, ledger: events.rows, payGames: gameIds });
+
+    // A prediction whose result is already recorded pays too (a visitor's pick that has just joined the account).
+    const decided = games.filter((g) => g.type === "predict" && outcomeOf(g) !== null && (!gameIds || gameIds.includes(g.id))
+      && (g.status === "published" || (g.status === "retired" && timeOf(g.published_at) !== null)));
+    if (decided.length > 0) {
+      const given = await readAll(() => supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").in("game_id", decided.map((g) => g.id)).order("id"));
+      if (given.error) return { error: given.error };
+      const owed = playerPredictionAwards({ playerId, games: decided, picks: answers.rows, ledger: given.rows, rules: loaded.rules, day: dayOf(Date.now()) });
+      awards.push(...owed.awards);
+      errors.push(...owed.errors);
+    }
     let added = 0;
     for (let i = 0; i < awards.length; i += 500) {
       const saved = await saveAwards(supabase, awards.slice(i, i + 500));

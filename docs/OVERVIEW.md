@@ -450,7 +450,7 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   whatever its wording now. A Daily News Quiz, Know Your
   City quiz or Fact, Fiction, or Satire row the public page would skip does not
   count as a newer round. Visitors without an account
-  earn nothing. What Happens Next? result points are the next ticket.
+  earn nothing. What Happens Next? pays when staff record a result (next point).
 - **The game pages hold no right answers (PP-105).** A browser is sent the
   questions and options only: no answer, explanation, source name or story
   link (for Fact, Fiction, or Satire the source and link exist only on a real
@@ -464,7 +464,37 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   shape (`fullQuiz`, `fullRound`) for the server and the admin preview, and
   the public shape (`publicQuiz`, `publicRound`) is cut down from it. The
   `games` table is private: the public and signed-in keys cannot read it, and
-  the site reads it with the server's key. What Happens Next? is unchanged.
+  the site reads it with the server's key. What Happens Next? holds no answer
+  (the result is public once staff record it).
+- **What Happens Next? picks earn points on the account (PP-108).** When staff
+  record a result at `/admin/games`, `recordOutcome` saves it and then
+  `payPrediction` (`src/lib/predictionPoints.js`) pays the `correct_prediction`
+  rule's points to every registered player whose saved pick matches. Correcting
+  a result compares what each player should hold for that game with what the
+  ledger already gives and adds the difference: a negative row takes points back
+  from players paid for the wrong option, and the right ones are paid. Nothing in
+  the ledger is edited or deleted, so A to B and back to A shows +20, -20, +20.
+  Recording the same result again changes nobody. Each row's award key counts the
+  player's rows for that game, so the same step worked out twice (a retry, two
+  clicks at once) is kept once. A player already paid keeps what they were
+  paid if the rule's points change later. A switched-off rule pays nobody new
+  but still takes back a wrong payment. The result is saved first: if the payment
+  fails, it stays saved and the admin message says players were not paid (record
+  the same result again to finish; a daily catch-up is a later ticket).
+  Otherwise the message says how many players were paid and how many had points
+  taken back. A visitor's pick joins the account the next time they answer an open
+  question while signed in (the answers route), and `awardPlayer` then pays any
+  recorded result for it; a pick saved after the question closed is refused and
+  earns nothing. The page itself stays cached for five minutes and shared; a
+  signed-in player's own picks and points come from `/api/my-picks`
+  (`src/lib/myPicks.js`), never cached, which returns only their own rows for the
+  questions named. A pick shows as locked only once the account holds it, so it
+  is the same on any device. Picks made in the browser before signing in are sent
+  again for open questions. A visitor keeps the browser-only version (picks and
+  points in local storage). The points shown come from the rule, read by the
+  page, not a number in the code. No use is made of the old `predictions` and
+  `prediction_picks` tables, and points that exist only in a browser are not
+  copied to an account.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 

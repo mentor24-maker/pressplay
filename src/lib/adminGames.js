@@ -10,6 +10,8 @@
  * The game tickets (PP-41 to PP-43) call these rather than adding their own
  * approve step. No `@/` imports, so `node --test` can load it with a fake client.
  */
+import { payPrediction } from "./predictionPoints.js";
+
 export const GAME_TYPES = ["quiz", "predict", "poll", "satire"];
 export const GAME_STATUSES = ["draft", "approved", "published", "retired"];
 
@@ -124,8 +126,15 @@ export const retireGame = (supabase, id, opts) => change(supabase, "retire", id,
  * explanation shown to readers. Only a published predict game takes one, the
  * write is guarded on the status it was read in, and read back. Recording
  * again replaces the earlier outcome (a correction).
+ *
+ * Then the points follow (PP-108, src/lib/predictionPoints.js): every registered
+ * player whose saved pick matches is paid, and a correction takes back what was
+ * paid for the wrong option. The result is saved first and stays saved if the
+ * payment fails: the reply is { ok: true, outcome, payment } where `payment` is
+ * { ok: true, paid, takenBack } or { error }, and recording the result again
+ * finishes a payment that failed (nobody is paid twice).
  */
-export async function recordOutcome(supabase, id, { outcome, note, now = Date.now() } = {}) {
+export async function recordOutcome(supabase, id, { outcome, note, now = Date.now(), staffId = null } = {}) {
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
   const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
@@ -144,7 +153,8 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
     return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
   }
-  return { ok: true, outcome: pick };
+  const payment = await payPrediction(supabase, { id: gameId, type: "predict", payload: up.data[0].payload }, { staffId, now });
+  return { ok: true, outcome: pick, payment };
 }
 
 // ---------------------------------------------------------------------------
