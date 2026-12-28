@@ -270,8 +270,8 @@ columns).
 |---|---|---|
 | `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five, or are hidden. Staff can hide a story from the public site (`hidden_at`); ingestion never un-hides it. | **Yes.** Ingestion writes it; the homepage reads it. |
 | `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. **Private since PP-105:** its payload holds the right answers, so only the server's key reads it. | No. |
-| `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played. | No. |
-| `plays` | One row each time a player plays a game: their answer, whether it was right, the points earned. A player can play each game only once. | No. |
+| `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played, and since PP-106 `leaderboard_hidden` (they left the leaderboard) and `top_level` (the highest level they reached, never lowered: the database refuses to delete a level a player holds until they are moved). The old `points` and `streak` hold no real score: points are the sum of the player's `point_events`. A player can change only their display name. | No. |
+| `plays` | An early design that nothing uses: one row per player per game with an answer and points. Since PP-106 a player can only read their own rows, never add one (the old rule let them write their own `points`); it is not a score. Deleting it is a later decision. | No. |
 | `predictions` | "What happens next?" questions tied to a story, with the options, when it resolves, and (later) the outcome. | No. |
 | `prediction_picks` | Each player's pick on a prediction, and the points awarded. One pick per player per prediction. | No. |
 | `todays_five` | Each day's Today's Five: one row per day and slot (1 to 5), naming the picked story's guid, who picked it and when. One day never holds the same story twice. A picked story cannot be deleted: the database refuses with an error, so a slot never empties without anyone noticing. Before saving, picks are checked by `checkPicks` (`src/lib/todaysFive.js`): exactly five, no story twice, each published within the last 48 hours. | Not yet written by anything (the picking screen is a later step); ingestion's clean-up reads it so it never deletes a picked story. |
@@ -287,6 +287,11 @@ columns).
 | `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. | **Yes.** `/admin/games/<id>` writes it. |
 | `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
 | `game_lesson_uses` | **Private.** The lessons each game was written with (PP-111). | Written by `runDrafter` in `src/lib/drafterCron.js`; shown on the game's page. |
+| `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | Not yet: nothing awards points. `add_point_events` (a database function) and `src/lib/points.js` are ready for it. |
+| `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js`; nothing else yet. |
+| `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Not yet. |
+| `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Not yet. |
+| `player_badges` | **Private.** Which badge a player earned and when, once each. | Not yet. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -296,7 +301,7 @@ made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links`
 **Row Level Security** (database rules about who may read or change which
 rows) is switched on for every table: anyone may read stories, published
 games, predictions and Today's Five (which only the server may write); a player may see and update their own profile, and
-see and add their own plays and picks. `story_bodies`, `failed_links`, `staff`, `events` and
+see their own plays and add their own picks. `story_bodies`, `failed_links`, `staff`, `events` and
 `story_events` have **no** rule letting
 anyone read it, and the public and signed-in keys are refused access to it
 outright, so only the server can read full copy or the event groups. The server's own master key
