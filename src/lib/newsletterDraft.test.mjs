@@ -80,5 +80,8 @@ test("the introduction's paragraphs and line breaks carry through, and the start
   assert.equal(dayLabel("nonsense"), "");
   assert.ok(defaultIntro("2026-12-28").includes("Monday, December 28, 2026"));
   assert.ok(!defaultIntro("bad").includes("undefined"));
+  assert.ok(defaultIntro("2026-12-28").includes("today's five stories"));
+  assert.ok(defaultIntro("2026-12-28", 4).includes("today's four stories"));
+  assert.ok(defaultIntro("2026-12-28", 1).includes("Here is today's one story"));
   assert.ok(toText({ intro: "Changed intro", stories: [] }).startsWith("Changed intro"));
 });

@@ -12,3 +12,9 @@ since, it is left out and the page says so. If nothing is picked yet, the page
 says that and points to the picker. Text from news feeds is made safe so a
 strange headline cannot break or change the email, and only normal web links are
 used.
+
+### Review fixes
+
+- The "copy by hand" box now always shows the current email, so an edited introduction is never left behind.
+- Clicking a headline in the preview opens the outlet's article in a new tab, so unsaved edits are not lost.
+- The starting introduction now says the real number of stories ("four stories" when one pick is hidden).

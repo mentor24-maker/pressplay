@@ -70,9 +70,12 @@ export function dayLabel(day) {
 }
 
 /** Fixed wording, never written by AI. */
-export function defaultIntro(day) {
+export function defaultIntro(day, count = 5) {
   const label = dayLabel(day);
-  return `Good morning. Here are today's five stories from PressPlay Today${label ? ` for ${label}` : ""}.\nTap a headline to read the full story at the outlet that reported it.`;
+  const words = ["no", "one", "two", "three", "four", "five"];
+  const n = Number.isInteger(count) && count >= 1 && count <= 5 ? count : 5;
+  const stories = n === 1 ? "story" : "stories";
+  return `Good morning. Here ${n === 1 ? "is" : "are"} today's ${words[n]} ${stories} from PressPlay Today${label ? ` for ${label}` : ""}.\nTap a headline to read the full story at the outlet that reported it.`;
 }
 
 const FONT = "font-family:Georgia,'Times New Roman',serif;";

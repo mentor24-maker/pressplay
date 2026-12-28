@@ -7,7 +7,7 @@ import { useReportedAction } from "../MessageStrip";
 export default function NewsletterDraft({ stories, initialSubject, initialIntro }) {
   const [subject, setSubject] = useState(initialSubject);
   const [intro, setIntro] = useState(initialIntro);
-  const [byHand, setByHand] = useState(null); // the text to copy by hand when the browser refuses
+  const [byHand, setByHand] = useState(null); // which kind ("html" or "text") the browser refused; the box draws the current text
   const html = toHtml({ intro, stories });
   const text = toText({ intro, stories });
 
@@ -23,7 +23,7 @@ export default function NewsletterDraft({ stories, initialSubject, initialIntro 
       setByHand(null);
       return { message: kind === "html" ? "Copied the email as HTML." : "Copied the email as plain text." };
     } catch {
-      setByHand({ kind, value: kind === "html" ? html : text });
+      setByHand(kind);
       return { error: "The browser would not copy. The text is shown below to copy by hand." };
     }
   }
@@ -47,13 +47,22 @@ export default function NewsletterDraft({ stories, initialSubject, initialIntro 
       </div>
       {byHand && (
         <label className="field">
-          <span>{byHand.kind === "html" ? "Email HTML to Copy by Hand" : "Plain Text to Copy by Hand"}</span>
-          <textarea rows={8} readOnly value={byHand.value} onFocus={(e) => e.target.select()} className="w-long" />
+          <span>{byHand === "html" ? "Email HTML to Copy by Hand" : "Plain Text to Copy by Hand"}</span>
+          <textarea rows={8} readOnly value={byHand === "html" ? html : text} onFocus={(e) => e.target.select()} className="w-long" />
         </label>
       )}
       <h2>Preview</h2>
       <p className="sub">Subject: {subject}</p>
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <div
+        onClick={(e) => {
+          // A headline link opens in a new tab so the editor's unsaved edits stay here.
+          const a = e.target.closest && e.target.closest("a");
+          if (!a) return;
+          e.preventDefault();
+          window.open(a.href, "_blank", "noopener,noreferrer");
+        }}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
     </div>
   );
 }

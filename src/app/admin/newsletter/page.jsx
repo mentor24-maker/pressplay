@@ -46,7 +46,7 @@ export default async function NewsletterPage() {
         </p>
       )}
       {stories.length ? (
-        <NewsletterDraft stories={stories} initialSubject={defaultSubject(stories)} initialIntro={defaultIntro(day)} />
+        <NewsletterDraft stories={stories} initialSubject={defaultSubject(stories)} initialIntro={defaultIntro(day, stories.length)} />
       ) : (
         <p>Every story picked for today is hidden, so there is no draft. <Link href="/admin/today">Pick today&apos;s five</Link> again.</p>
       )}
