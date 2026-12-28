@@ -31,6 +31,7 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .askform form{display:grid;gap:12px}
 .askform label{display:grid;gap:4px;font-weight:600}
 .askform textarea{width:100%;box-sizing:border-box;font:inherit;padding:9px 12px;background:#fff;color:var(--text);border:1px solid var(--line);border-radius:12px;resize:vertical}
+.askform .trapfield{position:absolute;left:-9999px}
 .playform a{color:var(--blue-deep);text-decoration:underline}
 .eventform label{display:grid;gap:4px;font-weight:600}
 .eventform textarea{width:100%;box-sizing:border-box;font:inherit;padding:9px 12px;background:#fff;color:var(--text);border:1px solid var(--line);border-radius:12px;resize:vertical}

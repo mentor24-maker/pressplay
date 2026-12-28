@@ -82,7 +82,7 @@ test("search needs every word, ignores case, looks at every column, and nothing 
 test("the pages use the shared table: sortable headings, search where a list can grow, and Stories opens highest score first", () => {
   for (const f of ["stories", "sources", "coverage", "clicks", "pages", "events", "questions", "users", "players"]) assert.match(admin(`${f}/page.jsx`), /<AdminTable\b/, `${f} draws its table with AdminTable`);
   assert.match(admin("stories/page.jsx"), /initialSort=\{\{ key: "score", dir: "desc" \}\}/);
-  for (const [f, label] of [["stories", "Stories"], ["pages", "Pages"], ["events", "Events"], ["questions", "Questions"], ["users", "Users"]]) assert.match(admin(`${f}/page.jsx`), new RegExp(`search="${label}"`), `${f} has search`);
+  for (const [f, label] of [["stories", "Stories"], ["pages", "Pages"], ["events", "Events"], ["questions", "Questions"], ["subscribers", "Subscribers"], ["users", "Users"]]) assert.match(admin(`${f}/page.jsx`), new RegExp(`search="${label}"`), `${f} has search`);
   assert.match(admin("stories/page.jsx"), /searchScope=/, "Stories says its search covers only the stories listed");
   assert.match(admin("players/page.jsx"), /<input type="search" name="q"/, "Players keeps its own search");
   assert.doesNotMatch(admin("players/page.jsx"), /search="/, "Players does not get a second search box");
@@ -112,7 +112,7 @@ test("a 40-character word never pushes the page sideways: free-text cells and ca
 });
 
 test("no style attribute on the screens that draw tables or cards (8.9)", () => {
-  for (const f of ["AdminTable.jsx", "stories/page.jsx", "sources/page.jsx", "coverage/page.jsx", "clicks/page.jsx", "pages/page.jsx", "questions/page.jsx", "questions/QuestionStatus.jsx", "events/page.jsx", "events/EventButtons.jsx", "users/page.jsx", "users/UserForms.jsx", "players/page.jsx", "players/PlayerForms.jsx", "games/page.jsx"]) {
+  for (const f of ["AdminTable.jsx", "stories/page.jsx", "sources/page.jsx", "coverage/page.jsx", "clicks/page.jsx", "pages/page.jsx", "questions/page.jsx", "questions/QuestionStatus.jsx", "events/page.jsx", "events/EventButtons.jsx", "users/page.jsx", "users/UserForms.jsx", "players/page.jsx", "players/PlayerForms.jsx", "subscribers/page.jsx", "subscribers/SubscriberButtons.jsx", "games/page.jsx"]) {
     assert.doesNotMatch(admin(f), /\sstyle=/, `${f} has an inline style`);
   }
 });
