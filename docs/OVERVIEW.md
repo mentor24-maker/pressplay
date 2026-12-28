@@ -328,7 +328,7 @@ So the Mini takes its own copy every night at 2:45 AM Mountain time:
   writes to a hidden `.partial` file first and only renames it once the file
   is whole: a valid gzip, ending with the dump's closing line, naming at least
   one of the tables in `supabase/schema.sql`. A copy that is whole but lacks
-  some of those tables (a change merged whose SQL has not been run yet) is
+  some of those tables (a change merged whose SQL may not have been run yet) is
   **kept**, and the run still exits non-zero with one plain line naming every
   missing table and saying the copy was kept. A cut-off, empty or unrelated
   copy is not kept. A failed run prints one plain line (the password never

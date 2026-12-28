@@ -66,3 +66,8 @@ test("no record behaves as before; an unreadable one fails and says so", () => {
     assert.match(r.message, /last-run record .*cannot be read/);
   }
 });
+
+test("a reason that already says the copy was kept is not repeated", () => {
+  const r = checkBackups([], 0, { ok: false, at: "t", reason: "the live database is missing the table x; the copy pressplay-2026-12-15.sql.gz was kept.", copy: "pressplay-2026-12-15.sql.gz" });
+  assert.equal(r.message.match(/was kept/g).length, 1);
+});

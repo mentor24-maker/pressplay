@@ -37,20 +37,46 @@ KEEP=14
 
 PG_DUMP="${PRESSPLAY_PG_DUMP:-pg_dump}"
 KEPT=""   # the dated file name once a whole copy is in place
+RECORDED=0  # 1 once this run has written its final record
 
 # last-run.json: written whole or not at all (temporary file, then rename).
-# Never holds the password.
+# Never holds the password. A write that fails is said out loud and returns
+# non-zero; the old record is removed so an earlier "ok" cannot stand in for
+# this run (a run that cannot save its record must not look fine).
 record() { # ok(true|false) reason
   local reason="$2"
   [ -z "${SUPABASE_DB_PASSWORD:-}" ] || reason="${reason//"$SUPABASE_DB_PASSWORD"/***}"
   reason="$(printf '%s' "$reason" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
-  mkdir -p "$BACKUP_DIR" 2>/dev/null || return 0
-  printf '{ "ok": %s, "at": "%s", "reason": "%s", "copy": "%s" }\n' \
-    "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" "$KEPT" >"$BACKUP_DIR/.last-run.json.tmp" 2>/dev/null \
-    && mv "$BACKUP_DIR/.last-run.json.tmp" "$BACKUP_DIR/last-run.json" 2>/dev/null || true
+  if mkdir -p "$BACKUP_DIR" \
+     && printf '{ "ok": %s, "at": "%s", "reason": "%s", "copy": "%s" }\n' \
+          "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" "$KEPT" >"$BACKUP_DIR/.last-run.json.tmp" \
+     && mv "$BACKUP_DIR/.last-run.json.tmp" "$BACKUP_DIR/last-run.json"; then
+    return 0
+  fi
+  rm -f "$BACKUP_DIR/last-run.json" 2>/dev/null || true
+  echo "db-backup FAILED: the run's record ($BACKUP_DIR/last-run.json) could not be saved." >&2
+  return 1
 }
 
-fail() { record false "$1"; echo "db-backup FAILED: $1" >&2; exit 1; }
+fail() {
+  RECORDED=1
+  record false "$1" || true
+  echo "db-backup FAILED: $1" >&2
+  exit 1
+}
+
+# Any other way out with a non-zero status (a failed mkdir, rename or prune
+# under set -e) still leaves a failed record, and the temporary files go.
+finish() {
+  local code=$?
+  rm -f "${PART:-}" "${ERR:-}"
+  if [ "$code" -ne 0 ] && [ "$RECORDED" -eq 0 ]; then
+    RECORDED=1
+    record false "the run stopped unexpectedly (exit status $code)" || true
+    echo "db-backup FAILED: the run stopped unexpectedly (exit status $code)." >&2
+  fi
+}
+trap finish EXIT
 
 command -v "$PG_DUMP" >/dev/null || fail "pg_dump is not installed (run: brew install libpq)."
 [ -n "${SUPABASE_DB_PASSWORD:-}" ] || fail "SUPABASE_DB_PASSWORD is not set (it belongs in Doppler, project pressplay)."
@@ -63,12 +89,16 @@ if [ -z "$HOST" ]; then
 fi
 export PGPASSWORD="$SUPABASE_DB_PASSWORD"
 
+# Replace the last run's record with "did not finish" now, so a run that dies
+# part-way never leaves yesterday's "ok" standing. If even that cannot be
+# written, stop and say so.
+record false "the run started and did not finish" || { RECORDED=1; exit 1; }
+
 mkdir -p "$BACKUP_DIR"
 DAY="$(TZ=America/Denver date +%Y-%m-%d)"
 FINAL="$BACKUP_DIR/pressplay-$DAY.sql.gz"
 PART="$BACKUP_DIR/.pressplay-$DAY.sql.gz.partial"
 ERR="$(mktemp)"
-trap 'rm -f "$PART" "$ERR"' EXIT
 
 # One plain line from pg_dump's complaint, with the password scrubbed.
 why() { local line; line="$(head -n 1 "$ERR")"; printf '%s' "${line//"$SUPABASE_DB_PASSWORD"/***}"; }
@@ -103,8 +133,9 @@ ls -1 "$BACKUP_DIR"/pressplay-????-??-??.sql.gz | sort -r | tail -n +"$((KEEP + 
 if [ "$NMISSING" -gt 0 ]; then
   WORD="table"; [ "$NMISSING" -eq 1 ] || WORD="tables"
   NAMES="$(printf '%s' "$MISSING" | sed 's/^ //; s/ /, /g')"
-  fail "the live database is missing the $WORD $NAMES (its SQL has not been run); the copy $KEPT was kept."
+  fail "the live database is missing the $WORD $NAMES (its SQL may not have been run); the copy $KEPT was kept."
 fi
 
-record true ""
+RECORDED=1
+record true "" || exit 1
 echo "db-backup ok: $FINAL ($(wc -c <"$FINAL" | tr -d ' ') bytes, $NTABLES tables)"

@@ -24,7 +24,7 @@ export function checkBackups(files, now, lastRun) {
     if (bad) return { ok: false, message: `The database backup's last-run record (${LAST_RUN_FILE}) cannot be read: it is not the expected shape.` };
     if (lastRun.ok === false) {
       const reason = String(lastRun.reason || "no reason was recorded").replace(/\s+/g, " ").trim();
-      const kept = lastRun.copy ? ` The copy ${lastRun.copy} was kept.` : " No copy was kept.";
+      const kept = /\b(was|were) kept\b|no copy was kept/i.test(reason) ? "" : lastRun.copy ? ` The copy ${lastRun.copy} was kept.` : " No copy was kept.";
       return { ok: false, message: `The last database backup run failed${lastRun.at ? ` (${lastRun.at})` : ""}: ${reason}.${kept}`.replace(/\.\.(?= |$)/g, ".") };
     }
   }

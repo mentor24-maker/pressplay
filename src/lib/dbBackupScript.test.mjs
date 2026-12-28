@@ -122,3 +122,38 @@ test("a failed pg_dump and a missing password write a record without the passwor
   assert.equal(b.parsed.ok, false);
   assert.match(b.parsed.reason, /SUPABASE_DB_PASSWORD is not set/);
 });
+
+test("a failed final rename still leaves a failed record, not the old ok", () => {
+  const s = setup();
+  fs.mkdirSync(s.out, { recursive: true });
+  writeFileSync(join(s.out, "last-run.json"), '{ "ok": true, "at": "old", "reason": "", "copy": "x" }\n');
+  const shim = join(s.dir, "shim");
+  fs.mkdirSync(shim);
+  writeFileSync(join(shim, "mv"), '#!/bin/bash\nlast="${@: -1}"\ncase "$1" in *.partial) case "$last" in *.sql.gz) exit 1;; esac;; esac\nexec /bin/mv "$@"\n');
+  chmodSync(join(shim, "mv"), 0o755);
+  const dump = join(s.dir, "dump.sql");
+  writeFileSync(dump, dumpOf(TABLES));
+  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
+    env: { PATH: `${shim}:${process.env.PATH}`, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+      SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  const rec = JSON.parse(readFileSync(join(s.out, "last-run.json"), "utf8"));
+  assert.equal(rec.ok, false);
+  assert.match(rec.reason, /stopped unexpectedly/);
+  assert.equal(copies(readdirSync(s.out)).length, 0);
+});
+
+test("a record that cannot be written fails the run loudly and clears the old ok", () => {
+  const s = setup();
+  fs.mkdirSync(join(s.out, ".last-run.json.tmp"), { recursive: true }); // blocks the temporary file
+  writeFileSync(join(s.out, "last-run.json"), '{ "ok": true, "at": "old", "reason": "", "copy": "x" }\n');
+  const dump = join(s.dir, "dump.sql");
+  writeFileSync(dump, dumpOf(TABLES));
+  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
+    env: { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+      SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /could not be saved/);
+  assert.ok(!r.stdout.includes("db-backup ok"));
+  assert.ok(!existsSync(join(s.out, "last-run.json")), "the old ok record must not stand");
+});
