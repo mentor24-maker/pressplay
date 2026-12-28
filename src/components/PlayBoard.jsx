@@ -18,6 +18,7 @@ export default function PlayBoard({ path, children }) {
   const [last, setLast] = useState(null); // the question just answered
   const [figures, setFigures] = useState(null); // { mine, counts } for `last`, or null
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false); // the server no longer plays the last question
   const [revealed, setRevealed] = useState(null); // the right answer's index, as the server sent it for `last`
   const lastRef = useRef(null);
   // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
@@ -33,12 +34,14 @@ export default function PlayBoard({ path, children }) {
         signal: AbortSignal.timeout(15000), // a stuck save must not hold up the ones after it
         body: JSON.stringify({ gameId: entry.gameId, question: questionKey(entry.question, entry.options), choice: entry.choice }),
       });
+      if (res.status === 404) return { gone: true }; // the game was unpublished or edited since this page loaded: Retry cannot help
       return res.ok ? res.json() : null;
     };
     queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
     const data = await queue.current;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
       if (!data) setFailed(true);
+      else if (data.gone) { setGone(true); setFigures(null); }
       else {
         setPlayer(data.registered ? "signed-in" : "signed-out");
         setFigures(data.registered ? { mine: data.mine, counts: data.counts } : null);
@@ -53,8 +56,9 @@ export default function PlayBoard({ path, children }) {
     lastRef.current = entry;
     setLast(entry);
     setFigures(null);
+    setGone(false);
     setRevealed(null);
-    return send(entry).then((data) => data?.reveal ?? null);
+    return send(entry).then((data) => (data?.gone ? { gone: true } : data?.reveal ?? null));
   }, [send]);
 
   const check = useCallback(async () => {
@@ -78,8 +82,9 @@ export default function PlayBoard({ path, children }) {
           <div aria-live="polite">
             {player === "signed-out" && <Invitation path={path} answered={!!last} />}
             {player === "signed-in" && !last && <p>Answer a question, and this is where you see how other players answered it.</p>}
+            {player === "signed-in" && last && gone && <p>This game has changed, so there are no figures for that question.</p>}
             {player === "signed-in" && last && figures && <Results entry={{ ...last, answer: revealed ?? last.answer ?? null }} figures={figures} />}
-            {(player === "checking" || (player === "signed-in" && last && !figures && !failed)) && <p>Loading…</p>}
+            {(player === "checking" || (player === "signed-in" && last && !figures && !failed && !gone)) && <p>Loading…</p>}
             {(player === "unavailable" || (player === "signed-in" && failed)) && (
               <p>{last ? "The results could not be loaded." : "We couldn’t check your sign-in. You can still play."}{" "}
                 <button type="button" className="linkbtn" onClick={() => (last && player === "signed-in" ? send(last) : check())}>Retry</button>

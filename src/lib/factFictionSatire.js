@@ -9,6 +9,8 @@
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
+import { questionKey } from "./questionKey.js";
+
 export const PAGE_PATH = "/fact-fiction-satire";
 export const CHOICES = Object.freeze(["fact", "fiction", "satire"]);
 const RECENT = 30;
@@ -19,21 +21,15 @@ export function isRound(game) {
     && Array.isArray(game.payload?.headlines) && game.payload.headlines.length > 0;
 }
 
-/** A small deterministic shuffle (seeded by the game id), so the answers are not always in the same order and the server and browser agree. */
-export function shuffled(list, seed) {
-  const out = [...list];
-  let s = (Number(seed) || 1) >>> 0 || 1;
-  for (let i = out.length - 1; i > 0; i--) {
-    // mulberry32 step: mixes all the bits, so neighbouring game ids give unrelated orders
-    s = (s + 0x6d2b79f5) >>> 0;
-    let z = s;
-    z = Math.imul(z ^ (z >>> 15), z | 1);
-    z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
-    const r = ((z ^ (z >>> 14)) >>> 0) / 2 ** 32;
-    const j = Math.floor(r * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
+/**
+ * The order headlines are shown in. It depends only on what the player can already see (each headline's own text), never on the order
+ * they were saved in: the drafter saves the real ones first, so a shuffle of the saved order could be undone from the page (PP-105).
+ */
+export function shownOrder(headlines) {
+  return headlines
+    .map((h) => ({ h, k: questionKey(h.headline, CHOICES) }))
+    .sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : x.h.headline < y.h.headline ? -1 : x.h.headline > y.h.headline ? 1 : 0))
+    .map(({ h }) => h);
 }
 
 /** A round with its answers, sources and links, for the server and the admin preview only (PP-105). Null when fewer than two valid headlines. */
@@ -51,7 +47,7 @@ export function fullRound(game) {
   return {
     id: game.id,
     title: typeof game.payload.title === "string" ? game.payload.title : "Fact, Fiction, or Satire",
-    headlines: shuffled(headlines, game.id),
+    headlines: shownOrder(headlines),
     publishedAt: game.published_at || null,
   };
 }

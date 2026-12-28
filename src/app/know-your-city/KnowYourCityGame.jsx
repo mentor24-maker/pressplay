@@ -16,6 +16,7 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
   const [picked, setPicked] = useState(null);
   const [reveal, setReveal] = useState(null); // { answer, explanation, source, url } once known
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
   const done = index >= questions.length;
 
@@ -43,6 +44,7 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
       if (q.answer !== undefined) { report({ gameId, question: q.question, options: q.options, choice: i, answer: q.answer }); got = q; }
       else got = await report({ gameId, question: q.question, options: q.options, choice: i });
     } catch { got = null; }
+    if (got?.gone) { setGone(true); return; }
     if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
     setReveal(got);
     if (i === got.answer) setScore((s) => s + 1);
@@ -69,7 +71,9 @@ export default function KnowYourCityGame({ gameId, questions, name = "Know Your 
       </div>
       {answered && !reveal && (
         <div className="reveal" aria-live="polite">
-          {failed
+          {gone
+            ? <p>This game has changed since you opened it. <button type="button" className="linkbtn" onClick={() => window.location.reload()}>Reload the page</button></p>
+            : failed
             ? <p>We couldn’t check your answer. <button type="button" className="linkbtn" onClick={() => settle(picked)}>Retry</button></p>
             : <p>Checking your answer…</p>}
         </div>

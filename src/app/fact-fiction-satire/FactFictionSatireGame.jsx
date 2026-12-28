@@ -21,6 +21,7 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
   const [picked, setPicked] = useState(null);
   const [reveal, setReveal] = useState(null); // { answer: index in CHOICES, source, url } once known
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
 
   if (index >= headlines.length) {
@@ -47,6 +48,7 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
       if (local) { report({ ...entry, answer: CHOICES.indexOf(h.answer) }); got = { answer: CHOICES.indexOf(h.answer), source: h.source, url: h.url }; }
       else got = await report(entry);
     } catch { got = null; }
+    if (got?.gone) { setGone(true); return; }
     if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
     setReveal(got);
     if (CHOICES.indexOf(c) === got.answer) setScore((s) => s + 1);
@@ -69,7 +71,9 @@ export default function FactFictionSatireGame({ gameId, headlines }) {
       </div>
       {answered && !reveal && (
         <div className="reveal" aria-live="polite">
-          {failed
+          {gone
+            ? <p>This game has changed since you opened it. <button type="button" className="linkbtn" onClick={() => window.location.reload()}>Reload the page</button></p>
+            : failed
             ? <p>We couldn’t check your answer. <button type="button" className="linkbtn" onClick={() => settle(picked)}>Retry</button></p>
             : <p>Checking your answer…</p>}
         </div>
