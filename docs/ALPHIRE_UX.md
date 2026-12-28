@@ -21,7 +21,7 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 1. Capital letters | Titles, headings, the menu, the main buttons and the tab title are in Title Case | PP-80 |
 | 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
-| 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search | PP-84 |
+| 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search; Missed Stories (`/admin/coverage`) draws its list with it | PP-84, PP-96 |
 
 The rule-by-rule table at the end of the rules is the audit (PP-85). Messages (7) are in (PP-82), dialogs (9) are in (PP-83) and tables (8) are in (PP-84), all below.
 
