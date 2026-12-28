@@ -30,6 +30,7 @@
     "doctor": "node scripts/spirality.mjs doctor",
     "db-backup": "node scripts/spirality.mjs with-doppler bash scripts/db_backup.sh",
     "db-backup:check": "node scripts/db_backup_check.mjs",
+    "db-restore:check": "node scripts/db_restore_check.mjs",
     "db-schema:check": "node scripts/spirality.mjs with-doppler node scripts/db_schema_check.mjs",
     "test:app": "node --test \"src/**/*.test.mjs\"",
     "test:loop": "node --test \"loop/**/*.test.js\" \"loop/**/*.test.mjs\""

@@ -38,6 +38,13 @@
       "alarm": true
     },
     {
+      "name": "db-restore",
+      "command": "node scripts/db_restore_check.mjs",
+      "everyMinutes": 1440,
+      "alarm": true,
+      "timeoutSeconds": 300
+    },
+    {
       "name": "db-schema",
       "command": "node scripts/spirality.mjs with-doppler node scripts/db_schema_check.mjs",
       "everyMinutes": 60,
