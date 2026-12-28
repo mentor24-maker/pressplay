@@ -575,6 +575,25 @@ feed carried and matches by wording, warns when the picked outlet has no stored
 story from the last 48 hours, and counts recent stories with no event yet, which
 it cannot compare. Read-only; the rules are in `src/lib/adminCoverage.js`.
 
+**Newsletter Draft** (PP-98). `/admin/newsletter` (admins and editors; "Newsletter
+Draft" in the menu after Today's Five) turns today's saved Today's Five (the
+Mountain-time day) into an email draft: a subject (`Today's Five: ` and the
+headline in the lowest filled slot), a short introduction with fixed wording that
+names the day, and each story's headline, snippet, outlet and a link to the
+outlet's own article, in slot order. Staff can edit the subject and introduction;
+the preview follows as they type, and nothing is saved, so a reload brings back
+the starting wording. "Copy as Email HTML" puts the markup on the clipboard as
+both formatted HTML and plain text (an email editor takes the formatting, a plain
+text box takes the code); "Copy as Plain Text" gives the same words with each link
+written out. The subject is in neither copy, since mail services keep it in a box
+of their own. If the browser refuses, the strip says so and the text is shown to
+copy by hand. A picked story staff have since hidden is left out, and the page
+says how many; a day with no picks says so and links to `/admin/today`; a failed
+read shows its own error. Headlines, snippets and outlet names come from outside
+feeds, so all are escaped, and only `http` and `https` addresses become links. It
+only reads: PressPlay sends nothing and writes nothing. The wording and markup are
+in `src/lib/newsletterDraft.js` (inline styles live there, as email needs them).
+
 **Reader Clicks** (PP-97). `/admin/clicks` (admins and editors; "Reader Clicks" in
 the menu after Missed Stories) shows how many readers PressPlay sent to each
 outlet in the last 30 days: the total, a table of outlets (clicks and how many of
