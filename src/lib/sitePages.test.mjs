@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import {
-  checkSlug, checkTitle, checkHref, checkBlock, checkBlocks, moveBlock, removeBlock, blankBlock, RESERVED_SLUGS,
+  BLOCK_TYPES, checkSlug, checkTitle, checkHref, checkBlock, checkBlocks, moveBlock, removeBlock, blankBlock, RESERVED_SLUGS,
   checkGamesPublished, resolveBlocks, gameCardOf, gameTypeLabel, listPages, getPage, getPublishedPage, createPage, savePage, publishPage, unpublishPage,
 } from "./sitePages.js";
 
@@ -303,6 +303,18 @@ test("a headlines block takes 1 to 10 (default 5) and a known category or all", 
   for (const bad of [0, 11, -2, 2.5, "x"]) assert.match(checkBlock({ type: "headlines", count: bad }).error, /1 to 10/, String(bad));
   assert.match(checkBlock({ type: "headlines", count: 5, category: "nope" }).error, /category/);
   assert.equal(checkBlock({ type: "headlines", count: 5, category: "toString" }).ok, false);
+});
+
+test("an Ask the Newsroom block needs a heading (200 at most) and keeps an optional introduction (500 at most)", () => {
+  assert.deepEqual(checkBlock({ type: "ask", heading: " Ask the Newsroom ", intro: "" }), { ok: true, block: { type: "ask", heading: "Ask the Newsroom" } });
+  assert.deepEqual(checkBlock({ type: "ask", heading: "Ask us", intro: " Tell us\r\nmore " }), { ok: true, block: { type: "ask", heading: "Ask us", intro: "Tell us\nmore" } });
+  assert.match(checkBlock({ type: "ask", heading: "  " }).error, /needs a heading/);
+  assert.equal(checkBlock({ type: "ask", heading: "x".repeat(200) }).ok, true);
+  assert.match(checkBlock({ type: "ask", heading: "x".repeat(201) }).error, /200/);
+  assert.equal(checkBlock({ type: "ask", heading: "Ask", intro: "x".repeat(500) }).ok, true);
+  assert.match(checkBlock({ type: "ask", heading: "Ask", intro: "x".repeat(501) }).error, /500/);
+  assert.deepEqual(blankBlock("ask"), { type: "ask", heading: "Ask the Newsroom", intro: "" });
+  assert.ok(BLOCK_TYPES.includes("ask"));
 });
 
 test("blankBlock starts the new block types and the type list includes them", () => {

@@ -666,6 +666,45 @@ $$;
 revoke all on function add_point_events(jsonb) from public, anon, authenticated;
 grant execute on function add_point_events(jsonb) to service_role;
 
+-- PP-99: what readers send through the Ask the Newsroom block. Private: only the
+-- server reads and writes it (src/lib/readerQuestions.js). It holds the question,
+-- the name and email if the reader gave them, the page's address, a status and
+-- the day (Mountain time). No IP address, browser id or account is stored.
+create table if not exists reader_questions (
+  id         bigint generated always as identity primary key,
+  question   text not null check (char_length(question) between 1 and 1000),
+  name       text check (name is null or char_length(name) <= 80),
+  email      text check (email is null or char_length(email) <= 254),
+  page       text not null,
+  status     text not null default 'new' check (status in ('new', 'following_up', 'closed')),
+  day        date not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists reader_questions_day_idx on reader_questions (day);
+alter table reader_questions enable row level security;
+revoke all on reader_questions from anon, authenticated;
+
+-- The form saves through this one function so the day's limit holds in a burst:
+-- it takes a lock per day, then counts and saves as one step.
+-- Returns 'saved' or 'full' (the day's limit is reached).
+-- Only the server's service-role key may call it.
+create or replace function save_reader_question(p_question text, p_name text, p_email text, p_page text, p_day date, p_max integer)
+returns text
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('reader_questions:' || p_day::text, 0));
+  if (select count(*) from reader_questions where day = p_day) >= p_max then
+    return 'full';
+  end if;
+  insert into reader_questions (question, name, email, page, day) values (p_question, p_name, p_email, p_page, p_day);
+  return 'saved';
+end;
+$$;
+revoke all on function save_reader_question(text, text, text, text, date, integer) from public, anon, authenticated;
+grant execute on function save_reader_question(text, text, text, text, date, integer) to service_role;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

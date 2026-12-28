@@ -26,8 +26,11 @@ export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_SLUG = 60;
 export const MAX_TITLE = 120;
 export const MAX_BLOCKS = 100;
-export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines"];
-export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines" };
+export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines", "ask"];
+export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines", ask: "Ask the Newsroom" };
+export const ASK_HEADING = "Ask the Newsroom";
+export const MAX_ASK_HEADING = 200;
+export const MAX_ASK_INTRO = 500;
 export const HEADLINES_DEFAULT = 5;
 export const HEADLINES_MAX = 10;
 
@@ -113,7 +116,15 @@ export function checkBlock(block) {
     if (category !== "all" && !(typeof category === "string" && Object.hasOwn(CATEGORY_LABELS, category))) return { ok: false, error: "Latest headlines has a category the site does not know. Pick one from the list, or All." };
     return { ok: true, block: { type: "headlines", count, category } };
   }
-  return { ok: false, error: "A block must be a heading, text, button link, game card or latest headlines." };
+  if (block.type === "ask") {
+    const heading = str(block.heading);
+    if (!heading) return { ok: false, error: "An Ask the Newsroom block needs a heading." };
+    if (heading.length > MAX_ASK_HEADING) return { ok: false, error: `An Ask the Newsroom heading may be at most ${MAX_ASK_HEADING} characters.` };
+    const intro = typeof block.intro === "string" ? block.intro.replace(/\r\n?/g, "\n").trim() : "";
+    if (intro.length > MAX_ASK_INTRO) return { ok: false, error: `An Ask the Newsroom introduction may be at most ${MAX_ASK_INTRO} characters.` };
+    return { ok: true, block: intro ? { type: "ask", heading, intro } : { type: "ask", heading } };
+  }
+  return { ok: false, error: "A block must be a heading, text, button link, game card, latest headlines or Ask the Newsroom." };
 }
 
 /** Every block, cleaned. The error names the block's place ("Block 2: A heading needs text."). */
@@ -152,6 +163,7 @@ export function blankBlock(type) {
   if (type === "button") return { type, label: "", href: "" };
   if (type === "game") return { type, gameId: "" };
   if (type === "headlines") return { type, count: HEADLINES_DEFAULT, category: "all" };
+  if (type === "ask") return { type, heading: ASK_HEADING, intro: "" };
   return null;
 }
 

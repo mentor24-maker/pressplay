@@ -49,7 +49,7 @@ export default async function BuiltPage({ params }) {
   return (
     <main className="wrap">
       <h1>{page.title}</h1>
-      <PageBlocks blocks={blocks} />
+      <PageBlocks blocks={blocks} pageSlug={page.slug} />
     </main>
   );
 }
