@@ -2,12 +2,12 @@
 /** The newsletter draft (PP-98): a subject box, an introduction box, a live preview and two copy buttons. Edits are not saved. The subject is in neither copy: a mail service keeps it in a box of its own. */
 import { useState } from "react";
 import { toHtml, toText } from "@/lib/newsletterDraft";
-import { useReportedAction } from "../MessageStrip";
+import { useReportedAction, HeldError } from "../MessageStrip";
 
 export default function NewsletterDraft({ stories, initialSubject, initialIntro }) {
   const [subject, setSubject] = useState(initialSubject);
   const [intro, setIntro] = useState(initialIntro);
-  const [byHand, setByHand] = useState(null); // which kind ("html" or "text") the browser refused; the box draws the current text
+  const [refused, setRefused] = useState({ html: false, text: false }); // which kinds the browser refused; each box draws the current text
   const html = toHtml({ intro, stories });
   const text = toText({ intro, stories });
 
@@ -20,15 +20,15 @@ export default function NewsletterDraft({ stories, initialSubject, initialIntro 
       } else {
         await navigator.clipboard.writeText(kind === "html" ? html : text);
       }
-      setByHand(null);
+      setRefused((r) => ({ ...r, [kind]: false }));
       return { message: kind === "html" ? "Copied the email as HTML." : "Copied the email as plain text." };
     } catch {
-      setByHand(kind);
+      setRefused((r) => ({ ...r, [kind]: true }));
       return { error: "The browser would not copy. The text is shown below to copy by hand." };
     }
   }
-  const [, runHtml, pendingHtml] = useReportedAction("copy-html", () => copy("html"), { subject: "Newsletter Draft" });
-  const [, runText, pendingText] = useReportedAction("copy-text", () => copy("text"), { subject: "Newsletter Draft" });
+  const [, runHtml, pendingHtml, heldHtml] = useReportedAction("copy-html", () => copy("html"), { subject: "Newsletter Draft" });
+  const [, runText, pendingText, heldText] = useReportedAction("copy-text", () => copy("text"), { subject: "Newsletter Draft" });
 
   return (
     <div className="form">
@@ -42,13 +42,19 @@ export default function NewsletterDraft({ stories, initialSubject, initialIntro 
       </label>
       <p className="sub">Changes here are not saved: reloading the page brings back the starting wording. Copy the subject from its box; neither copy includes it.</p>
       <div className="btn-row">
-        <form action={runHtml}><button type="submit" className="btn" disabled={pendingHtml}>Copy as Email HTML</button></form>
-        <form action={runText}><button type="submit" className="btn" disabled={pendingText}>Copy as Plain Text</button></form>
+        <form action={runHtml}><button type="submit" className="btn" disabled={pendingHtml}>Copy as Email HTML</button><HeldError source="copy-html" text={heldHtml} /></form>
+        <form action={runText}><button type="submit" className="btn" disabled={pendingText}>Copy as Plain Text</button><HeldError source="copy-text" text={heldText} /></form>
       </div>
-      {byHand && (
+      {refused.html && (
         <label className="field">
-          <span>{byHand === "html" ? "Email HTML to Copy by Hand" : "Plain Text to Copy by Hand"}</span>
-          <textarea rows={8} readOnly value={byHand === "html" ? html : text} onFocus={(e) => e.target.select()} className="w-long" />
+          <span>Email HTML to Copy by Hand</span>
+          <textarea rows={8} readOnly value={html} onFocus={(e) => e.target.select()} className="w-long" />
+        </label>
+      )}
+      {refused.text && (
+        <label className="field">
+          <span>Plain Text to Copy by Hand</span>
+          <textarea rows={8} readOnly value={text} onFocus={(e) => e.target.select()} className="w-long" />
         </label>
       )}
       <h2>Preview</h2>
