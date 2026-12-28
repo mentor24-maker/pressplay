@@ -3,7 +3,7 @@
  *
  * Signing in (PP-45) proves who someone is; this says what they may do.
  * - `admin`: everything.
- * - `editor`: the dashboard, Today's Five, Stories, Sources, Missed Stories, Reader Clicks, Games (including Approve) and Pages;
+ * - `editor`: the dashboard, Today's Five, Stories, Sources, Missed Stories, Reader Clicks, Games (including Approve), Train the AI and Pages;
  *   not Users or Players.
  * - no role (a signed-in account with no `staff` row and not listed in
  *   STAFF_ADMIN_EMAILS): nothing.
@@ -17,8 +17,8 @@ export const ROLES = ["admin", "editor"];
 
 /** The admin pages a role may open, by the key each page passes to its gate. */
 const PAGES = {
-  admin: ["dashboard", "today", "stories", "sources", "coverage", "clicks", "games", "pages", "users", "players"],
-  editor: ["dashboard", "today", "stories", "sources", "coverage", "clicks", "games", "pages"],
+  admin: ["dashboard", "today", "stories", "sources", "coverage", "clicks", "games", "train", "pages", "users", "players"],
+  editor: ["dashboard", "today", "stories", "sources", "coverage", "clicks", "games", "train", "pages"],
 };
 
 export const NO_ROLE_MESSAGE = "Your account has no staff role.";

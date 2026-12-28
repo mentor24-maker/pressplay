@@ -18,19 +18,20 @@ import { draftLocalPoll, pollReportLine } from "./localPoll.js";
 import { draftLocalSatire, satireReportLine } from "./localSatire.js";
 import { draftLocalHeadline, headlineReportLine } from "./localHeadline.js";
 import { draftLocalNeighborhood, neighborhoodReportLine } from "./localNeighborhood.js";
+import { lessonClient, recordLessonsUsed } from "./gameLessons.js";
 import { draftDailyNewsQuiz, quizReportLine as newsQuizLine } from "./dailyNewsQuiz.js";
 
 /** The timer runs at 5 AM Mountain, when today holds few stories: look back to the start of the previous Mountain day. */
 export const predictSince = (now = Date.now()) => dayStartIn(now - 24 * 36e5);
 
 export const DRAFTERS = {
-  "local-quiz": { run: (db) => draftLocalQuiz(db), line: localQuizLine },
-  "local-predict": { run: (db) => draftPredictions(db, { budgetMs: RUN_BUDGET_MS, sinceMs: predictSince() }), line: (r) => predictReport(r).at(-1) },
-  "local-poll": { run: (db) => draftLocalPoll(db), line: pollReportLine },
-  "local-satire": { run: (db) => draftLocalSatire(db), line: satireReportLine },
-  "local-headline": { run: (db) => draftLocalHeadline(db), line: headlineReportLine },
-  "local-neighborhood": { run: (db) => draftLocalNeighborhood(db), line: neighborhoodReportLine },
-  "daily-news-quiz": { run: (db) => draftDailyNewsQuiz(db), line: newsQuizLine },
+  "local-quiz": { run: (db, client) => draftLocalQuiz(db, { client }), line: localQuizLine },
+  "local-predict": { run: (db, client) => draftPredictions(db, { client, budgetMs: RUN_BUDGET_MS, sinceMs: predictSince() }), line: (r) => predictReport(r).at(-1) },
+  "local-poll": { run: (db, client) => draftLocalPoll(db, { client }), line: pollReportLine },
+  "local-satire": { run: (db, client) => draftLocalSatire(db, { client }), line: satireReportLine },
+  "local-headline": { run: (db, client) => draftLocalHeadline(db, { client }), line: headlineReportLine },
+  "local-neighborhood": { run: (db, client) => draftLocalNeighborhood(db, { client }), line: neighborhoodReportLine },
+  "daily-news-quiz": { run: (db, client) => draftDailyNewsQuiz(db, { client }), line: newsQuizLine },
 };
 
 /** The four playable games' drafters, in the order staff see their buttons (PP-70). The other three are not runnable by hand. */
@@ -46,14 +47,19 @@ export function drafterFor(name) {
   return typeof name === "string" && Object.hasOwn(DRAFTERS, name) ? DRAFTERS[name] : null;
 }
 
-/** Run one drafter. Never throws. Returns { ok, capped, report, errors }. */
-export async function runDrafter(name, supabase) {
+/** The ids of the games a run saved: one for most drafters, several for What Happens Next?. */
+export const draftedIds = (r) => [r?.drafted?.id, ...(r?.drafts || []).map((d) => d.gameId)].filter(Number.isInteger);
+
+/** Run one drafter with the newsroom's lessons (PP-111). Never throws. Returns { ok, capped, report, errors }. */
+export async function runDrafter(name, supabase, { lessonsFor = lessonClient } = {}) {
   const d = drafterFor(name);
   if (!d) return { ok: false, report: `unknown drafter ${name}`, errors: [] };
   if (!supabase) return { ok: false, report: `${name}: no database (the Supabase keys are not set)`, errors: [] };
   try {
-    const r = await d.run(supabase);
-    const errors = r.errors || [];
+    const { client, lessons } = await lessonsFor(supabase, name);
+    const r = await d.run(supabase, client);
+    const unrecorded = await recordLessonsUsed(supabase, draftedIds(r), lessons);
+    const errors = [...(r.errors || []), ...(unrecorded ? [unrecorded] : [])];
     // A run stopped by the monthly cap made no drafts, so it shows as failed in the timer's log too.
     const ok = !r.off && !r.failed && !r.capped;
     return { ok, capped: !!r.capped, report: !r.off ? d.line(r) : `${name}: not run (${r.off})`, errors };

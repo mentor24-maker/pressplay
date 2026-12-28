@@ -6,6 +6,7 @@
  * Exits 1 when a step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
+import { lessonClient } from "../src/lib/gameLessons.js";
 import { draftLocalQuiz, quizReportLine } from "../src/lib/localQuiz.js";
 
 const supabase = supabaseAdmin();
@@ -14,7 +15,8 @@ if (!supabase) {
   process.exit(0);
 }
 
-const r = await draftLocalQuiz(supabase);
+const { client } = await lessonClient(supabase, "local-quiz"); // follows the newsroom's lessons (PP-111)
+const r = await draftLocalQuiz(supabase, { client });
 console.log(quizReportLine(r));
 r.errors.forEach((e) => console.log("  ×", e));
 process.exit(r.failed ? 1 : 0);

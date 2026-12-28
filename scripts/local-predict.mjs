@@ -8,10 +8,13 @@
  * dates and counts only, never article text.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
+import { lessonClient } from "../src/lib/gameLessons.js";
 import { draftPredictions, report } from "../src/lib/localPredict.js";
 
 const dryRun = process.argv.includes("--dry");
-const r = await draftPredictions(supabaseAdmin(), { dryRun });
+const db = supabaseAdmin();
+const { client } = await lessonClient(db, "local-predict"); // follows the newsroom's lessons (PP-111)
+const r = await draftPredictions(db, { client, dryRun });
 report(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));
 process.exit(r.off || r.failed ? 1 : 0);

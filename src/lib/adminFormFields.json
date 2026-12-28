@@ -26,6 +26,16 @@
   "id",
   "status"
  ],
+ "games/[id]/RateGame.jsx": [
+  "id",
+  "item",
+  "rating",
+  "reason",
+  "note",
+  "id",
+  "item",
+  "rating"
+ ],
  "games/new/NewGameForm.jsx": [
   "data",
   "kind-choice",
@@ -72,6 +82,16 @@
  ],
  "today/PicksForm.jsx": [
   "{`slot${i + 1}`}"
+ ],
+ "train/LessonForms.jsx": [
+  "kind",
+  "text",
+  "kind",
+  "id",
+  "enabled",
+  "id",
+  "id",
+  "text"
  ],
  "users/UserForms.jsx": [
   "email",

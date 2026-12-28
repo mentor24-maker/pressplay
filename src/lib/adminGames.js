@@ -19,7 +19,7 @@ export const STATUS_LABELS = { draft: "Draft", approved: "Approved", published: 
 /** Rows per page: Supabase stops at 1,000 rows without an error. Same as adminStories.js. */
 export const PAGE_ROWS = 1000;
 
-const COLUMNS = "id,type,status,payload,created_at,published_at,story:stories(title,url,source)";
+const COLUMNS = "id,type,status,payload,created_at,created_by,published_at,story:stories(title,url,source)";
 
 /** A filter value only counts when it is on the list; anything else is ignored. */
 export function cleanFilter(value, allowed) {
@@ -311,7 +311,7 @@ function canonical(v) {
 export async function editGame(supabase, id, { fields, expected } = {}) {
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
-  const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
+  const found = await supabase.from("games").select("id,type,status,created_by,payload").eq("id", gameId).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
   const g = found.data;
@@ -324,7 +324,7 @@ export async function editGame(supabase, id, { fields, expected } = {}) {
   if (!up.data || up.data.length !== 1 || canonical(up.data[0].payload) !== canonical(res.payload)) {
     return { ok: false, error: `game ${gameId} was not saved (it changed underneath this click)` };
   }
-  return { ok: true };
+  return { ok: true, before: g, after: { ...g, payload: res.payload } };
 }
 
 /** One game for the edit page, or { error } / { missing }. */

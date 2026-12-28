@@ -143,8 +143,12 @@ const unchanged = (db, before) => assert.deepEqual(db.rows[0].payload, before);
 
 test("a good quiz edit changes the edited fields and keeps the drafter's own", async () => {
   const db = fakeDb([quizGame()]);
-  assert.deepEqual(await editGame(db, "1", { fields: quizFields(), expected: "draft" }), { ok: true });
+  const saved = await editGame(db, "1", { fields: quizFields(), expected: "draft" });
+  assert.equal(saved.ok, true);
   const p = db.rows[0].payload;
+  // Both versions come back, so the edit can teach the AI (PP-111).
+  assert.deepEqual(saved.before.payload, quizGame().payload);
+  assert.deepEqual(saved.after.payload, p);
   assert.equal(p.questions[0].question, "New Q1?");
   assert.deepEqual(p.questions[0].options, ["a", "B!", "c"]);
   assert.equal(p.questions[0].answer, 2);
@@ -292,7 +296,7 @@ test("a neighborhood quiz (clue and place, no question) can be edited, and place
 test("a good save is not reported as lost when the database reorders keys", async () => {
   const db = fakeDb([game({ payload: { questions: [{ question: "Q?", options: ["a", "b"], answer: 0 }] } })], { reorderKeys: true });
   const r = await editGame(db, 1, { fields: { "q0.question": "Q?", "q0.opt0": "a", "q0.opt1": "b", "q0.answer": "0", "q0.explanation": "New." } });
-  assert.deepEqual(r, { ok: true });
+  assert.equal(r.ok, true);
 });
 
 // ---- Writing a quiz by hand (PP-74) ----

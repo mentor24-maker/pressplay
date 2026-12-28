@@ -458,6 +458,58 @@ $$;
 revoke all on function save_game_answer(bigint, text, int, uuid, uuid, boolean, int) from public, anon, authenticated;
 grant execute on function save_game_answer(bigint, text, int, uuid, uuid, boolean, int) to service_role;
 
+-- PP-111: staff train the AI. Private: only the server reads and writes these.
+-- What staff thought of one question or headline the AI wrote (src/lib/gameFeedback.js):
+-- a rating, or an edit (`item_text` is the AI's words, `final_text` theirs).
+create table if not exists game_feedback (
+  id          bigint generated always as identity primary key,
+  game_id     bigint references games(id) on delete set null,
+  kind        text not null,                    -- the drafter's name, e.g. 'local-quiz'
+  item_key    text not null,
+  item_text   text not null,
+  user_id     uuid references auth.users(id) on delete set null,
+  source      text not null check (source in ('rating', 'edit')),
+  rating      text check (rating in ('good', 'bad')),
+  reasons     text[] not null default '{}',
+  note        text not null default '',
+  final_text  text not null default '',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  check ((source = 'rating') = (rating is not null)),
+  unique (game_id, item_key, user_id, source)
+);
+create index if not exists game_feedback_kind_idx on game_feedback (kind, updated_at desc);
+alter table game_feedback enable row level security;
+revoke all on game_feedback from anon, authenticated;
+
+-- The lessons every drafter follows (src/lib/gameLessons.js). `kind` is a
+-- drafter's name, or 'all'. `source` says who wrote it; `edited` that a person
+-- changed a suggested one. `evidence` is the feedback behind a suggested one.
+create table if not exists game_lessons (
+  id          bigint generated always as identity primary key,
+  kind        text not null,
+  text        text not null check (char_length(text) between 1 and 160),
+  enabled     boolean not null default true,
+  source      text not null check (source in ('suggested', 'staff')),
+  edited      boolean not null default false,
+  why         text not null default '',
+  evidence    jsonb not null default '[]',
+  created_by  uuid references auth.users(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists game_lessons_kind_idx on game_lessons (kind);
+alter table game_lessons enable row level security;
+revoke all on game_lessons from anon, authenticated;
+
+-- The lessons a game was written with, kept apart from `games` because the
+-- public may read a published game's row.
+create table if not exists game_lesson_uses (
+  game_id  bigint primary key references games(id) on delete cascade,
+  lessons  jsonb not null                       -- [{ id, text }]
+);
+alter table game_lesson_uses enable row level security;
+revoke all on game_lesson_uses from anon, authenticated;
+
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
 revoke all on events from anon, authenticated;

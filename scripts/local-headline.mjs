@@ -8,10 +8,13 @@
  * dollars, then the drafted items. Exits 1 when a step failed.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
+import { lessonClient } from "../src/lib/gameLessons.js";
 import { draftLocalHeadline, headlineReportLine, headlineItemLines } from "../src/lib/localHeadline.js";
 
 const dryRun = process.argv.includes("--dry");
-const r = await draftLocalHeadline(supabaseAdmin(), { dryRun });
+const db = supabaseAdmin();
+const { client } = await lessonClient(db, "local-headline"); // follows the newsroom's lessons (PP-111)
+const r = await draftLocalHeadline(db, { client, dryRun });
 console.log(headlineReportLine(r));
 headlineItemLines(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));
