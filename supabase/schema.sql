@@ -266,8 +266,10 @@ grant update (display_name) on profiles to authenticated;
 alter table plays enable row level security;
 drop policy if exists "read own plays" on plays;
 create policy "read own plays"   on plays for select using (auth.uid() = profile_id);
+-- PP-106: a player may no longer add their own `plays` row (it carried `points`).
+-- The table stays, read-only to its owner; scores live in `point_events` below.
 drop policy if exists "insert own plays" on plays;
-create policy "insert own plays" on plays for insert with check (auth.uid() = profile_id);
+revoke insert, update, delete, truncate on plays from anon, authenticated;
 
 alter table predictions enable row level security;
 drop policy if exists "predictions are public" on predictions;
@@ -512,6 +514,151 @@ create table if not exists game_lesson_uses (
 );
 alter table game_lesson_uses enable row level security;
 revoke all on game_lesson_uses from anon, authenticated;
+
+-- PP-106: the points ledger and the rules, levels and badges it runs on. All
+-- five tables are private: row security on, no policy, no access for the public
+-- or signed-in keys; only the server (service role) reads and writes them
+-- (src/lib/points.js). Nothing is awarded by this file.
+
+-- The ledger: one row per award, only ever added to (a correction is a new row,
+-- so `points` may be negative). `award_key` is unique, so an award sent twice is
+-- kept once. Deleting a game keeps its awards (`game_id` is cleared); deleting a
+-- player deletes theirs. `day` is the Mountain-time date.
+create table if not exists point_events (
+  id          bigint generated always as identity primary key,
+  player_id   uuid not null references auth.users(id) on delete cascade,
+  rule_key    text not null check (rule_key <> ''),
+  points      int not null,
+  game_id     bigint references games(id) on delete set null,
+  question    text,
+  day         date not null,
+  reason      text,
+  staff_id    uuid references auth.users(id) on delete set null,
+  award_key   text not null unique check (award_key <> ''),
+  created_at  timestamptz not null default now()
+);
+create index if not exists point_events_player_idx on point_events (player_id, created_at desc);
+create index if not exists point_events_day_idx on point_events (day);
+alter table point_events enable row level security;
+revoke all on point_events from anon, authenticated;
+revoke all on sequence point_events_id_seq from anon, authenticated;
+
+-- What each kind of award is worth. `key` is fixed (code finds a rule by it, never
+-- by its label), so renaming a label cannot change a score. A change affects
+-- future awards only: each ledger row keeps the points it was given.
+create table if not exists game_rules (
+  key         text primary key check (key ~ '^[a-z_]+$'),
+  label       text not null check (label <> ''),
+  points      int not null,
+  enabled     boolean not null default true,
+  updated_by  uuid references auth.users(id) on delete set null,
+  updated_at  timestamptz not null default now()
+);
+alter table game_rules enable row level security;
+revoke all on game_rules from anon, authenticated;
+
+create table if not exists game_levels (
+  id          bigint generated always as identity primary key,
+  name        text not null unique check (name <> ''),
+  min_points  int not null unique check (min_points >= 0)
+);
+alter table game_levels enable row level security;
+revoke all on game_levels from anon, authenticated;
+revoke all on sequence game_levels_id_seq from anon, authenticated;
+
+-- A badge is a measure and a target ("correct_answers", 50), for one game
+-- (`game` is its page address, e.g. 'know-your-city') or for all when empty.
+-- A retired badge stays so earned ones keep their meaning.
+create table if not exists game_badges (
+  key          text primary key check (key ~ '^[a-z0-9_]+$'),
+  name         text not null check (name <> ''),
+  description  text not null default '',
+  picture      text not null default '',
+  measure      text not null check (measure <> ''),
+  target       int not null check (target > 0),
+  game         text,
+  status       text not null default 'active' check (status in ('active', 'retired'))
+);
+alter table game_badges enable row level security;
+revoke all on game_badges from anon, authenticated;
+
+create table if not exists player_badges (
+  player_id  uuid not null references auth.users(id) on delete cascade,
+  badge_key  text not null references game_badges(key),
+  earned_at  timestamptz not null default now(),
+  primary key (player_id, badge_key)
+);
+alter table player_badges enable row level security;
+revoke all on player_badges from anon, authenticated;
+
+-- Starting values. A rule or badge is added only where its key is missing, and
+-- the levels only while there are none, so running this file again never undoes
+-- a change staff made.
+insert into game_rules (key, label, points) values
+  ('correct_answer',     'Right answer',               10),
+  ('finish_round',       'Finished a round',            5),
+  ('perfect_round',      'Perfect round',              20),
+  ('correct_prediction', 'Correct prediction',         20),
+  ('streak_week',        'Seven days in a row',        25)
+on conflict (key) do nothing;
+
+insert into game_levels (name, min_points)
+select * from (values
+  ('Newcomer', 0), ('Headline Reader', 50), ('Page Turner', 200), ('Regular', 500),
+  ('Fact Finder', 1000), ('Local Expert', 2000), ('News Hound', 4000), ('Front Page Regular', 7500)
+) as v(name, min_points)
+where not exists (select 1 from game_levels);
+
+insert into game_badges (key, name, description, picture, measure, target, game) values
+  ('first_round',     'First Round',       'Finish your first round.',                  'first-round',     'rounds_finished',     1,  null),
+  ('perfect_round',   'Perfect Round',     'Get every answer in a round right.',        'perfect-round',   'perfect_rounds',      1,  null),
+  ('streak_7',        'Seven-Day Streak',  'Play seven days in a row.',                 'streak-7',        'streak_days',         7,  null),
+  ('streak_30',       'Thirty-Day Streak', 'Play thirty days in a row.',                'streak-30',       'streak_days',         30, null),
+  ('called_it',       'Called It',         'Get a What Happens Next? prediction right.', 'called-it',      'correct_predictions', 1,  null),
+  ('oracle',          'Oracle',            'Get 10 predictions right.',                 'oracle',          'correct_predictions', 10, null),
+  ('local_expert',    'Local Expert',      'Get 50 answers right in Know Your City.',   'local-expert',    'correct_answers',     50, 'know-your-city'),
+  ('satire_spotter',  'Satire Spotter',    'Get 50 answers right in Fact, Fiction, or Satire.', 'satire-spotter', 'correct_answers', 50, 'fact-fiction-satire')
+on conflict (key) do nothing;
+
+-- On the player's profile: whether they have left the leaderboard, and the
+-- highest level they have reached (never lowered by a rule or ladder change).
+-- A player's own key cannot write either: only `display_name` is granted.
+alter table profiles add column if not exists leaderboard_hidden boolean not null default false;
+alter table profiles add column if not exists top_level bigint references game_levels(id) on delete set null;
+revoke update on profiles from anon, authenticated;
+grant update (display_name) on profiles to authenticated;
+
+-- Adds a list of awards in one step and returns how many were new. Each item:
+-- { player_id, rule_key, points, game_id?, question?, day, reason?, staff_id?, award_key }.
+-- An `award_key` already in the ledger is skipped, so sending a list twice, or two
+-- at the same moment, adds each award once (the unique key makes the second wait,
+-- then skip). Rows go in key order so two overlapping lists cannot deadlock.
+-- A malformed item fails the whole list and adds nothing. Server only.
+create or replace function add_point_events(p_awards jsonb)
+returns int
+language plpgsql
+set search_path = public
+as $$
+declare
+  added int;
+begin
+  if p_awards is null or jsonb_typeof(p_awards) <> 'array' then
+    raise exception 'add_point_events needs a list of awards';
+  end if;
+  with new_rows as (
+    insert into point_events (player_id, rule_key, points, game_id, question, day, reason, staff_id, award_key)
+    select a.player_id, a.rule_key, a.points, a.game_id, a.question, a.day, a.reason, a.staff_id, a.award_key
+    from jsonb_to_recordset(p_awards) as a(player_id uuid, rule_key text, points int, game_id bigint, question text, day date, reason text, staff_id uuid, award_key text)
+    order by a.award_key
+    on conflict (award_key) do nothing
+    returning 1
+  )
+  select count(*) into added from new_rows;
+  return added;
+end;
+$$;
+revoke all on function add_point_events(jsonb) from public, anon, authenticated;
+grant execute on function add_point_events(jsonb) to service_role;
 
 -- events and story_events: private like story_bodies (RLS on, no policy, no grants).
 alter table events enable row level security;
