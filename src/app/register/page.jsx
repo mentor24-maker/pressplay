@@ -7,7 +7,7 @@ export default function RegisterPage() {
   return (
     <main className="wrap">
       <h1>Register to Play</h1>
-      <p className="sub">Make a free account to play every game.</p>
+      <p className="sub">Make a free account to see how your answers compare with others in your community.</p>
       <RegisterForm />
     </main>
   );

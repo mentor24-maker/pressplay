@@ -7,7 +7,7 @@ import { playerName, authCheckOutcome } from "@/lib/playerAuth";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  // Not currentUser(): that turns every error into "signed out", and the Register to Play box would then lock signed-in players out whenever Supabase hiccups (PP-61).
+  // Not currentUser(): that turns every error into "signed out", and a signed-in player would then be told to register whenever Supabase hiccups (PP-61).
   const supabase = await supabaseServer();
   let user = null;
   if (supabase) {

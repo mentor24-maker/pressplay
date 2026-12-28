@@ -1,0 +1,100 @@
+// Answers and how everyone else did (PP-104). The database half is save_game_answer in supabase/schema.sql.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseAnswer, questionsOf, countList, answerQuestion, publicReply, isVisitorId } from "./gameAnswers.js";
+import { questionKey, shares, compareLine } from "./questionKey.js";
+import { CHOICES } from "./factFictionSatire.js";
+
+const TODAY = "2026-12-27";
+const q = { question: "Who won?", options: ["Reds", "Blues", "Greens"], answer: 1 };
+const city = { id: 7, type: "quiz", status: "published", payload: { local: true, questions: [q] } };
+const predict = (extra) => ({ id: 9, type: "predict", status: "published", payload: { question: "Will it pass?", options: ["Yes", "No"], ...extra } });
+
+test("parseAnswer takes a well-formed answer and nothing else", () => {
+  const good = { gameId: 7, question: "abc123", choice: 2 };
+  assert.deepEqual(parseAnswer(JSON.stringify(good)), good);
+  for (const bad of [{ gameId: "7" }, { gameId: 0 }, { gameId: 1.5 }, { question: "" }, { question: "a b" }, { question: "a".repeat(21) }, { choice: -1 }, { choice: 1.5 }, { choice: 21 }, { choice: null }]) {
+    assert.equal(parseAnswer(JSON.stringify({ ...good, ...bad })), null, JSON.stringify(bad));
+  }
+  for (const text of ["", "{", "null", "[]", undefined, " ".repeat(301)]) assert.equal(parseAnswer(text), null);
+});
+
+test("a question's key changes with its wording or its options, and is one parseAnswer accepts", () => {
+  const key = questionKey(q.question, q.options);
+  assert.equal(key, questionKey(q.question, [...q.options]));
+  assert.notEqual(key, questionKey("Who lost?", q.options));
+  assert.notEqual(key, questionKey(q.question, ["Blues", "Reds", "Greens"]));
+  assert.ok(parseAnswer(JSON.stringify({ gameId: 1, question: key, choice: 0 })));
+});
+
+test("questionsOf reads every kind of public game, and only published ones", () => {
+  const key = questionKey(q.question, q.options);
+  assert.deepEqual(questionsOf(city, TODAY), [{ key, options: 3, open: true }]);
+  assert.deepEqual(questionsOf({ ...city, payload: { format: "daily_news", questions: [q] } }, TODAY), [{ key, options: 3, open: true }]);
+  const round = { id: 8, type: "satire", status: "published", payload: { local: true, headlines: [{ headline: "A", answer: "fact" }, { headline: "B", answer: "satire" }] } };
+  assert.deepEqual(questionsOf(round, TODAY).map((x) => x.key).sort(), ["A", "B"].map((h) => questionKey(h, CHOICES)).sort());
+  assert.equal(questionsOf(predict({ answer_date: "2026-12-30" }), TODAY)[0].open, true);
+  assert.equal(questionsOf(predict({ answer_date: TODAY }), TODAY)[0].open, false, "picks close on the day of the decision");
+  assert.equal(questionsOf(predict({ outcome: 0 }), TODAY)[0].open, false);
+  for (const status of ["draft", "approved", "retired"]) assert.deepEqual(questionsOf({ ...city, status }, TODAY), []);
+  assert.deepEqual(questionsOf(null, TODAY), []);
+});
+
+function fakeDb(game, answer = { data: { full: false, mine: 1, counts: [{ choice: 1, n: 3 }] }, error: null }) {
+  const calls = [];
+  const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: game, error: null }) };
+  return { calls, from: () => chain, rpc: async (name, args) => { calls.push([name, args]); return answer; } };
+}
+const ask = { gameId: 7, question: questionKey(q.question, q.options), choice: 1 };
+
+test("answerQuestion saves under who it was given and returns a count per option", async () => {
+  const db = fakeDb(city);
+  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0] });
+  const [name, args] = db.calls[0];
+  assert.equal(name, "save_game_answer");
+  assert.deepEqual([args.p_player, args.p_visitor, args.p_save], [null, "v", true]);
+});
+
+test("answerQuestion refuses a question or option that is not in the game, without touching the answers", async () => {
+  for (const wrong of [{ question: "nope" }, { choice: 3 }]) {
+    const db = fakeDb(city);
+    assert.deepEqual(await answerQuestion(db, { ...ask, ...wrong }, { visitor: "v", today: TODAY }), { missing: true });
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("a closed prediction and a preview are counted but not saved", async () => {
+  const closed = fakeDb(predict({ outcome: 0 }));
+  await answerQuestion(closed, { gameId: 9, question: questionKey("Will it pass?", ["Yes", "No"]), choice: 1 }, { visitor: "v", today: TODAY });
+  assert.equal(closed.calls[0][1].p_save, false);
+  const preview = fakeDb(city);
+  await answerQuestion(preview, ask, { visitor: "v", save: false, today: TODAY });
+  assert.equal(preview.calls[0][1].p_save, false);
+});
+
+test("a database error, or an answer that makes no sense, is an error", async () => {
+  assert.deepEqual(await answerQuestion(fakeDb(city, { data: null, error: { message: "boom" } }), ask, { visitor: "v", today: TODAY }), { error: "boom" });
+  assert.ok((await answerQuestion(fakeDb(city, { data: null, error: null }), ask, { visitor: "v", today: TODAY })).error);
+});
+
+test("someone without an account is never sent the figures", () => {
+  const result = { ok: true, mine: 1, counts: [0, 3, 0] };
+  assert.deepEqual(publicReply(result, false), { registered: false });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0] });
+});
+
+test("the shares and the comparison line", () => {
+  assert.deepEqual(shares([0, 0]), [0, 0]);
+  assert.deepEqual(shares([1, 3]), [25, 75]);
+  assert.deepEqual(countList([{ choice: 0, n: "2" }, { choice: 9, n: 4 }], 2), [2, 0]);
+  assert.match(compareLine({ counts: [0, 0], mine: null, answer: null }), /No answers/);
+  assert.match(compareLine({ counts: [1, 0], mine: 0, answer: 1 }), /first/);
+  assert.equal(compareLine({ counts: [1, 3], mine: 0, answer: 1 }), "75% of players got this one right.");
+  assert.equal(compareLine({ counts: [1, 3], mine: 0, answer: null }), "25% of players picked the same as you.");
+  assert.equal(compareLine({ counts: [1, 3], mine: null, answer: null }), "4 players made a pick.");
+});
+
+test("a visitor id must be a random id, not whatever a cookie says", () => {
+  assert.equal(isVisitorId("3f2b8c1e-1111-4222-8333-444455556666"), true);
+  for (const v of ["", "x", undefined, "3f2b8c1e-1111-4222-8333-444455556666'--"]) assert.equal(isVisitorId(v), false);
+});

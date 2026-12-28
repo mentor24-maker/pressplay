@@ -114,11 +114,6 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .gamerow .gcbody p:not(.gckick){font-size:15px;color:var(--muted)}
 .gcplay{align-self:flex-start;margin-top:auto;display:inline-block;background:var(--game-ink);color:#fff;font-weight:700;font-size:14px;padding:10px 22px;border-radius:999px}
 .gcplay.soon{background:transparent;color:var(--muted);border:1px solid var(--line);padding:9px 20px}
-.gamecover{display:grid;min-height:120px}
-.gamecover>*{grid-area:1/1;min-width:0}
-.gamecover-under{opacity:.35;pointer-events:none;user-select:none}
-.gamecover-box{position:relative;z-index:5;display:flex;justify-content:center;align-items:flex-start;padding:16px 8px}
-.gamecover-box .playbox{width:100%}
 /* PressPlay's look (PP-93). Playing happens in the royal blue panel; a game's own colour (--game, --game-ink, from src/lib/games.js) marks its card and the band on its page. Every outline is dark: publicLook.test.mjs. */
 .gamepage{max-width:808px}
 .gameband{display:grid;grid-template-columns:1fr 240px;align-items:stretch;overflow:hidden;margin:32px 0 20px;background:var(--game);border:1px solid var(--game-ink);border-radius:25px}
@@ -136,3 +131,23 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .game .btn:disabled{background:#fff;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);cursor:default}
 .game a:not(.btn){color:var(--blue-deep);text-decoration:underline}
 @media(max-width:640px){.gameband{grid-template-columns:1fr}.gameband img{height:150px;min-height:0;order:-1}.gbtext{padding:20px}.story.game{padding:22px 18px}}
+/* A game and its results panel side by side (PP-104, src/components/PlayBoard.jsx) */
+.gamepage:has(.playboard){max-width:1120px}
+.playboard{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;margin-bottom:20px}
+.playboard-game>.story.game{height:100%;margin:0}
+.results{background:#fff;border:1px solid var(--blue);border-radius:25px;padding:28px}
+.results h2{color:var(--navy);font-size:21px;line-height:1.3;letter-spacing:-.02em;margin-bottom:8px}
+.results p+p,.results .bars+p{margin-top:12px}
+.results a{color:var(--blue-deep);text-decoration:underline}
+.results .playbox{max-width:none;margin-top:16px;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
+.results-label{display:inline-block;background:var(--blue);color:#fff;font-weight:700;font-size:13px;padding:5px 14px;border-radius:999px;margin-bottom:14px}
+.results-note{font-size:13.5px;color:var(--muted)}
+.bars{list-style:none;display:grid;gap:14px;margin:16px 0}
+.bar-text{display:flex;justify-content:space-between;gap:14px;font-size:14.5px}
+.bar-figure{white-space:nowrap;font-weight:700;color:var(--navy)}
+.bar{height:12px;margin-top:5px;background:var(--blue-soft);border-radius:999px;overflow:hidden}
+.bar div{height:100%;background:var(--blue)}
+.bar .right{background:var(--teal-dark)}
+/* What Happens Next? is a list of questions: its panel stays in view while the list scrolls. */
+.playboard:has(.story.game~.story.game) .results{align-self:start;position:sticky;top:140px}
+@media(max-width:800px){.playboard{grid-template-columns:1fr}.playboard:has(.story.game~.story.game) .results{position:static}.results{padding:22px 18px}}

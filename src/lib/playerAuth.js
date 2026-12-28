@@ -111,7 +111,7 @@ export function hasSessionCookie(cookieNames) {
 
 /**
  * Did Supabase's sign-in check fail because nobody is signed in ("signed-out"), or because it could not answer ("unavailable": an outage, a timeout, a 429 or a 5xx)? (PP-61)
- * The Register to Play box locks the game only on "signed-out"; "unavailable" lets the player play.
+ * The results panel (PlayBoard.jsx) invites a reader to register only on "signed-out".
  */
 export function authCheckOutcome(error) {
   if (!error) return "ok";
@@ -121,7 +121,7 @@ export function authCheckOutcome(error) {
   if (text.includes("session missing") || text.includes("sessionmissing") || status === 401 || status === 403) return "signed-out";
   if (/(session_not_found|bad_jwt|user_not_found|invalid jwt|jwt expired|refresh_token)/.test(text)) return "signed-out";
   if (status >= 400 && status < 500) return "signed-out";
-  return "unavailable"; // an error we cannot read: never lock a player out on a guess
+  return "unavailable"; // an error we cannot read: never call a player signed out on a guess
 }
 
 /**

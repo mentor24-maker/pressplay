@@ -2,10 +2,12 @@
 /** The playable Know Your City quiz (PP-37): one question at a time, an explanation and source link after each answer, a score at the end. */
 import { useState } from "react";
 import { recordGameEvent } from "@/components/recordGameEvent";
+import { useAnswerReport } from "@/components/answerReport";
 
-/** `track` (PP-90) names the game in the anonymous reader counts; without it nothing is recorded. */
-export default function KnowYourCityGame({ questions, name = "Know Your City", closingLine, track }) {
+/** `gameId` goes with each answer to the results panel (PP-104). `track` (PP-90) names the game in the anonymous reader counts; without it nothing is recorded. */
+export default function KnowYourCityGame({ gameId, questions, name = "Know Your City", closingLine, track }) {
   const record = (kind) => { if (track) recordGameEvent(track, kind); };
+  const report = useAnswerReport();
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState(null);
   const [score, setScore] = useState(0);
@@ -30,6 +32,7 @@ export default function KnowYourCityGame({ questions, name = "Know Your City", c
   const choose = (i) => {
     if (answered) return;
     setPicked(i);
+    report({ gameId, question: q.question, options: q.options, choice: i, answer: q.answer });
     if (index === 0) record("start");
     if (i === q.answer) setScore((s) => s + 1);
   };
