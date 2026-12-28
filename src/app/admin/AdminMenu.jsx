@@ -10,6 +10,7 @@ const LINKS = [
   ["Today's Five", "/admin/today", "today"],
   ["Stories", "/admin/stories", "stories"],
   ["Sources", "/admin/sources", "sources"],
+  ["Missed Stories", "/admin/coverage", "coverage"],
   ["Games", "/admin/games", "games"],
   ["Pages", "/admin/pages", "pages"],
   ["Users", "/admin/users", "users"],

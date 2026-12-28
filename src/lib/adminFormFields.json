@@ -4,6 +4,9 @@
   "password",
   "again"
  ],
+ "coverage/page.jsx": [
+  "outlet"
+ ],
  "games/DraftNowButtons.jsx": [
   "drafter"
  ],

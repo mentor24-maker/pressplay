@@ -518,6 +518,21 @@ stopped publishing stands out. It only reads stored stories (no fetch errors
 from the ingest run); a failed read shows "a query failed" naming the step. The
 rules are in `src/lib/adminSources.js`.
 
+**Missed Stories** (PP-96). `/admin/coverage` (admins and editors; "Missed Stories"
+in the menu after Sources) answers one question: which news events did the other
+local outlets run in the last 48 hours that the outlet I pick did not? The
+picker lists the feeds in `data/feeds.json` whose category is `loc`, read from
+the file, and the choice rides in the address (`?outlet=Denverite`). An event is
+listed when at least one other local outlet has a story on it from the last 48
+hours and the picked outlet has no story on it at all, of any age. National feeds
+never count, and a story staff hid from the public site still does. Each row
+shows the headline of the first other outlet to run it (linked), every other
+outlet that ran it, how many, and when the first ran it in Mountain time; most
+outlets first, then newest. The page says plainly that it only knows what each
+feed carried and matches by wording, warns when the picked outlet has no stored
+story from the last 48 hours, and counts recent stories with no event yet, which
+it cannot compare. Read-only; the rules are in `src/lib/adminCoverage.js`.
+
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then
 **Active**). An admin can **invite** an email as admin or editor (Supabase's
