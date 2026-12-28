@@ -284,6 +284,9 @@ columns).
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
 | `game_answers` | **Private.** What each person answered (PP-104): the game, a short key for the question, their choice, and either their account or a random id from a cookie. One row per person per question; the first answer is kept. | **Yes.** `/api/answers` writes it and counts it for the results panel. |
+| `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. | **Yes.** `/admin/games/<id>` writes it. |
+| `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
+| `game_lesson_uses` | **Private.** The lessons each game was written with (PP-111). | Written by `runDrafter` in `src/lib/drafterCron.js`; shown on the game's page. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -512,6 +515,27 @@ two or more different options, a right answer that points at one of them, an
 explanation not emptied) and reads the row back after writing; a refusal says
 what is wrong in plain words, e.g. "Question 2 has no right answer.", and
 writes nothing. The same page has the Publish button.
+
+**Train the AI** (PP-111, modelled on StarCaster's Outreach Wizard). Under a
+game the AI drafted, **Rate This Game** lists each question or headline with
+**Good** and **Needs Work**; after either, staff can tick reasons and leave a
+note. Saving an edit to an AI draft counts as feedback too, and an edited
+question is not rated, since the words are no longer the AI's. After every five
+new pieces of feedback on a game, Claude turns the newest 60 into at most six
+one-sentence lessons. Each must name the feedback behind it or it is dropped,
+and the "From 3 rated Needs Work" line is counted by the code, not written by
+the AI. `/admin/train` (admins and editors) shows the games waiting for a
+rating and each game's score; `/admin/train/<drafter>` shows its lessons, where
+staff can turn one off, reword it, delete it, write their own (for one game or
+all) or press **Update Lessons Now**. An update replaces only suggestions nobody
+has reworded or turned off.
+Every drafter, on its timer, by Draft Now or by its script, follows the lessons
+that are on (20 at most, staff's own first). The rules on accuracy, neutrality
+and tone always outrank them. If the lessons cannot be read, nothing is drafted
+and the run says why. A lesson update is booked in `ai_spend` like any other
+call (purpose `game_lessons`) and counts toward the $10 monthly cap. There is
+one shared set of lessons: PressPlay has no separate newsrooms yet. The rules
+are in `src/lib/gameFeedback.js` and `src/lib/gameLessons.js`.
 
 **Today's Five** (PP-52). `/admin/today` (admins and editors; "Today's Five" in
 the menu, right after Dashboard) is where a person chooses the day's five

@@ -8,6 +8,8 @@ import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame, recordOutcome, editGame, createGame } from "@/lib/adminGames";
+import { recordEdits } from "@/lib/gameFeedback";
+import { refreshIfDue } from "../train/refresh";
 import { runDrafter, STAFF_DRAFTERS } from "@/lib/drafterCron";
 import { PAGE_PATH } from "@/lib/knowYourCity";
 import { PAGE_PATH as SATIRE_PATH } from "@/lib/factFictionSatire";
@@ -59,7 +61,17 @@ export async function recordOutcomeAction(_prev, formData) {
 export async function editGameAction(_prev, formData) {
   const fields = {};
   for (const [k, v] of formData.entries()) if (typeof v === "string") fields[k] = v;
-  const res = await run((supabase, id, opts) => editGame(supabase, id, { fields, expected: opts.expected }), "Saved.", formData);
+  let unlearned = "";
+  const res = await run(async (supabase, id, opts) => {
+    const saved = await editGame(supabase, id, { fields, expected: opts.expected });
+    if (!saved.ok) return saved;
+    // What an editor changed teaches the AI (PP-111). The edit itself is already saved, so a failure here is said, never undone.
+    const kept = await recordEdits(supabase, saved.before, saved.after, { userId: opts.userId });
+    if (!kept.ok) unlearned = kept.error;
+    else if (kept.count) await refreshIfDue(supabase, kept.kind, kept.count);
+    return saved;
+  }, "Saved.", formData);
+  if (unlearned) return { error: `Your changes are saved, but they were not kept as feedback for the AI: ${unlearned}` };
   // A refused save hands back what was typed, so the form keeps it (React resets a form after its action).
   return res.error ? { ...res, values: fields, nonce: Date.now() } : res;
 }
