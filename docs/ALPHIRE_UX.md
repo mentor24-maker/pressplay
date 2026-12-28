@@ -21,7 +21,7 @@ here; only the shared base values, which the admin stylesheet needs, are.
 | 1. Capital letters | Titles, headings, the menu, the main buttons and the tab title are in Title Case | PP-80 |
 | 2. Base values (shared sizes; PressPlay's own colours) | `src/app/admin/admin.css` | PP-80 |
 | 4. The title row | `src/app/admin/TitleRow.jsx`: a trail, one `<h1>`, the main button at the right, at most one line under it | PP-80 |
-| 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search; Missed Stories (`/admin/coverage`) and Reader Clicks (`/admin/clicks`) draw their lists with it | PP-84, PP-96, PP-97 |
+| 8. Tables | `src/app/admin/AdminTable.jsx`: one look, sort buttons, search; Missed Stories (`/admin/coverage`) and Reader Clicks (`/admin/clicks`) and Reader Questions (`/admin/questions`) draw their lists with it | PP-84, PP-96, PP-97 |
 
 The rule-by-rule table at the end of the rules is the audit (PP-85). Messages (7) are in (PP-82), dialogs (9) are in (PP-83) and tables (8) are in (PP-84), all below.
 
@@ -289,8 +289,8 @@ or `prompt(` any more (`src/lib/adminDialogs.test.mjs` fails if one comes back).
 ## Tables (PP-84)
 
 Alphire UX 8.1 to 8.9, 3.8, 3.10 and 10.1 to 10.3. **One shared table**,
-`src/app/admin/AdminTable.jsx`, draws Stories, Sources, Pages, Users and
-Players. No page writes a `<table>` of its own (a test fails if one does).
+`src/app/admin/AdminTable.jsx`, draws Stories, Sources, Pages, Reader
+Questions (`/admin/questions`, PP-99), Users and Players. No page writes a `<table>` of its own (a test fails if one does).
 
 - **The look (8.1 to 8.4):** a navy heading row with bold white text, left
   aligned, that stays fixed while the rows scroll, in a `.table-wrap` with a 1px

@@ -1,6 +1,7 @@
 /** The one renderer for a built page's blocks (PP-49), so the public page and the admin preview show exactly the same thing. Text is always plain text: React escapes it, and no HTML is ever stored. */
 import Link from "next/link";
 import StoryLink from "./StoryLink";
+import AskNewsroomForm from "./AskNewsroomForm";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 
@@ -9,8 +10,8 @@ function paragraphs(text) {
 }
 
 /** `blocks` come from resolveBlocks (src/lib/sitePages.js), which fills in a game card's `card` and the headlines' `stories`. */
-/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). */
-export default function PageBlocks({ blocks, countClicks = true }) {
+/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). `pageSlug` tells an Ask the Newsroom form which page it sits on, and `canSend` is false in the preview, where the form cannot be sent (PP-99). */
+export default function PageBlocks({ blocks, countClicks = true, pageSlug = "", canSend = true }) {
   if (!Array.isArray(blocks)) return null;
   return blocks.map((b, i) => {
     if (b?.type === "heading") return <h2 key={i}>{b.text}</h2>;
@@ -36,6 +37,7 @@ export default function PageBlocks({ blocks, countClicks = true }) {
         </div>
       );
     }
+    if (b?.type === "ask") return <AskNewsroomForm key={i} page={pageSlug} canSend={canSend} heading={b.heading} intro={b.intro} />;
     if (b?.type === "headlines" && Array.isArray(b.stories)) {
       if (!b.stories.length) return <p key={i} className="sub">No stories yet.</p>;
       return (

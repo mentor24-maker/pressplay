@@ -281,6 +281,7 @@ columns).
 | `story_events` | **Private.** Which event each story belongs to, one row per story, and who placed it (`rule` for ingestion's word rule, `check` for a later move). Deleted with its story. | **Yes.** Ingestion writes it every run; the fact-sheet step's check (PP-5) can move a story to another event (`moveStory`), and ingestion never undoes that. |
 | `staff` | **Private.** Who may use the admin and as what: a Supabase Auth user id and a role, `admin` or `editor` (PP-46). Deleted with the account. Added by an admin on the Users page (PP-47). | No. Read by the admin on every page and action. |
 | `pages` | Pages staff build in the admin (PP-49): an address (`slug`), a title, a status (`draft` or `published`) and an ordered list of blocks (heading, text, button link, game card, latest headlines) kept as JSON. The public may read published rows only; only the server writes. | **Yes.** `/admin/pages` writes it; `/<slug>` reads it. |
+| `reader_questions` | **Private.** What readers send through an Ask the Newsroom block (PP-99): the question (up to 1,000 characters), the name and email if given, the page's address, a status (`new`, `following_up` or `closed`) and the day (Mountain time). No IP address, browser id or account. Saved only through the `save_reader_question` function, which counts and saves as one locked step so the 200-a-day limit holds in a burst. Never shown publicly. | **Yes.** `/api/questions` writes it; `/admin/questions` reads it and changes the status. |
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
 | `game_answers` | **Private.** What each person answered (PP-104): the game, a short key for the question, their choice, and either their account or a random id from a cookie. One row per person per question; the first answer is kept. | **Yes.** `/api/answers` writes it and counts it for the results panel. |
@@ -820,6 +821,29 @@ each time the page is drawn (public pages: at most every 5 minutes).
 page through the same renderer the public uses, draft or published, for
 signed-in staff only, under a line saying "Preview: draft, not public yet" or
 "Preview: published at /<slug>".
+A sixth block, **Ask the Newsroom** (PP-99), shows a form where a reader sends
+a question or story idea: a heading (starts as "Ask the Newsroom", up to 200
+characters), an optional introduction (up to 500), then Your Question or Story
+Idea (required, up to 1,000), Name (optional, up to 80) and Email (optional, up
+to 254, checked for shape). One line says only the newsroom sees it and nothing
+sent is published. The form sends from the reader's browser to `/api/questions`
+(so the cached page holds nothing personal) and a thank-you replaces it; a
+failure shows a plain message and keeps everything typed. The server checks
+every rule again, refuses requests from other sites and any page address that is
+not a published page carrying this block, and accepts at most 200 questions a
+day across the site (counted and saved in one step by `save_reader_question`)
+and 5 in 10 minutes from one internet address (held in the server's memory only,
+never saved). A hidden trap field gets the ordinary thank-you and saves nothing.
+Nothing a reader types is written to a log. In the admin's page preview the form
+shows but cannot be sent, and a Vercel preview copy of the site saves nothing
+and says so. The rules are in `src/lib/readerQuestions.js`.
+**Reader Questions** (`/admin/questions`, admins and editors; the menu link
+follows Pages) lists what was sent, newest first: question, name, email, page,
+received and status, with a search box. Each row's status list sets New,
+Following Up or Closed (read back after saving, and changeable again). A failed
+read shows "Query Failed" with the step named, never an empty inbox. There is no
+alert to staff, no reply from the admin, and no delete: questions stay until a
+later ticket decides how long to keep them.
 Each block can move up, move down or be removed; **Save** checks everything
 again on the server and reads the row back, and refuses if someone else saved
 first. **Publish** puts the page at `/<slug>` inside the site's header and
