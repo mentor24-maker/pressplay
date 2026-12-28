@@ -63,21 +63,29 @@ export function countList(rows, options) {
 
 /**
  * Save an answer (unless `save` is false or the question has closed) and count
- * everyone's. Returns { ok, full, mine, counts, reveal }, { missing: true } for a
- * question that is not being played, or { error }.
+ * everyone's. Returns { ok, full, mine, counts, reveal, paid }, { missing: true } for a
+ * question that is not being played, or { error }. `paid` is the games a signed-in
+ * player's points should be worked out for (src/lib/pointsEarned.js), or null for all.
  */
 export async function answerQuestion(supabase, { gameId, question, choice }, { playerId = null, visitor = null, save = true, today }) {
   const found = await supabase.from("games").select("id,type,status,payload,published_at").eq("id", gameId).maybeSingle();
   if (found.error) return { error: found.error.message };
   const q = questionsOf(found.data, today).find((x) => x.key === question);
   if (!q || choice >= q.options) return { missing: true };
+  // A signed-in player's earlier answers as a visitor join the account in the save below (PP-107):
+  // note which games they cover now, so each is paid. null = could not tell, so pay every game.
+  let paid = [gameId];
+  if (save && q.open && playerId && visitor) {
+    const moving = await supabase.from("game_answers").select("game_id").eq("visitor", visitor).limit(5000);
+    paid = moving.error ? null : [...new Set([gameId, ...(moving.data ?? []).map((r) => r.game_id)])];
+  }
   const { data, error } = await supabase.rpc("save_game_answer", {
     p_game: gameId, p_question: question, p_choice: choice, p_player: playerId, p_visitor: visitor,
     p_save: save && q.open, p_max: MAX_VISITOR_ANSWERS_PER_DAY,
   });
   if (error) return { error: error.message };
   if (!data || !Array.isArray(data.counts)) return { error: "the database gave no clear answer" };
-  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal };
+  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal, paid };
 }
 
 /**

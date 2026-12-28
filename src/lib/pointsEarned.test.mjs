@@ -1,0 +1,163 @@
+// What a player has earned from their answers (PP-107).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { earnedAwards, awardPlayer, streakRuns, kindOf } from "./pointsEarned.js";
+import { questionKey } from "./questionKey.js";
+
+const P = "11111111-1111-1111-1111-111111111111";
+const RULES = {
+  correct_answer: { label: "r", points: 10, enabled: true },
+  finish_round: { label: "f", points: 5, enabled: true },
+  perfect_round: { label: "p", points: 20, enabled: true },
+  correct_prediction: { label: "c", points: 20, enabled: true },
+  streak_week: { label: "s", points: 25, enabled: true },
+};
+const questions = (n) => Array.from({ length: n }, (_, i) => ({ question: `Q${i}?`, options: ["a", "b"], answer: 1, explanation: "" }));
+const quiz = (id, publishedAt, n = 5) => ({ id, type: "quiz", status: "published", published_at: publishedAt, payload: { local: true, questions: questions(n) } });
+const key = (i) => questionKey(`Q${i}?`, ["a", "b"]);
+/** Answers to a quiz, `rights` of them right, given from `at` one minute apart. */
+const play = (game, rights, at, n = 5) => Array.from({ length: n }, (_, i) => ({
+  game_id: game.id, question: key(i), choice: i < rights ? 1 : 0, created_at: new Date(Date.parse(at) + i * 60000).toISOString(),
+}));
+const total = (r) => r.awards.reduce((sum, a) => sum + a.points, 0);
+const run = (over) => earnedAwards({ playerId: P, rules: RULES, published: [], today: "2026-12-27", ...over });
+
+test("a perfect five-question round is worth 75, and three right out of five 35", () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  assert.equal(total(run({ games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 75);
+  const three = run({ games: [g], answers: play(g, 3, "2026-12-27T15:00:00Z") });
+  assert.equal(total(three), 35);
+  assert.deepEqual(three.awards.map((a) => a.rule_key).sort(), ["correct_answer", "correct_answer", "correct_answer", "finish_round"]);
+});
+
+test("an unfinished round pays only its right answers", () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  assert.equal(total(run({ games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z").slice(0, 3) })), 30);
+});
+
+test("working it out twice gives the same award keys, so the points are added once", () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  const a = run({ games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z") });
+  const b = run({ games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z") });
+  assert.deepEqual(a.awards.map((x) => x.award_key), b.awards.map((x) => x.award_key));
+  assert.equal(new Set(a.awards.map((x) => x.award_key)).size, a.awards.length);
+});
+
+test("a round replaced more than 24 hours before the answer pays nothing; one replaced an hour before still pays", () => {
+  const old = quiz(1, "2026-12-25T08:00:00Z");
+  const next = { type: "quiz", format: null, local: "true", published_at: "2026-12-26T08:00:00Z" };
+  const published = [{ type: "quiz", format: null, local: "true", published_at: old.published_at }, next];
+  assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-27T08:30:00Z") })), 0);
+  assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-26T09:00:00Z") })), 75);
+  assert.equal(total(run({ games: [old], published, answers: play(old, 5, "2026-12-27T07:00:00Z") })), 75, "within the 24 hours");
+});
+
+test("a newer game of ANOTHER kind does not retire a round", () => {
+  const g = quiz(1, "2026-12-25T08:00:00Z");
+  const published = [{ type: "quiz", format: "daily_news", local: null, published_at: "2026-12-26T08:00:00Z" }, { type: "satire", published_at: "2026-12-26T08:00:00Z" }];
+  assert.equal(total(run({ games: [g], published, answers: play(g, 5, "2026-12-27T15:00:00Z") })), 75);
+  assert.equal(kindOf({ type: "quiz", payload: { format: "daily_news", questions: [1] } }), "daily_news");
+});
+
+test("only the games asked for are paid, but every game counts toward the streak", () => {
+  const a = quiz(1, "2026-12-27T14:00:00Z"), b = quiz(2, "2026-12-27T14:00:00Z");
+  const answers = [...play(a, 5, "2026-12-27T15:00:00Z"), ...play(b, 5, "2026-12-27T16:00:00Z")];
+  const r = run({ games: [a, b], answers, payGames: [2] });
+  assert.equal(total(r), 75);
+  assert.ok(r.awards.every((x) => x.game_id === 2));
+});
+
+test("answers given before registering are paid by the same rules, on the day they were saved", () => {
+  const a = quiz(1, "2026-12-20T14:00:00Z"), b = quiz(2, "2026-12-27T14:00:00Z");
+  const answers = [...play(a, 5, "2026-12-20T15:00:00Z"), ...play(b, 4, "2026-12-27T15:00:00Z")];
+  const published = [{ type: "quiz", local: "true", published_at: a.published_at }, { type: "quiz", local: "true", published_at: b.published_at }];
+  const r = run({ games: [a, b], answers, published, payGames: [1, 2] });
+  assert.equal(total(r), 75 + 45, "the first round was replaced a week before the points are worked out, but its answers were SAVED while it was current");
+  assert.equal(r.awards.find((x) => x.rule_key === "finish_round" && x.game_id === 1).day, "2026-12-20");
+});
+
+test("the seventh day in a row pays once; a missed day starts the count again", () => {
+  const games = [], answers = [];
+  for (let d = 1; d <= 8; d++) {
+    if (d === 4) continue;
+    const g = quiz(d, `2026-12-${String(d).padStart(2, "0")}T14:00:00Z`);
+    games.push(g);
+    answers.push(...play(g, 0, `2026-12-${String(d).padStart(2, "0")}T18:00:00Z`));
+  }
+  assert.equal(run({ games, answers }).awards.filter((x) => x.rule_key === "streak_week").length, 0, "7 played days with a gap is not 7 in a row");
+  const g4 = quiz(4, "2026-12-04T14:00:00Z");
+  const full = run({ games: [...games, g4], answers: [...answers, ...play(g4, 0, "2026-12-04T18:00:00Z")] });
+  const streaks = full.awards.filter((x) => x.rule_key === "streak_week");
+  assert.equal(streaks.length, 1);
+  assert.deepEqual([streaks[0].day, streaks[0].points], ["2026-12-07", 25]);
+});
+
+test("a play just before and just after midnight Mountain time is two days, including when the clocks change", () => {
+  assert.deepEqual(streakRuns(["2026-03-07", "2026-03-08", "2026-03-09", "2026-03-11"]).map((x) => x.length), [1, 2, 3, 1]);
+  for (const [before, after, d1, d2] of [
+    ["2026-12-28T06:59:00Z", "2026-12-28T07:01:00Z", "2026-12-27", "2026-12-28"], // standard time: midnight is 07:00Z
+    ["2026-11-01T05:59:00Z", "2026-11-01T06:01:00Z", "2026-10-31", "2026-11-01"], // the night the clocks go back
+    ["2026-03-08T06:59:00Z", "2026-03-08T07:01:00Z", "2026-03-07", "2026-03-08"], // the night before they go forward
+  ]) {
+    const a = quiz(1, "2026-10-01T00:00:00Z", 1), b = quiz(2, "2026-10-01T00:00:00Z", 1);
+    const r = run({ games: [a, b], answers: [...play(a, 1, before, 1), ...play(b, 1, after, 1)] });
+    assert.deepEqual(r.awards.filter((x) => x.rule_key === "finish_round").map((x) => x.day).sort(), [d1, d2]);
+  }
+});
+
+test("a locked What Happens Next? pick counts as a streak day, and pays nothing itself", () => {
+  const pick = { id: 9, type: "predict", status: "published", published_at: "2026-12-26T00:00:00Z", payload: { question: "Pass?", options: ["Y", "N"], answer_date: "2027-01-30" } };
+  const g = quiz(1, "2026-12-26T00:00:00Z", 1);
+  const answers = [{ game_id: 9, question: questionKey("Pass?", ["Y", "N"]), choice: 0, created_at: "2026-12-27T16:00:00Z" }, ...play(g, 0, "2026-12-26T16:00:00Z", 1)];
+  const r = run({ games: [pick, g], answers });
+  assert.equal(total(r), 5, "only the finished one-question round pays");
+  assert.deepEqual(streakRuns(["2026-12-26", "2026-12-27"]).map((x) => x.length), [1, 2]);
+});
+
+test("a rule that is switched off pays nothing; a missing rule is reported", () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  const off = { ...RULES, perfect_round: { ...RULES.perfect_round, enabled: false } };
+  const r = earnedAwards({ playerId: P, rules: off, games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z"), published: [] });
+  assert.equal(total(r), 55);
+  assert.deepEqual(r.errors, []);
+  const missing = earnedAwards({ playerId: P, rules: { correct_answer: RULES.correct_answer }, games: [g], answers: play(g, 5, "2026-12-27T15:00:00Z") });
+  assert.ok(missing.errors.length > 0);
+});
+
+test("a question edited since it was answered no longer matches, and an unpublished game pays nothing", () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  const stale = play(g, 5, "2026-12-27T15:00:00Z").map((a) => ({ ...a, question: "oldkey" + a.question.slice(0, 5) }));
+  assert.equal(total(run({ games: [g], answers: stale })), 0);
+  assert.equal(total(run({ games: [{ ...g, status: "retired" }], answers: play(g, 5, "2026-12-27T15:00:00Z") })), 0);
+});
+
+// A tiny in-memory database for awardPlayer.
+function fakeDb({ answers = [], games = [], published = [], rules, saved = [], failSave = false }) {
+  const rows = { game_answers: answers, games, game_rules: rules ?? Object.entries(RULES).map(([k, v]) => ({ key: k, ...v })) };
+  const from = (table) => {
+    let isList = false;
+    const q = {
+      select: (cols) => { if (String(cols).includes("format:")) isList = true; return q; },
+      eq: () => q, in: () => q, gte: () => q, order: () => q,
+      range: async (a, b) => ({ data: (isList ? published : rows[table]).slice(a, b + 1), error: null }),
+      then: (resolve) => resolve({ data: rows[table], error: null }),
+    };
+    return q;
+  };
+  return { saved, from, rpc: async (name, args) => { if (failSave) return { data: null, error: { message: "boom" } }; saved.push(...args.p_awards); return { data: args.p_awards.length, error: null }; } };
+}
+
+test("awardPlayer reads the answers, works out the awards and saves them", async () => {
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  const db = fakeDb({ answers: play(g, 5, "2026-12-27T15:00:00Z"), games: [g] });
+  assert.deepEqual(await awardPlayer(db, P, [1]), { ok: true, added: 7, errors: [] });
+  assert.equal(db.saved.reduce((s, a) => s + a.points, 0), 75);
+});
+
+test("awardPlayer gives nothing for a player with no answers, and never throws", async () => {
+  assert.deepEqual(await awardPlayer(fakeDb({}), P, [1]), { ok: true, added: 0, errors: [] });
+  const g = quiz(1, "2026-12-27T14:00:00Z");
+  assert.ok((await awardPlayer(fakeDb({ answers: play(g, 5, "2026-12-27T15:00:00Z"), games: [g], failSave: true }), P)).error);
+  assert.ok((await awardPlayer({ from: () => { throw new Error("down"); } }, P)).error);
+  assert.ok((await awardPlayer(fakeDb({ rules: [] }), P)).error, "no rules, no built-in numbers");
+});

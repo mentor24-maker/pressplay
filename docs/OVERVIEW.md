@@ -287,8 +287,8 @@ columns).
 | `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. | **Yes.** `/admin/games/<id>` writes it. |
 | `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
 | `game_lesson_uses` | **Private.** The lessons each game was written with (PP-111). | Written by `runDrafter` in `src/lib/drafterCron.js`; shown on the game's page. |
-| `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | Not yet: nothing awards points. `add_point_events` (a database function) and `src/lib/points.js` are ready for it. |
-| `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js`; nothing else yet. |
+| `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | **Yes**, since PP-107: every signed-in answer to a quiz, Know Your City or Fact, Fiction, or Satire round adds its rows (`correct_answer`, `finish_round`, `perfect_round`, `streak_week`). Nothing shows points to players yet. |
+| `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js` every time points are worked out. |
 | `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Not yet. |
 | `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Not yet. |
 | `player_badges` | **Private.** Which badge a player earned and when, once each. | Not yet. |
@@ -415,6 +415,22 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   (`src/lib/gameAnswers.js`): under the account, or under a random id in a
   cookie. When that browser signs in and next answers (registering in the panel
   counts), its answers move to the account.
+- **Signed-in answers earn points (PP-107).** After `/api/answers` saves a
+  registered player's answer, `awardPlayer` (`src/lib/pointsEarned.js`) works out
+  everything they are owed and adds it to the ledger: 10 for each right answer,
+  5 for finishing a round, 20 more when all of it is right, and 25 on every
+  seventh day in a row (a day counts when they finish a round or lock a What
+  Happens Next? pick, by the Mountain-time calendar). A perfect five-question
+  round is 75; three right out of five is 35. The numbers are read from the
+  Game rules each time, and a rule switched off pays nothing. The first answer
+  counts, so playing again earns nothing; only a current round pays (the newest
+  of its kind, or replaced less than 24 hours before the answer was saved); the
+  day and that test use when the answer was SAVED. Answers given before
+  registering are paid when they join the account, for every game they cover.
+  Every award has a fixed key, so working it out twice adds it once. A failed
+  award never loses the answer or changes the reply: it is logged, and the daily
+  catch-up (a later ticket) pays what was missed. Visitors without an account
+  earn nothing. What Happens Next? result points are the next ticket.
 - **The game pages hold no right answers (PP-105).** A browser is sent the
   questions and options only: no answer, explanation, source name or story
   link (for Fact, Fiction, or Satire the source and link exist only on a real

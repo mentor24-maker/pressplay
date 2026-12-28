@@ -1,0 +1,205 @@
+/**
+ * PressPlay Today — what a player has earned from the games they answered (PP-107).
+ *
+ * ONE function, `earnedAwards`, works out everything a player is owed from the
+ * saved answers, the games' right answers and the rules in `game_rules`. The
+ * answer route calls it for one player after an answer is saved; the daily
+ * catch-up (a later ticket) calls it for everyone. The rules are written once, here.
+ *
+ * What pays (docs/GAME_LAYER_PLAN.md):
+ * - `correct_answer` for each right answer, `finish_round` once every question of a
+ *   round is answered, `perfect_round` when all of them are right;
+ * - `streak_week` on every seventh day in a row. A streak day is a Mountain-time day
+ *   on which the player finished a round or locked a What Happens Next? pick.
+ * - Only a current round pays: the answer was given while the game was the newest
+ *   published one of its kind, or within 24 hours after a newer one was published.
+ * - The first answer counts (the database keeps one per question), and every award
+ *   has a fixed key, so working it out twice adds its points once.
+ * - The day and the "was it current" test use the time the answer was SAVED, never
+ *   the time of the award, so a late catch-up pays the same as a prompt one.
+ * - Editing a question gives it a new key, so an old answer no longer matches it;
+ *   points already given stay.
+ *
+ * Plain module, no `@/` imports, so `node --test` can load it.
+ */
+import { questionsOf } from "./gameAnswers.js";
+import { loadRules, makeAward, saveAwards } from "./points.js";
+import { isKnowYourCity } from "./knowYourCity.js";
+import { isDailyNewsQuiz } from "./dailyNewsQuiz.js";
+import { todayMountain } from "./whatHappensNext.js";
+
+/** How long after a newer round is published the older one still pays. */
+export const GRACE_MS = 24 * 3600 * 1000;
+/** A streak pays on every Nth day in a row. */
+export const STREAK_LENGTH = 7;
+const PAGE = 1000;
+const CHUNK = 100;
+
+/** What kind of game this is, for "the newest one of its kind". Daily News Quiz and Know Your City are both type 'quiz'. */
+export function kindOf(game) {
+  if (!game) return null;
+  if (game.type === "satire" || game.type === "predict") return game.type;
+  if (game.type !== "quiz") return null;
+  if (isDailyNewsQuiz(game)) return "daily_news";
+  if (isKnowYourCity(game)) return "know_your_city";
+  return null;
+}
+
+/** The kind of a light row ({ type, format, local }, as the published-games list reads it). */
+const kindOfLight = (row) => kindOf({ type: row.type, payload: { format: row.format || undefined, local: row.local === "true" || row.local === true || undefined, questions: [0] } });
+
+const timeOf = (value) => { const t = Date.parse(value); return Number.isNaN(t) ? null : t; };
+const dayOf = (ms) => todayMountain(ms);
+const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+
+/** Days in a row from a list of "YYYY-MM-DD" days: [{ day, length }] where length is how many in a row end on that day. */
+export function streakRuns(days) {
+  const sorted = [...new Set(days)].sort();
+  const out = [];
+  let length = 0;
+  let previous = null;
+  for (const day of sorted) {
+    length = previous !== null && nextDay(previous) === day ? length + 1 : 1;
+    out.push({ day, length });
+    previous = day;
+  }
+  return out;
+}
+
+/**
+ * Everything the player is owed, as { awards, errors }.
+ *
+ * - `rules`: from loadRules.
+ * - `answers`: the player's saved rows { game_id, question, choice, created_at }.
+ * - `games`: the games those answers were given to, as full rows (type, status, payload, published_at).
+ * - `published`: every published game that could have replaced one of them, as { type, format, local, published_at }.
+ * - `payGames`: the ids of the games to pay for (null = all). The streak always reads every game.
+ */
+export function earnedAwards({ playerId, rules, answers, games, published = [], payGames = null, today = todayMountain() }) {
+  const awards = [];
+  const errors = [];
+  const add = (rule, fields) => {
+    if (rules?.[rule] && rules[rule].enabled !== true) return; // a rule that is switched off pays nothing
+    const made = makeAward(rules, { rule, playerId, ...fields });
+    if (made.error) errors.push(made.error); else awards.push(made.award);
+  };
+
+  const times = {}; // kind -> every published_at, ascending
+  for (const row of published) {
+    const kind = kindOfLight(row);
+    const t = timeOf(row.published_at);
+    if (kind && t !== null) (times[kind] ||= []).push(t);
+  }
+  for (const list of Object.values(times)) list.sort((a, b) => a - b);
+
+  const byGame = new Map();
+  for (const a of answers ?? []) {
+    if (!byGame.has(a.game_id)) byGame.set(a.game_id, []);
+    byGame.get(a.game_id).push(a);
+  }
+
+  const streakDays = [];
+  for (const game of games ?? []) {
+    const kind = kindOf(game);
+    const questions = questionsOf(game, today);
+    const mine = byGame.get(game.id) ?? [];
+    if (!kind || questions.length === 0 || mine.length === 0) continue;
+    const answerFor = new Map();
+    for (const a of mine) if (!answerFor.has(a.question)) answerFor.set(a.question, a);
+
+    if (kind === "predict") {
+      for (const q of questions) {
+        const a = answerFor.get(q.key);
+        const t = a && timeOf(a.created_at);
+        if (t !== null && t !== undefined) streakDays.push(dayOf(t));
+      }
+      continue;
+    }
+
+    // The round's own answers: the ones that match a question as it is written now.
+    const picked = questions.map((q) => ({ q, a: answerFor.get(q.key) })).filter((x) => x.a && timeOf(x.a.created_at) !== null);
+    const finished = picked.length === questions.length;
+    const lastTime = finished ? Math.max(...picked.map((x) => timeOf(x.a.created_at))) : null;
+    if (finished) streakDays.push(dayOf(lastTime));
+
+    if (payGames && !payGames.includes(game.id)) continue;
+    const publishedAt = timeOf(game.published_at);
+    const newer = publishedAt === null ? undefined : (times[kind] ?? []).find((t) => t > publishedAt);
+    const isCurrent = (ms) => newer === undefined || ms < newer + GRACE_MS;
+
+    let right = 0;
+    for (const { q, a } of picked) {
+      const ms = timeOf(a.created_at);
+      if (!isCurrent(ms)) continue;
+      if (q.reveal && a.choice === q.reveal.answer) {
+        right += 1;
+        add("correct_answer", { awardKey: `correct:${game.id}:${q.key}:${playerId}`, day: dayOf(ms), gameId: game.id, question: q.key });
+      }
+    }
+    if (finished && isCurrent(lastTime)) {
+      const day = dayOf(lastTime);
+      add("finish_round", { awardKey: `finish:${game.id}:${playerId}`, day, gameId: game.id });
+      if (right === questions.length) add("perfect_round", { awardKey: `perfect:${game.id}:${playerId}`, day, gameId: game.id });
+    }
+  }
+
+  for (const { day, length } of streakRuns(streakDays)) {
+    if (length % STREAK_LENGTH === 0) add("streak_week", { awardKey: `streak:${playerId}:${day}`, day });
+  }
+  return { awards, errors };
+}
+
+/** Every row of a query, a page at a time. `build()` returns a fresh query each call. */
+async function readAll(build) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1);
+    if (error) return { error: error.message };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return { rows };
+  }
+}
+
+/**
+ * Works out and saves what a player has earned. `gameIds` are the games to pay for
+ * (the one just answered, and any whose answers just joined the account); null pays
+ * every game they have played. Never throws: returns { ok, added, errors } or { error }.
+ * Safe to run again and again: an award already given is skipped.
+ */
+export async function awardPlayer(supabase, playerId, gameIds = null) {
+  try {
+    const loaded = await loadRules(supabase);
+    if (loaded.error) return { error: loaded.error };
+    const answers = await readAll(() => supabase.from("game_answers").select("game_id,question,choice,created_at").eq("player_id", playerId).order("id"));
+    if (answers.error) return { error: answers.error };
+    const ids = [...new Set(answers.rows.map((a) => a.game_id))];
+    if (ids.length === 0) return { ok: true, added: 0, errors: [] };
+
+    const games = [];
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data, error } = await supabase.from("games").select("id,type,status,payload,published_at").in("id", ids.slice(i, i + CHUNK));
+      if (error) return { error: error.message };
+      games.push(...(data ?? []));
+    }
+    const earliest = Math.min(...games.map((g) => timeOf(g.published_at)).filter((t) => t !== null));
+    let published = [];
+    if (Number.isFinite(earliest)) {
+      const list = await readAll(() => supabase.from("games")
+        .select("id,type,published_at,format:payload->>format,local:payload->>local")
+        .eq("status", "published").in("type", ["quiz", "satire"]).gte("published_at", new Date(earliest).toISOString()).order("published_at"));
+      if (list.error) return { error: list.error };
+      published = list.rows;
+    }
+
+    const { awards, errors } = earnedAwards({ playerId, rules: loaded.rules, answers: answers.rows, games, published, payGames: gameIds });
+    let added = 0;
+    for (let i = 0; i < awards.length; i += 500) {
+      const saved = await saveAwards(supabase, awards.slice(i, i + 500));
+      if (saved.error) return { error: saved.error };
+      added += saved.added;
+    }
+    return { ok: true, added, errors };
+  } catch (e) {
+    return { error: e?.message || String(e) };
+  }
+}

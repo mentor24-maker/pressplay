@@ -52,10 +52,21 @@ const ask = { gameId: 7, question: questionKey(q.question, q.options), choice: 1
 
 test("answerQuestion saves under who it was given and returns a count per option", async () => {
   const db = fakeDb(city);
-  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" } });
+  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" }, paid: [7] });
   const [name, args] = db.calls[0];
   assert.equal(name, "save_game_answer");
   assert.deepEqual([args.p_player, args.p_visitor, args.p_save], [null, "v", true]);
+});
+
+test("a signed-in player's earlier answers as a visitor are paid too, game by game (PP-107)", async () => {
+  const db = fakeDb(city);
+  const moved = [{ game_id: 3 }, { game_id: 7 }, { game_id: 3 }];
+  const chain = { select: () => chain, eq: () => chain, limit: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const both = { ...db, from: (table) => (table === "game_answers" ? chain : db.from()) };
+  assert.deepEqual((await answerQuestion(both, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, [7, 3]);
+  const broken = { ...db, from: (table) => (table === "game_answers" ? { select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: { message: "boom" } }) }) }) } : db.from()) };
+  assert.equal((await answerQuestion(broken, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, null, "when the move cannot be read, every game is paid");
+  assert.deepEqual((await answerQuestion(db, ask, { playerId: "p", visitor: null, today: TODAY })).paid, [7]);
 });
 
 test("answerQuestion refuses a question or option that is not in the game, without touching the answers", async () => {
