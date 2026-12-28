@@ -1,5 +1,6 @@
 import Link from "next/link";
 import GameCards from "@/components/GameCards";
+import StoryLink from "@/components/StoryLink";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
@@ -110,7 +111,7 @@ export default async function Home() {
               <p className="newsmeta">{s.source}{formatStoryTime(s.published_at) ? ` · ${formatStoryTime(s.published_at)}` : ""}</p>
               <h3>{s.title}</h3>
               {s.snippet && <p className="snippet">{s.snippet}</p>}
-              <a href={s.url} target="_blank" rel="noreferrer">Read the source ↗</a>
+              <StoryLink story={s.id} url={s.url}>Read the source ↗</StoryLink>
             </article>
           ))}
         </div>

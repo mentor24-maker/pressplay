@@ -551,6 +551,26 @@ feed carried and matches by wording, warns when the picked outlet has no stored
 story from the last 48 hours, and counts recent stories with no event yet, which
 it cannot compare. Read-only; the rules are in `src/lib/adminCoverage.js`.
 
+**Reader Clicks** (PP-97). `/admin/clicks` (admins and editors; "Reader Clicks" in
+the menu after Missed Stories) shows how many readers PressPlay sent to each
+outlet in the last 30 days: the total, a table of outlets (clicks and how many of
+its stories were clicked) and a searchable table of stories (headline, outlet,
+clicks, day of the last click), most clicks first. A click is counted when a reader
+follows "Read the source" on the home page, or a headline in a Latest Headlines
+block on a published page (`StoryLink`); games, Today's Five, buttons, the sample
+page and the admin screens, the page preview included, never count. One click is
+one browser, one story, one Mountain-time day. The private table `story_clicks`
+keeps only the day, the random browser id (the same one the sample quiz uses), the
+story's permanent feed id (`guid`), and its outlet and headline copied at click
+time, so the count outlives the story's 14-day deletion; it has no link to
+`stories`. The browser sends only the story's number and its id to
+`/api/story-clicks`; the database function `save_story_click` looks the story up
+(an unknown or hidden story saves nothing), enforces the 1,000-a-day limit under a
+lock, and saves. Same-site requests only; browsers sending Global Privacy Control
+or automated, and Vercel preview copies, are left out. The link always opens the
+article, counted or not. A failed read shows "Query Failed", never zeros, and the
+page says when a day hit the limit. Rules: `src/lib/storyClicks.js`.
+
 **Users and invites** (PP-47). `/admin/users` (admins only) lists every staff
 member with email, role, and state (**Invited** until their first sign-in, then
 **Active**). An admin can **invite** an email as admin or editor (Supabase's

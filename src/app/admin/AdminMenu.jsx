@@ -11,6 +11,7 @@ const LINKS = [
   ["Stories", "/admin/stories", "stories"],
   ["Sources", "/admin/sources", "sources"],
   ["Missed Stories", "/admin/coverage", "coverage"],
+  ["Reader Clicks", "/admin/clicks", "clicks"],
   ["Games", "/admin/games", "games"],
   ["Pages", "/admin/pages", "pages"],
   ["Users", "/admin/users", "users"],

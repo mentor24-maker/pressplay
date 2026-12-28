@@ -1,5 +1,6 @@
 /** The one renderer for a built page's blocks (PP-49), so the public page and the admin preview show exactly the same thing. Text is always plain text: React escapes it, and no HTML is ever stored. */
 import Link from "next/link";
+import StoryLink from "./StoryLink";
 import { categoryLabel } from "@/lib/categories";
 import { formatStoryTime } from "@/lib/storyTime";
 
@@ -8,7 +9,8 @@ function paragraphs(text) {
 }
 
 /** `blocks` come from resolveBlocks (src/lib/sitePages.js), which fills in a game card's `card` and the headlines' `stories`. */
-export default function PageBlocks({ blocks }) {
+/** `countClicks` is false in the admin preview, so staff looking at a page are not counted as readers (PP-97). */
+export default function PageBlocks({ blocks, countClicks = true }) {
   if (!Array.isArray(blocks)) return null;
   return blocks.map((b, i) => {
     if (b?.type === "heading") return <h2 key={i}>{b.text}</h2>;
@@ -40,7 +42,7 @@ export default function PageBlocks({ blocks }) {
         <ul key={i} style={{ listStyle: "none", padding: 0 }}>
           {b.stories.map((s) => (
             <li key={s.id} style={{ margin: "10px 0" }}>
-              <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
+              <StoryLink story={s.id} url={s.url} count={countClicks}>{s.title}</StoryLink>
               <div className="newsmeta">{categoryLabel(s.category)} · {s.source}{formatStoryTime(s.published_at) ? ` · ${formatStoryTime(s.published_at)}` : ""}</div>
             </li>
           ))}
