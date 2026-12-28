@@ -29,11 +29,13 @@ export default function PlayBoard({ path, children }) {
     const post = async () => {
       const res = await fetch("/api/answers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // `expect` (What Happens Next?, PP-108): who the pick was made for, "" for a visitor. If the sign-in has changed the server refuses it.
+        headers: { "Content-Type": "application/json", ...(typeof entry.expect === "string" ? { "X-Expect-Player": entry.expect } : {}) },
         keepalive: true, // an answer given just before leaving the page still counts
         signal: AbortSignal.timeout(15000), // a stuck save must not hold up the ones after it
         body: JSON.stringify({ gameId: entry.gameId, question: questionKey(entry.question, entry.options), choice: entry.choice }),
       });
+      if (res.status === 409) return { conflict: true }; // the sign-in is not the one the pick was made for: nothing was saved
       if (res.status === 404) return { gone: true }; // the game was unpublished or edited since this page loaded: Retry cannot help
       return res.ok ? res.json() : null;
     };
@@ -41,6 +43,7 @@ export default function PlayBoard({ path, children }) {
     const data = await queue.current;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
       if (!data) setFailed(true);
+      else if (data.conflict) setFigures(null);
       else if (data.gone) { setGone(true); setFigures(null); }
       else {
         setPlayer(data.registered ? "signed-in" : "signed-out");
@@ -58,7 +61,7 @@ export default function PlayBoard({ path, children }) {
     setFigures(null);
     setGone(false);
     setRevealed(null);
-    return send(entry).then((data) => (data?.gone ? { gone: true } : data?.reveal ?? null));
+    return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true } : data?.reveal ?? null));
   }, [send]);
 
   const check = useCallback(async () => {

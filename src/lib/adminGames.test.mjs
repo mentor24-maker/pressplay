@@ -422,3 +422,12 @@ test("createGame saves nothing for a bad quiz, and says so for a failed write", 
   assert.match((await createGame(insertDb({ noRow: true }), quiz(), { userId: "u" })).error, /not saved/);
   assert.match((await createGame(insertDb({ alter: true }), quiz(), { userId: "u" })).error, /did not read back/);
 });
+
+test("5b: a date-only edit of a decided question keeps its stored wording exactly, even with a double space", async () => {
+  const payload = { question: "Will  X pass?", options: ["Yes ", "No"], answer_date: "2026-12-30", outcome: 0, resolved_at: "2026-12-30T20:00:00Z" };
+  const db = fakeDb([game({ type: "predict", status: "draft", payload })]);
+  assert.equal((await editGame(db, 1, { fields: { question: "Will X pass?", opt0: "Yes", opt1: "No", answer_date: "2027-01-05" } })).ok, true);
+  assert.equal(db.rows[0].payload.question, "Will  X pass?");
+  assert.deepEqual(db.rows[0].payload.options, ["Yes ", "No"]);
+  assert.equal(db.rows[0].payload.answer_date, "2027-01-05");
+});

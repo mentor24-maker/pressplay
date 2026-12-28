@@ -1,65 +1,49 @@
 "use client";
 /**
- * The playable What Happens Next? list (PP-42, PP-108). A visitor's picks are kept in
- * this browser only (localStorage), so no account is needed: clearing site
- * data or switching device forgets them. A signed-in player's picks and points
- * live on the account: the page asks /api/my-picks (never cached, only theirs)
- * and shows those on any device. A pick is shown as locked only once the
- * server has saved it there. When a visitor signs in, this browser's picks join
- * the account on the server (a POST to the same route). A pick the server never
- * received stays in the browser, stored with its question's key and its owner
- * (src/lib/whnBrowserPicks.js), and is only ever shown or sent once the account
- * check has finished and both match. If the account cannot be read, the last
- * known account picks stay on screen with a Retry and no browser pick is shown.
- * The points come from the points ledger, which is filled when staff record a
- * result; `pointsCorrect` is the rule's value.
+ * The playable What Happens Next? list (PP-42, PP-108). The server is the only place a pick is kept: for a signed-in
+ * player it is on their account, for a visitor it is under the random id in this browser's cookie (saved by
+ * /api/answers, read back by /api/my-picks, never cached and only theirs). The browser keeps no copy, so a pick is shown
+ * as locked only once the server has saved it, and it is the same on any device a player signs in on.
+ * When a visitor signs in, the picks saved under this browser join the account (a POST to /api/my-picks).
+ * Every pick is sent with the player the page believes is signed in (`expect`): if the sign-in has changed since, the
+ * server refuses it and nothing is saved, so one person's pick is never filed as another's.
+ * The points come from the points ledger, which is filled when staff record a result; `pointsCorrect` is the rule's value.
+ * A visitor's points are worked out here from their picks and the results.
  *
- * `preview` (PP-72, the admin game page): picks stay in memory only, browser
- * storage is never read or written, and a question is always open for a pick.
+ * `preview` (PP-72, the admin game page): picks stay in memory only, nothing is sent, and a question is always open.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAnswerReport } from "@/components/answerReport";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { pointsFor, mergeEarned, earnedTotal, isOpenNow, validPick, todayMountain } from "@/lib/whatHappensNext";
-import { makeEntry, parseStored, picksToKeep, picksToSend, visitorPicks, isNewestRead } from "@/lib/whnBrowserPicks";
 
-const KEY = "pressplay.whn.picks"; // { [gameId]: { choice, key, owner } }, see whnBrowserPicks.js
-const EARNED_KEY = "pressplay.whn.earned"; // { [gameId]: points }, kept so a visitor's points never shrink
-const OLD_OWNER_KEY = "pressplay.whn.owner"; // an older version's owner marker; the owner now lives in each pick
-
-function readStored() {
-  try { return parseStored(window.localStorage.getItem(KEY)); } catch { return {}; }
-}
-
-function readEarned() {
-  try {
-    const v = JSON.parse(window.localStorage.getItem(EARNED_KEY) || "{}");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
-  } catch { return {}; }
-}
+// What older versions kept in this browser. Nothing is kept there now; the old copies are removed once the page opens.
+const OLD_KEYS = ["pressplay.whn.picks", "pressplay.whn.earned", "pressplay.whn.owner"];
 
 export default function WhatHappensNextGame({ predictions, pointsCorrect = null, preview = false }) {
   const report = useAnswerReport();
-  const tell = (p, i) => report({ gameId: p.id, question: p.question, options: p.options, choice: i, answer: p.outcome });
+  const tell = (p, i, expect) => report({ gameId: p.id, question: p.question, options: p.options, choice: i, answer: p.outcome, expect });
   const told = useRef(false); // the panel has something to show: a page refresh must not swap it
-  const [picks, setPicks] = useState({}); // this browser's picks (a visitor's)
+  const [previewPicks, setPreviewPicks] = useState({}); // the admin preview only, kept in memory
   const [ready, setReady] = useState(false);
   const [chosen, setChosen] = useState({}); // option highlighted but not yet locked
   const [saveError, setSaveError] = useState(false);
-  const [earned, setEarned] = useState({});
   const [today, setToday] = useState(null); // browser's Mountain date; the server's page may be hours stale
   const [session, setSession] = useState(preview ? "out" : "checking"); // checking | in | out | unavailable
-  const [account, setAccount] = useState({ picks: {}, points: {}, total: null }); // a signed-in player's own picks and points
+  const [settled, setSettled] = useState(preview); // the check of who is playing, and the move of their earlier picks, has finished
+  const [account, setAccount] = useState({ picks: {}, points: {}, total: null }); // the server's picks (and a signed-in player's points) for whoever is playing
   const [accountError, setAccountError] = useState(false); // the account could not be read just now; what shows is the last known
-  const [signedOutNote, setSignedOutNote] = useState(false); // the sign-in ended while a pick was being locked
+  const [joinFailed, setJoinFailed] = useState(false); // this browser's earlier picks could not join the account yet
+  const [changedNote, setChangedNote] = useState(false); // the sign-in changed while a pick was being locked: it was not saved
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const playerRef = useRef(null); // the account the last good read named
   const startedRef = useRef(0); // reads of the account are numbered in the order they start
   const appliedRef = useRef(0); // the newest read whose reply was used; an older reply is ignored
+  const checkRef = useRef(0); // checks of who is playing are numbered too: only the newest finishes
   const ids = predictions.map((p) => p.id).join(",");
 
-  /** Asks the server for the signed-in player's picks. Returns { signedIn, player, picks, points } or null when it could not tell. */
+  /** Asks the server for the picks (and, signed in, the points). Returns the reply, or null when it could not tell. */
   const readAccount = useCallback(async () => {
     try {
       const res = await fetch(`/api/my-picks?ids=${ids}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
@@ -70,34 +54,35 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
   }, [ids]);
 
   /**
-   * Reads the account and says what it found, as { state, mine, player, stale }:
-   * "in" (the player's picks and points), "out" (signed out, for certain) or "unavailable" (could not tell).
+   * Reads the server and says what it found, as { state, mine, player, stale }:
+   * "in" (the player's picks and points), "out" (a visitor: only the picks under this browser's cookie) or "unavailable".
    * Reads are numbered: a reply that arrives after a newer read was already used is `stale` and changes nothing on screen
-   * (a slow old reply must never put back a pick that has since been locked).
+   * (a slow old reply must never put back a pick that has since changed).
    */
   const refresh = useCallback(async () => {
     startedRef.current += 1;
     const seq = startedRef.current;
     const data = await readAccount();
-    const fresh = isNewestRead(seq, appliedRef.current);
+    const fresh = seq >= appliedRef.current;
     if (fresh) appliedRef.current = seq;
     if (!data) {
       // One failed read must not turn a signed-in player into a visitor: keep what was last known and offer a retry.
       // Until the first read works nobody knows who is playing, so the page offers no lock and no points (session "unavailable").
-      if (fresh) { if (sessionRef.current === "in") setAccountError(true); else setSession("unavailable"); }
+      if (fresh) { if (sessionRef.current === "in" || sessionRef.current === "out") setAccountError(true); else setSession("unavailable"); }
       return { state: "unavailable", stale: !fresh };
     }
     if (!data.signedIn) {
-      if (fresh) { setSession("out"); setAccountError(false); setAccount({ picks: {}, points: {}, total: null }); playerRef.current = null; }
-      return { state: "out", stale: !fresh };
+      const mine = { picks: data.picks ?? {}, points: {}, total: null };
+      if (fresh) { setSession("out"); setAccountError(false); setAccount(mine); playerRef.current = null; }
+      return { state: "out", mine, stale: !fresh };
     }
     const mine = { picks: data.picks ?? {}, points: data.points ?? {}, total: Number.isFinite(data.total) ? data.total : null };
     const player = typeof data.player === "string" ? data.player : null;
-    if (fresh) { setAccount(mine); setSession("in"); setAccountError(false); setSignedOutNote(false); playerRef.current = player; }
+    if (fresh) { setAccount(mine); setSession("in"); setAccountError(false); setChangedNote(false); playerRef.current = player; }
     return { state: "in", mine, player, stale: !fresh };
   }, [readAccount]);
 
-  /** Asks the server to move this browser's visitor answers to the account (and pay them). True when it did, even if there was nothing to move. */
+  /** Asks the server to move the picks saved under this browser's visitor cookie to the account (and pay them). True when it did, even if there was nothing to move. */
   const claim = useCallback(async () => {
     try {
       const res = await fetch(`/api/my-picks?ids=${ids}`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000) });
@@ -108,124 +93,98 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
   }, [ids]);
 
   useEffect(() => {
-    // Nothing from the browser is read, shown or sent here: that waits for the account check below.
     setToday(todayMountain()); setReady(true);
+    if (preview) return;
+    try { for (const k of OLD_KEYS) window.localStorage.removeItem(k); } catch { /* nothing more to do */ }
   }, [preview]);
 
-  // Who is playing: check on arrival and whenever someone signs in or out. Browser picks are used only after this finishes.
+  // Who is playing: check on arrival and whenever someone signs in or out. Nothing can be locked until this has finished.
   useEffect(() => {
     if (preview) return undefined;
     let live = true;
-    const dropEarned = () => { try { window.localStorage.removeItem(EARNED_KEY); window.localStorage.removeItem(OLD_OWNER_KEY); } catch { /* nothing more to do */ } };
     const check = async () => {
+      checkRef.current += 1;
+      const mine = checkRef.current;
+      const current = () => live && checkRef.current === mine;
+      setSettled(false); setJoinFailed(false);
       const first = await refresh();
-      if (!live) return;
-      if (first.state === "out") {
-        // A visitor: the picks this browser holds for the questions as they are written now are theirs.
-        const seen = visitorPicks(readStored(), predictions);
-        const e = mergeEarned(readEarned(), predictions, seen, pointsCorrect);
-        try { window.localStorage.setItem(EARNED_KEY, JSON.stringify(e)); } catch { /* points still show this visit */ }
-        setPicks(seen); setEarned(e);
-        // Coming back: show how everyone picked on the newest question this reader has picked.
-        const picked = predictions.find((x) => validPick(seen[x.id], x.options.length) !== null);
-        if (picked && !told.current) { told.current = true; tell(picked, seen[picked.id]); }
-        return;
-      }
-      if (first.state !== "in" || !first.player) return;
-      let mine = first.mine;
-      const who = first.player;
-      // Picks this browser saved as a visitor join the account on the server, even for a question that has closed since
-      // (they were made while it was open), and are paid if the result is already in.
-      const joined = await claim();
-      if (!live) return;
-      let sure = joined; // the last read of the account is current, so it is safe to say which picks it holds
-      if (joined) {
+      if (!current()) return;
+      let found = first;
+      if (first.state === "in" && first.player) {
+        // Picks saved under this browser as a visitor join the account on the server, even for a question that has closed
+        // since (they were made while it was open), and are paid if the result is already in.
+        const joined = await claim();
+        if (!current()) return;
+        if (!joined) { setJoinFailed(true); setSettled(true); return; } // say so, and offer no lock: the earlier picks are not on the account yet
         const again = await refresh();
-        if (!live || again.state === "out" || (again.state === "in" && again.player !== who)) return;
-        if (again.state === "in") mine = again.mine; else sure = false;
-        // A pick the server never got (the visitor cookie was lost, or the save failed) is sent again: only an open question,
-        // only a pick made on the question as it is written now, and only a visitor's or this player's own.
-        const resend = picksToSend({ stored: readStored(), predictions, held: mine.picks, player: who, today: todayMountain() });
-        for (const { prediction, choice } of resend) await tell(prediction, choice);
-        if (resend.length > 0 && live) {
-          const last = await refresh();
-          if (!live || last.state === "out" || (last.state === "in" && last.player !== who)) return;
-          if (last.state === "in") { mine = last.mine; sure = true; } else sure = false;
-        }
+        if (!current()) return;
+        if (again.state === "in" && again.player !== first.player) return; // someone else signed in: their own check follows
+        found = again.state === "unavailable" ? first : again;
       }
-      if (!live) return;
-      // Keep in the browser only what is not safely on the account, tied to this account so it can never join a second
-      // person's. When the account could not be read at the end, keep everything.
-      const keep = picksToKeep({ stored: readStored(), predictions, held: mine.picks, player: who, today: todayMountain(), sure });
-      try {
-        if (Object.keys(keep).length === 0) window.localStorage.removeItem(KEY);
-        else window.localStorage.setItem(KEY, JSON.stringify(keep));
-      } catch { /* picks stay; they join nobody twice */ }
-      dropEarned();
-      setPicks({}); setEarned({});
-      // Coming back: show how everyone picked on the newest question the account has picked.
+      setSettled(true);
+      if (found.state === "unavailable" || !found.mine) return;
+      // Coming back: show how everyone picked on the newest question this player has picked.
       if (!told.current) {
-        const picked = predictions.find((x) => validPick(mine.picks[x.id], x.options.length) !== null);
-        if (picked) { told.current = true; tell(picked, mine.picks[picked.id]); }
+        const picked = predictions.find((x) => validPick(found.mine.picks[x.id], x.options.length) !== null);
+        if (picked) { told.current = true; tell(picked, found.mine.picks[picked.id], found.state === "in" ? found.player : ""); }
       }
     };
     check();
     window.addEventListener(PLAYER_CHANGED, check);
     return () => { live = false; window.removeEventListener(PLAYER_CHANGED, check); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `tell` only wraps the panel's stable function
-  }, [predictions, preview, refresh, claim, pointsCorrect]);
+  }, [predictions, preview, refresh, claim]);
 
   const signedIn = session === "in";
-  // Locked means the account holds it (signed in) or this browser holds it for a visitor. While nobody knows who is
-  // playing (checking, or the account could not be read) no pick is shown as locked.
-  const pickOf = (p) => (signedIn ? validPick(account.picks[p.id], p.options.length) : session === "out" ? validPick(picks[p.id], p.options.length) : null);
+  // Locked means the server holds it. While nobody knows who is playing (checking, or the server could not be read) no pick is
+  // shown as locked. The admin preview keeps its picks in memory.
+  const pickOf = (p) => (preview ? validPick(previewPicks[p.id], p.options.length)
+    : session === "in" || session === "out" ? validPick(account.picks[p.id], p.options.length) : null);
 
   const lock = async (id, i) => {
     const p = predictions.find((x) => x.id === id);
     if (preview) {
-      if (!p || p.outcome !== null) return; setPicks((c) => ({ ...c, [id]: i })); return; }
+      if (!p || p.outcome !== null) return; setPreviewPicks((c) => ({ ...c, [id]: i })); return; }
     if (!p || !isOpenNow(p, todayMountain())) { setToday(todayMountain()); return; }
-    if (signedIn) {
-      // Locked only once the server has it on the account.
-      setSaveError(false);
-      told.current = true;
-      await tell(p, i);
-      const r = await refresh();
-      if (r.state === "out") {
-        // The sign-in ended (another tab, say): the pick was saved under this browser, so keep it here, tied to the
-        // account it was made under, and say so.
-        const next = { ...readStored(), [id]: makeEntry(p, i, playerRef.current) };
-        try { window.localStorage.setItem(KEY, JSON.stringify(next)); } catch { setSaveError(true); return; }
-        setPicks((c) => ({ ...c, [id]: i })); setSignedOutNote(true);
-        return;
-      }
-      if (r.state !== "in") return; // could not confirm either way: the Retry message shows, and nothing says it is locked
-      if (validPick(r.mine.picks[id], p.options.length) === null) setSaveError(true);
+    if (!settled || joinFailed || (session !== "in" && session !== "out")) return;
+    const expect = signedIn ? playerRef.current : "";
+    if (expect === null) return; // signed in, but the account's id is not known: wait for a good read
+    setSaveError(false);
+    told.current = true;
+    const sent = await tell(p, i, expect);
+    if (sent?.conflict) {
+      // Another sign-in took over while the pick was being locked: the server saved nothing. Show who is playing now.
+      await refresh();
+      setChangedNote(true);
       return;
     }
-    const next = { ...readStored(), [id]: makeEntry(p, i) };
-    try { window.localStorage.setItem(KEY, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); return; }
-    setPicks((c) => ({ ...c, [id]: i }));
-    told.current = true;
-    tell(p, i);
+    const r = await refresh();
+    if (r.state === "unavailable") return; // could not confirm either way: the Retry message shows, and nothing says it is locked
+    if (r.state === "in" ? r.player !== expect : expect !== "") { setChangedNote(true); return; } // the sign-in changed meanwhile
+    if (validPick(r.mine.picks[id], p.options.length) === null) setSaveError(true);
   };
 
-  const unavailable = session === "unavailable"; // not known who is playing: no lock, no points, no "you did not pick"
+  const unavailable = session === "unavailable" || (!preview && (!settled || joinFailed)); // not known who is playing, or their earlier picks are still joining: no lock, no points, no "you did not pick"
   const shown = pointsCorrect === null ? null : pointsCorrect;
   // A signed-in player's total is the whole ledger balance (a question that left the page keeps its points), else the page's questions.
+  const picksNow = preview ? previewPicks : account.picks;
   const total = signedIn
     ? (account.total ?? Object.values(account.points).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0))
-    : earnedTotal(mergeEarned(earned, predictions, picks, pointsCorrect));
+    : earnedTotal(mergeEarned({}, predictions, picksNow, pointsCorrect));
 
   return (
     <div>
-      {ready && !preview && session !== "checking" && !unavailable && (shown !== null || signedIn) && <p className="sub" role="status">Your points: <strong>{total}</strong>{shown !== null && ` (${shown} for each correct pick)`}</p>}
+      {ready && !preview && !unavailable && (shown !== null || signedIn) && <p className="sub" role="status">Your points: <strong>{total}</strong>{shown !== null && ` (${shown} for each correct pick)`}</p>}
+      {joinFailed && (
+        <p role="alert">We could not move the picks you made before signing in to your account just now, so picking is paused.{" "}
+          <button type="button" className="linkbtn" onClick={() => window.dispatchEvent(new Event(PLAYER_CHANGED))}>Retry</button></p>
+      )}
       {(accountError || session === "unavailable") && (
         <p role="alert">We could not reach your account just now{accountError ? ", so what you see may be out of date" : ""}.{" "}
           <button type="button" className="linkbtn" onClick={() => window.dispatchEvent(new Event(PLAYER_CHANGED))}>Retry</button></p>
       )}
-      {signedOutNote && <p role="alert"><strong>Your sign-in ended, so your pick is kept in this browser only. Sign in again to save it to your account.</strong></p>}
-      {saveError && <p role="alert"><strong>{signedIn ? "Your pick could not be saved to your account, so it was not locked. Try again." : "This browser would not save your pick, so it was not locked."}</strong></p>}
+      {changedNote && <p role="alert"><strong>The sign-in changed while your pick was being locked, so it was not saved. Check who is signed in, then lock it again.</strong></p>}
+      {saveError && <p role="alert"><strong>Your pick could not be saved, so it was not locked. Try again.</strong></p>}
       {predictions.map((p) => {
         const pick = pickOf(p);
         const open = p.open && (preview || today === null || isOpenNow(p, today));
@@ -252,7 +211,7 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
             </div>
             {open && pick === null && (
               <p style={{ marginTop: 12 }}>
-                <button type="button" className="btn" disabled={!Number.isInteger(chosen[p.id]) || session === "checking" || unavailable} onClick={() => lock(p.id, chosen[p.id])}>Lock in my pick</button>
+                <button type="button" className="btn" disabled={!Number.isInteger(chosen[p.id]) || unavailable} onClick={() => lock(p.id, chosen[p.id])}>Lock in my pick</button>
               </p>
             )}
             {open && pick !== null && preview && <div className="reveal"><p>Picked. Picks in the preview are not saved.</p></div>}

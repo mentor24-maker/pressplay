@@ -3,7 +3,7 @@
  *
  * The page is cached for five minutes and shared by everyone, so a player's own
  * picks never go in it: the browser asks /api/my-picks (never cached) for them.
- * Reads only that player's rows, for the questions the page names.
+ * Reads only that player's rows (or, for a visitor, the rows under their own visitor cookie), for the questions the page names.
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
@@ -40,15 +40,13 @@ async function readAll(build) {
  *   has left the page keeps its points in the total.
  */
 export async function myPicks(supabase, playerId, ids) {
-  const games = await supabase.from("games").select("id,type,payload").in("id", ids);
-  if (games.error) return { error: games.error.message };
-  const keys = new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)]));
+  const keys = await keysOf(supabase, ids);
+  if (keys.error) return { error: keys.error };
   const answers = await supabase.from("game_answers").select("game_id,question,choice").eq("player_id", playerId).in("game_id", ids).order("id");
   if (answers.error) return { error: answers.error.message };
   const ledger = await readAll(() => supabase.from("point_events").select("game_id,points").eq("player_id", playerId).eq("rule_key", "correct_prediction").order("id"));
   if (ledger.error) return { error: ledger.error };
-  const picks = {};
-  for (const a of answers.data ?? []) if (!(a.game_id in picks) && keys.get(a.game_id) === a.question) picks[a.game_id] = a.choice;
+  const picks = picksOf(answers.data, keys.keys);
   const points = {};
   let total = 0;
   for (const e of ledger.rows) {
@@ -56,6 +54,27 @@ export async function myPicks(supabase, playerId, ids) {
     if (ids.includes(e.game_id)) points[e.game_id] = (points[e.game_id] ?? 0) + e.points;
   }
   return { picks, points, total };
+}
+
+/** { picks } a visitor (nobody signed in) saved under this browser's visitor cookie, on the questions as written now, or { error }. */
+export async function visitorPicks(supabase, visitor, ids) {
+  const keys = await keysOf(supabase, ids);
+  if (keys.error) return { error: keys.error };
+  const answers = await supabase.from("game_answers").select("game_id,question,choice").eq("visitor", visitor).in("game_id", ids).order("id");
+  if (answers.error) return { error: answers.error.message };
+  return { picks: picksOf(answers.data, keys.keys) };
+}
+
+async function keysOf(supabase, ids) {
+  const games = await supabase.from("games").select("id,type,payload").in("id", ids);
+  if (games.error) return { error: games.error.message };
+  return { keys: new Map((games.data ?? []).map((g) => [g.id, predictionKey(g)])) };
+}
+
+function picksOf(rows, keys) {
+  const picks = {};
+  for (const a of rows ?? []) if (!(a.game_id in picks) && keys.get(a.game_id) === a.question) picks[a.game_id] = a.choice;
+  return picks;
 }
 
 /**

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { predictionAwards, payPrediction } from "./predictionPoints.js";
 import { recordOutcome } from "./adminGames.js";
 import { awardPlayer } from "./pointsEarned.js";
-import { parseIds, myPicks, claimVisitorAnswers } from "./myPicks.js";
+import { parseIds, myPicks, visitorPicks, claimVisitorAnswers } from "./myPicks.js";
 import { questionKey } from "./questionKey.js";
 import { resultMessage } from "./adminMessages.js";
 
@@ -304,4 +304,23 @@ test("two results recorded at nearly the same moment end with the last one paid"
   const r = await recordOutcome(racing, 5, { outcome: "0", note: "", now: Date.parse("2026-12-28T20:00:00Z") });
   assert.equal(r.payment.ok, true);
   assert.deepEqual([totalOf(m, 1), totalOf(m, 2)], [0, 20], "the players of the result that stands are the ones paid");
+});
+
+// ---- PP-108 round 4: the server holds every pick ---------------------------------------------------------------------
+
+test("a visitor sees only the picks saved under their own cookie, on the question as written now", async () => {
+  const other = { ...visitorPick(1), id: 5000, visitor: "22222222-2222-4222-8222-222222222222" };
+  const old = { ...visitorPick(1), id: 5001, game_id: 6, question: "oldkey" };
+  const m = memory({ games: [gameRow(), { ...gameRow(), id: 6 }], answers: [visitorPick(0), other, old, pick(1, 1)] });
+  assert.deepEqual(await visitorPicks(m, "11111111-1111-4111-8111-111111111111", [5, 6]), { picks: { 5: 0 } }, "not another visitor's, not an account's, not an older wording");
+  assert.deepEqual(await visitorPicks(m, "33333333-3333-4333-8333-333333333333", [5]), { picks: {} });
+  assert.match((await visitorPicks(memory({ failTable: "game_answers" }), "11111111-1111-4111-8111-111111111111", [5])).error, /down/);
+});
+
+test("the same result recorded again keeps the day it was first recorded", async () => {
+  const m = memory({ games: [gameRow({ outcome: 0, resolved_at: "2026-12-20T20:00:00Z" })], answers: [pick(1, 0)] });
+  assert.equal((await rec(m, 0)).ok, true);
+  assert.equal(m.db.games[0].payload.resolved_at, "2026-12-20T20:00:00Z", "a retry is not a new result");
+  assert.equal((await rec(m, 1)).ok, true);
+  assert.equal(m.db.games[0].payload.resolved_at, "2026-12-28T20:00:00.000Z", "a different result is dated now");
 });

@@ -55,3 +55,19 @@ recorded, so a later correction always reaches everyone who was paid. Signing in
 now pays everything the player is owed, points are dated the day the result was
 recorded, and with the rule switched off a correct player just sees "You called
 it." The which-picks-may-be-used rules now live in one plain file with tests.
+
+**After the fourth review (Dane chose "the server remembers every pick").** The
+cause of the last three rounds was two copies of a pick, one in the browser and
+one on the server, that could disagree. The browser now keeps no copy at all,
+for visitors too (the old copies are removed when the page opens). A pick shows
+as locked only once the server holds it. A visitor's picks are read back from
+the server under their own browser cookie. Every pick now says which player it
+was made for, and the server refuses it, saving nothing, if the sign-in has
+changed since, so one person's pick can never be saved as another's or as a
+visitor's. If a visitor's earlier picks cannot join the account at sign-in, the
+page says so and pauses picking instead of offering the question again. While
+the page is still checking who is playing it no longer says "You did not make a
+pick". Also fixed: recording the same result again keeps its first date, a
+date-only edit keeps the question's stored wording exactly, and signing in pays
+the points before the page reads the total. The old browser-pick file and its
+tests are gone; new tests cover each of these.

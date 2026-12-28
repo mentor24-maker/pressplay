@@ -492,40 +492,40 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   the ones on the page, so a payment that failed once is tried again, and
   `awardPlayer` reads the result again after paying and settles once more if staff
   corrected it meanwhile). A player paid late has the points dated the day the
-  result was recorded (`resolved_at`), not the day they were paid. The browser
-  then drops its copy of every pick the account now holds and of closed questions;
-  an open pick the account does not hold (its save failed) stays. Each browser
-  pick is stored with its question's key as written when it was made and its
-  owner (`src/lib/whnBrowserPicks.js`): nothing from the browser is shown or sent
-  until the account check has finished, and then only a pick whose key matches the
-  question as written now (so a reworded or reordered question never locks the
-  wrong option) and whose owner is empty or this player (so one player's leftover
-  pick is never saved as another's answer on a shared computer). Picks stored the
-  old way, as a bare number, are never used. Reads of the account are numbered, and
-  a slow old reply never replaces a newer one. Editing a published-then-unpublished
-  question's wording or options is refused once a result is recorded. A
-  pick saved after the question closed is refused and earns nothing. Only a pick
-  made on the question as it is written now counts (`predictionKey`): staff
-  editing the question or its options gives it a new key, so older picks are not
-  paid, not shown, and keep points already given. If two staff record different
-  results at nearly the same moment, `recordOutcome` reads the result again after
-  paying and settles once more, so the last result recorded is the one paid. The
-  page itself stays cached for five minutes and shared; a signed-in player's own
-  picks, points and whole `correct_prediction` balance (`total`, so a question
-  that left the page keeps its points) come from `/api/my-picks`
-  (`src/lib/myPicks.js`), never cached, which returns only their own rows for the
-  questions named. A pick shows as locked only once the account holds it, so it
-  is the same on any device; if the account cannot be read, the last known picks
-  stay on screen with a Retry rather than showing the visitor version. Until the
-  first read works, the page offers no lock button, no points and no "you did not
-  make a pick"; no pick is shown as locked from the browser while the account cannot be read. If the sign-in ends while a pick is being locked, the pick is kept
-  in the browser as a visitor's and the page says the sign-in ended. After a
-  reload a signed-in player sees how others picked on their newest account pick.
-  A visitor keeps the browser-only version (picks and
-  points in local storage). The points shown come from the rule, read by the
-  page, not a number in the code. No use is made of the old `predictions` and
-  `prediction_picks` tables, and points that exist only in a browser are not
-  copied to an account.
+  result was recorded (`resolved_at`), not the day they were paid. Only a pick made on the question as it is written now counts (`predictionKey`):
+  staff editing the question or its options gives it a new key, so older picks are not
+  paid, not shown, and keep points already given; once a result is recorded the wording
+  and options are kept exactly as stored (only the date can change). Recording the same
+  result again keeps its first `resolved_at`, so points are dated by the day it was first
+  recorded. A pick saved after the question closed is refused and earns nothing. If two
+  staff record different results at nearly the same moment, `recordOutcome` reads the
+  result again after paying and settles once more, so the last result recorded is the one
+  paid.
+  **The server is the only place a pick is kept.** The browser keeps no copy of a pick,
+  for a visitor or a player (older copies in local storage are removed when the page
+  opens). `/api/answers` saves a pick (a visitor's under the random id in their cookie),
+  and `/api/my-picks` (never cached, only theirs; `src/lib/myPicks.js`) reads it back:
+  a signed-in player's picks, points and whole `correct_prediction` balance (`total`, so a
+  question that left the page keeps its points), or a visitor's picks under their own
+  cookie. A pick shows as locked only once the server holds it, so it is the same on any
+  device a player signs in on. Every pick the page sends names the player it was made for
+  (the `X-Expect-Player` header, empty for a visitor); if the sign-in has changed, the
+  server answers 409 and saves nothing, so one person's pick is never saved as another's
+  or as a visitor's, and the page says the sign-in changed. When someone signs in, the
+  page posts to `/api/my-picks`, which moves the picks saved under that browser's visitor
+  cookie to the account (`claimVisitorAnswers`, even for a question that has closed since:
+  the pick was made while it was open) and pays everything the player is owed before it
+  replies, so the next read of the total is complete. If that move fails the page says so,
+  offers Retry and offers no lock until it works. Until the check of who is playing has
+  finished (and while it cannot be read) the page offers no lock button, no points and no
+  "you did not make a pick". Reads are numbered, and a slow old reply never replaces a
+  newer one. After a reload the page shows how others picked on the player's newest pick.
+  The page itself stays cached for five minutes and shared. A visitor's points are worked
+  out on the page from their picks and the results; they are not stored. A pick a visitor
+  made before the server saved picks (it lived only in that browser) is not carried over:
+  it cannot be checked. The points shown come from the rule, read by the page, not a
+  number in the code. No use is made of the old `predictions` and `prediction_picks`
+  tables, and points that exist only in a browser are not copied to an account.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 

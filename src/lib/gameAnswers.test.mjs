@@ -1,7 +1,7 @@
 // Answers and how everyone else did (PP-104). The database half is save_game_answer in supabase/schema.sql.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseAnswer, questionsOf, countList, answerQuestion, publicReply, isVisitorId } from "./gameAnswers.js";
+import { parseAnswer, questionsOf, countList, answerQuestion, publicReply, isVisitorId, signInChanged } from "./gameAnswers.js";
 import { questionKey, shares, compareLine } from "./questionKey.js";
 import { CHOICES } from "./factFictionSatire.js";
 
@@ -135,4 +135,14 @@ test("the shares and the comparison line", () => {
 test("a visitor id must be a random id, not whatever a cookie says", () => {
   assert.equal(isVisitorId("3f2b8c1e-1111-4222-8333-444455556666"), true);
   for (const v of ["", "x", undefined, "3f2b8c1e-1111-4222-8333-444455556666'--"]) assert.equal(isVisitorId(v), false);
+});
+
+test("the sign-in check refuses a pick made for someone who is no longer the one signed in", () => {
+  const A = "00000000-0000-4000-8000-00000000000a";
+  assert.equal(signInChanged(null, A), false, "no header, no check");
+  assert.equal(signInChanged(A, A), false);
+  assert.equal(signInChanged(A, null), true, "A's sign-in ended: never filed as a visitor's");
+  assert.equal(signInChanged(A, "00000000-0000-4000-8000-00000000000b"), true, "never filed as B's");
+  assert.equal(signInChanged("", null), false, "a visitor stays a visitor");
+  assert.equal(signInChanged("", A), true);
 });

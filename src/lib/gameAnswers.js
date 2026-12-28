@@ -24,6 +24,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const isVisitorId = (value) => typeof value === "string" && UUID.test(value);
 
+/**
+ * The sign-in check a page can ask for (PP-108). A page that made a pick for the player it believed was signed in sends that
+ * player's id in the `X-Expect-Player` header (empty for a visitor). If the sign-in is no longer that one, the answer is
+ * refused and nothing is saved, so one person's pick can never be filed as another's, or as a visitor's. No header = no check.
+ */
+export const EXPECT_HEADER = "x-expect-player";
+export const signInChanged = (expected, playerId) => typeof expected === "string" && expected !== (playerId ?? "");
+
 /** A request body as { gameId, question, choice }, or null when anything about it is wrong. */
 export function parseAnswer(text) {
   if (typeof text !== "string" || text.length > MAX_BODY) return null;

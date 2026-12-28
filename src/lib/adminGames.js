@@ -147,7 +147,9 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   const pick = typeof outcome === "string" && /^\d+$/.test(outcome) ? Number(outcome) : outcome;
   if (!Number.isInteger(pick) || pick < 0 || pick >= options.length) return { ok: false, error: "choose which option happened" };
   const cleanNote = typeof note === "string" ? note.trim().slice(0, 300) : "";
-  const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: new Date(now).toISOString() };
+  // Recording the same result again (to finish a payment that failed) keeps the day it was first recorded: the points are dated by it.
+  const same = g.payload?.outcome === pick && typeof g.payload?.resolved_at === "string" && g.payload.resolved_at !== "";
+  const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: same ? g.payload.resolved_at : new Date(now).toISOString() };
   const up = await supabase.from("games").update({ payload }).eq("id", gameId).eq("status", "published").select("id,payload");
   if (up.error) return { ok: false, error: `could not record the result for game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
@@ -291,6 +293,8 @@ function editPredict(payload, f) {
   if (decided && (question !== clean(payload.question) || options.some((o, i) => o !== clean(payload.options[i])))) {
     return { error: "A result is already recorded for this question, so its wording and options cannot change." };
   }
+  // Keep the stored wording exactly as it is once a result exists: tidying a double space would change the question's key.
+  if (decided) return { payload: { ...payload, answer_date: date } };
   return { payload: { ...payload, question, options, answer_date: date } };
 }
 

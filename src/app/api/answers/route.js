@@ -14,7 +14,7 @@ import { authCheckOutcome } from "@/lib/playerAuth";
 import { sameSite } from "@/lib/gameEvents";
 import { todayMountain } from "@/lib/whatHappensNext";
 import { awardPlayer } from "@/lib/pointsEarned";
-import { parseAnswer, answerQuestion, publicReply, isVisitorId, VISITOR_COOKIE, VISITOR_COOKIE_DAYS } from "@/lib/gameAnswers";
+import { parseAnswer, answerQuestion, signInChanged, EXPECT_HEADER, publicReply, isVisitorId, VISITOR_COOKIE, VISITOR_COOKIE_DAYS } from "@/lib/gameAnswers";
 
 const reply = (status, body) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -30,6 +30,8 @@ export async function POST(request) {
   const { data, error } = await auth.auth.getUser();
   if (error && authCheckOutcome(error) === "unavailable") return reply(503, { error: "sign-in check unavailable" });
   const playerId = (!error && data?.user?.id) || null;
+  // The page says who it made the pick for (What Happens Next?, PP-108): if the sign-in has changed, nothing is saved.
+  if (signInChanged(request.headers.get(EXPECT_HEADER), playerId)) return reply(409, { error: "the sign-in changed" });
 
   const cookie = request.cookies.get(VISITOR_COOKIE)?.value;
   const known = isVisitorId(cookie) ? cookie : null;
