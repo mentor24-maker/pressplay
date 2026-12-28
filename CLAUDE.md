@@ -15,6 +15,27 @@ the hard way:
 - **Housekeeping is silent.**
 - **Show, don't just tell.** Paste what matters; test steps are a link or an
   exact command plus what he should see.
+- **SQL for Dane goes in the SQL handoff block**, in chat as well as on ticket
+  cards (Spirality's `DOCTRINE` 6.5). Never paste the SQL, and never put its
+  link inside a sentence. Push the file first, then write one line saying what
+  it changes and whether it touches anything that exists, then the block, as
+  plain text (no code fence, so the link is clickable), with two blank lines
+  above and below it and one block per file, in the order they run:
+
+  ```
+  #################### RUN SQL IN SUPABASE ####################
+
+  https://github.com/mentor24-maker/pressplay/blob/<commit>/supabase/schema.sql
+
+  ##########################################################
+  ```
+
+  PressPlay's database file is `supabase/schema.sql` (there is no `docs/SQL`
+  folder here), so a database change goes there and the link ends in that
+  path. The link names the pushed commit that holds the change (`git rev-parse
+  HEAD` after the push), never a branch. Use `main` only once the change itself
+  has merged: `supabase/schema.sql` is always on `main`, so before that a `main`
+  link opens the old version.
 - **Times in Mountain time**, never UTC.
 - **Name tickets by their exact title.**
 - **"Done" means verified.**
