@@ -240,7 +240,10 @@ test("a failed player listing keeps the place the run was carrying on from", asy
 
 test("a failed read of the last run is recorded as failed, and does not wipe out the earlier marker", async () => {
   const db = memDb({ answers: answersOf(3) });
-  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "partial", summary: `x next:${pid(1)}` });
+  // Dated from now, not a fixed day: recordRun deletes run records over 30 days old by the real clock,
+  // so a fixed date would start failing this test once it is 30 days old.
+  const ranAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: ranAt, outcome: "partial", summary: `x next:${pid(1)}` });
   const real = db.from;
   let readsFail = true;
   db.from = (table) => {
