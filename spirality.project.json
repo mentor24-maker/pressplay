@@ -36,7 +36,16 @@
       "command": "node scripts/db_backup_check.mjs",
       "everyMinutes": 60,
       "alarm": true
+    },
+    {
+      "name": "db-schema",
+      "command": "node scripts/spirality.mjs with-doppler node scripts/db_schema_check.mjs",
+      "everyMinutes": 60,
+      "alarm": true
     }
+  ],
+  "sqlPaths": [
+    "supabase"
   ],
   "productScripts": {},
   "trackerPrefix": "PP",
