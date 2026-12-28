@@ -10,8 +10,9 @@ export default function QuestionStatus({ id, status, who = "" }) {
   return (
     <form action={run} className="row-form">
       <input type="hidden" name="id" value={id} />
-      <label className="field-inline"><span>Status</span>
-        <select name="status" defaultValue={status}>
+      <label className="field-inline"><span className="sr-only">Status</span>
+        {/* key={status}: React resets a form after its action and ignores a new defaultValue on a select already drawn, so a new status needs a new select (review of PP-99). */}
+        <select key={status} name="status" defaultValue={status}>
           {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
         </select>
       </label>

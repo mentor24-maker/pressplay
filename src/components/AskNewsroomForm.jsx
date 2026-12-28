@@ -23,20 +23,20 @@ export default function AskNewsroomForm({ page, canSend = true, heading, intro }
   }
 
   return (
-    <section className="playbox playform" aria-labelledby={`${id}-h`}>
+    <section className="playbox playform askform" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{heading}</h2>
       {intro ? <p style={{ whiteSpace: "pre-line" }}>{intro}</p> : null}
       {state.phase === "done" ? (
         <p role="status"><strong>{state.text}</strong></p>
       ) : (
         <form onSubmit={send}>
-          <label htmlFor={`${id}-q`}>Your Question or Story Idea<br />
+          <label htmlFor={`${id}-q`}>Your Question or Story Idea
             <textarea id={`${id}-q`} rows={5} required maxLength={1000} value={values.question} onChange={set("question")} />
           </label>
-          <label htmlFor={`${id}-n`}>Name (optional)<br />
+          <label htmlFor={`${id}-n`}>Name (optional)
             <input id={`${id}-n`} type="text" maxLength={80} autoComplete="name" value={values.name} onChange={set("name")} />
           </label>
-          <label htmlFor={`${id}-e`}>Email (optional)<br />
+          <label htmlFor={`${id}-e`}>Email (optional)
             <input id={`${id}-e`} type="email" maxLength={254} autoComplete="email" value={values.email} onChange={set("email")} />
           </label>
           <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={values.website} onChange={set("website")} style={{ position: "absolute", left: "-9999px" }} />
