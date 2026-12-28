@@ -10,6 +10,7 @@ export const MENU = [
   { href: "/know-your-city", label: "Know Your City" },
   { href: "/fact-fiction-satire", label: "Fact, Fiction, or Satire" },
   { href: "/what-happens-next", label: "What Happens Next?" },
+  { href: "/events", label: "Events" },
 ];
 
 export default function SiteHeader() {
