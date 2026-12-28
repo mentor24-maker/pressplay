@@ -89,6 +89,10 @@
  "stories/StoryButtons.jsx": [
   "guid"
  ],
+ "subscribers/SubscriberButtons.jsx": [
+  "id",
+  "confirm"
+ ],
  "today/PicksForm.jsx": [
   "{`slot${i + 1}`}"
  ],

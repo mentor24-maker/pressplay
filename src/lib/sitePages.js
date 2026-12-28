@@ -26,11 +26,15 @@ export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_SLUG = 60;
 export const MAX_TITLE = 120;
 export const MAX_BLOCKS = 100;
-export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines", "ask"];
-export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines", ask: "Ask the Newsroom" };
+export const BLOCK_TYPES = ["heading", "text", "button", "game", "headlines", "ask", "newsletter"];
+export const BLOCK_LABELS = { heading: "Heading", text: "Text", button: "Button Link", game: "Game Card", headlines: "Latest Headlines", ask: "Ask the Newsroom", newsletter: "Newsletter Signup" };
 export const ASK_HEADING = "Ask the Newsroom";
 export const MAX_ASK_HEADING = 200;
 export const MAX_ASK_INTRO = 500;
+export const NEWSLETTER_HEADING = "Get Our Newsletter";
+export const NEWSLETTER_CONSENT = "By signing up, you agree that we may email you our newsletter. You can ask us to stop at any time.";
+export const MAX_NEWSLETTER_HEADING = 200;
+export const MAX_NEWSLETTER_CONSENT = 300;
 export const HEADLINES_DEFAULT = 5;
 export const HEADLINES_MAX = 10;
 
@@ -124,7 +128,16 @@ export function checkBlock(block) {
     if (intro.length > MAX_ASK_INTRO) return { ok: false, error: `An Ask the Newsroom introduction may be at most ${MAX_ASK_INTRO} characters.` };
     return { ok: true, block: intro ? { type: "ask", heading, intro } : { type: "ask", heading } };
   }
-  return { ok: false, error: "A block must be a heading, text, button link, game card, latest headlines or Ask the Newsroom." };
+  if (block.type === "newsletter") {
+    const heading = str(block.heading);
+    if (!heading) return { ok: false, error: "A Newsletter Signup block needs a heading." };
+    if (heading.length > MAX_NEWSLETTER_HEADING) return { ok: false, error: `A Newsletter Signup heading may be at most ${MAX_NEWSLETTER_HEADING} characters.` };
+    const consent = typeof block.consent === "string" ? block.consent.replace(/\s+/g, " ").trim() : "";
+    if (!consent) return { ok: false, error: "A Newsletter Signup block needs a consent sentence, so readers know what they are agreeing to." };
+    if (consent.length > MAX_NEWSLETTER_CONSENT) return { ok: false, error: `A Newsletter Signup consent sentence may be at most ${MAX_NEWSLETTER_CONSENT} characters.` };
+    return { ok: true, block: { type: "newsletter", heading, consent } };
+  }
+  return { ok: false, error: "A block must be a heading, text, button link, game card, latest headlines, Ask the Newsroom or Newsletter Signup." };
 }
 
 /** Every block, cleaned. The error names the block's place ("Block 2: A heading needs text."). */
@@ -164,6 +177,7 @@ export function blankBlock(type) {
   if (type === "game") return { type, gameId: "" };
   if (type === "headlines") return { type, count: HEADLINES_DEFAULT, category: "all" };
   if (type === "ask") return { type, heading: ASK_HEADING, intro: "" };
+  if (type === "newsletter") return { type, heading: NEWSLETTER_HEADING, consent: NEWSLETTER_CONSENT };
   return null;
 }
 

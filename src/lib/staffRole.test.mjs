@@ -35,12 +35,14 @@ test("editors may approve and see Pages but not Users; admins see everything", (
   for (const page of ["dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "pages", "events", "questions"]) assert.equal(canSee("editor", page), true, page);
   assert.equal(canSee("editor", "users"), false);
   for (const page of ["dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "pages", "events", "questions", "users", "players"]) assert.equal(canSee("admin", page), true, page);
+  assert.equal(canSee("editor", "subscribers"), false, "an editor never sees Subscribers");
+  assert.equal(canSee("admin", "subscribers"), true);
   assert.equal(canApprove("editor"), true);
   assert.equal(canApprove("admin"), true);
 });
 
 test("no role may do nothing", () => {
-  for (const page of ["dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "pages", "events", "questions", "users"]) assert.equal(canSee(null, page), false, page);
+  for (const page of ["dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "pages", "events", "questions", "users", "subscribers"]) assert.equal(canSee(null, page), false, page);
   assert.equal(canApprove(null), false);
   assert.equal(canApprove(undefined), false);
   assert.equal(canSee("owner", "dashboard"), false);
