@@ -48,7 +48,14 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navlinks{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 28px;align-items:center}
 .navlinks a{color:var(--navy);font-weight:700;font-size:13px}
 .navlinks a:hover{color:var(--blue)}
+.navdrop{position:relative}
+.navdrop-list{display:none;position:absolute;left:-14px;top:100%;padding-top:10px;min-width:220px;z-index:60}
+.navdrop-list a{display:block;background:var(--paper);padding:10px 16px;border:1px solid var(--line);border-top:0;white-space:nowrap}
+.navdrop-list a:first-child{border-top:1px solid var(--line);border-radius:10px 10px 0 0}
+.navdrop-list a:last-child{border-radius:0 0 10px 10px}
+.navdrop:hover .navdrop-list,.navdrop:focus-within .navdrop-list{display:block}
 .navfold{display:none;margin-left:auto}
+.navfold nav a.navfold-sub{padding-left:34px;font-weight:600;font-size:13px}
 .navfold summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid var(--line);border-radius:8px}
 .navfold summary::-webkit-details-marker{display:none}
 .navfold summary span{display:block;width:20px;height:2px;background:var(--navy)}

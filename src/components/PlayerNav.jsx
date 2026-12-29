@@ -1,5 +1,5 @@
 "use client";
-/** The header's player link (PP-60): "Register to Play" when signed out, the player's name and "Sign out" when signed in. It re-reads on every page change and whenever registering or signing out announces a change. */
+/** The header's player link (PP-60): "Register to Play" when signed out, "My Dashboard" (PP-138; it was the player's name) and "Sign out" when signed in. It re-reads on every page change and whenever registering or signing out announces a change. */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -43,7 +43,7 @@ export default function PlayerNav() {
   if (name) {
     return (
       <span className="playernav">
-        <Link className="playername" href="/dashboard" aria-label={`${name}, open your dashboard`}>{name}</Link>
+        <Link className="playername" href="/dashboard" aria-label={`${name}, open your dashboard`}>My Dashboard</Link>
         <form onSubmit={signOut}><button type="submit" className="linkbtn">Sign out</button></form>
       </span>
     );
