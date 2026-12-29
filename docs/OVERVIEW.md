@@ -354,16 +354,49 @@ So the Mini takes its own copy every night at 2:45 AM Mountain time:
   PressPlay's bus.
 - No copy leaves the Mini.
 
-**To restore one** into a throwaway local database (never the live one):
+**Proof that a copy restores (PP-121).** A backup nobody has restored is a
+hope, so once a day the Mini loads the newest copy into a throwaway database
+and counts the rows:
 
-```bash
-createdb pressplay_restore
-gunzip -c ~/pressplay-backups/pressplay-YYYY-MM-DD.sql.gz | psql pressplay_restore
-```
+- `npm run db-restore:check` (`scripts/db_restore_check.mjs`; the judging is in
+  `src/lib/dbRestoreCheck.js`) takes the newest `pressplay-YYYY-MM-DD.sql.gz`
+  in the backup folder, or the file named after it
+  (`npm run db-restore:check -- <file>`). It starts its own temporary Postgres
+  in a new private folder under `/tmp` (listening on no network port at all,
+  only a local socket inside that folder), creates empty stand-ins for
+  Supabase's own roles, loads the copy, and counts the rows of every `public`
+  table and of `auth.users`. Each count is compared with the number of rows the
+  copy itself holds. Then it stops the temporary database and deletes its
+  folder, whether the run went well, failed or was interrupted. If a run is
+  killed outright (the relay's force-kill after its time limit, a crash, a
+  power cut) it cannot clean up, so the next run first stops and removes any
+  `pp-restore-*` folder in `/tmp` that belongs to this user and whose run
+  (the process id saved in the folder) is no longer alive.
+- It prints one line: `Database restore ok:` with the file, tables and rows, or
+  `Database restore FAILED:` naming the tables that are absent or differ, or the
+  step that went wrong (a cut-off or empty copy, no Postgres installed). It
+  exits 1 on a failure. It never connects to the live database, needs no
+  password, and never prints a row (the copies hold emails and password hashes).
+- Spirality runs it once a day as the `db-restore` application check
+  (`spirality.project.json`, limit 90 seconds, inside the 180 the relay gives all application checks together) and raises an alarm on
+  PressPlay's bus when it fails.
+- It uses the Mini's Postgres 16 (`/opt/homebrew/bin`), which loads a copy
+  made by a newer `pg_dump` apart from harmless errors (a setting version 16
+  does not know, Supabase helpers the copy refers to but does not hold). Those
+  errors are counted, not shown; only the row counts decide.
+- Every Postgres program the check starts runs with `LC_ALL=en_US.UTF-8`;
+  without a valid locale, Postgres on this Mac refuses to start.
 
-Expect errors about Supabase's own roles and `auth` helpers; the `public`
-tables and rows still load. Check with
-`psql pressplay_restore -c 'select count(*) from stories'`.
+**First real restore:** 28 December 2026, `pressplay-2026-12-27.sql.gz`:
+17 tables (16 in `public`, plus `auth.users`), 9,962 rows, every count equal to the
+copy's own.
+
+**To restore one by hand** into a throwaway local database (never the live
+one), the check above is the tested way. Doing it yourself, start a scratch
+Postgres 16, create the roles `anon`, `authenticated` and `service_role`
+first, then `gunzip -c ~/pressplay-backups/pressplay-YYYY-MM-DD.sql.gz | psql
+<scratch database>`. Expect errors about Supabase's own roles and `auth`
+helpers; the `public` tables and rows still load.
 
 ---
 
