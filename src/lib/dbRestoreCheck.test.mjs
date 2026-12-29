@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countCopyRows, compareCounts, resultLine, failureLine, newestCopy } from "./dbRestoreCheck.js";
+import { countCopyRows, compareCounts, resultLine, failureLine, newestCopy, loadFinished } from "./dbRestoreCheck.js";
 
 const COPY = [
   "CREATE TABLE public.stories (",
@@ -100,4 +100,11 @@ test("failureLine is one plain line", () => {
 test("newestCopy picks the latest dated file and ignores other names", () => {
   assert.equal(newestCopy(["pressplay-2026-12-26.sql.gz", "pressplay-2026-12-27.sql.gz", ".pressplay-2026-12-28.sql.gz.partial", "last-run.json"]), "pressplay-2026-12-27.sql.gz");
   assert.equal(newestCopy([]), null);
+});
+
+test("loadFinished accepts only a clean psql exit", () => {
+  assert.equal(loadFinished(0), true);
+  assert.equal(loadFinished(null), false); // killed
+  assert.equal(loadFinished(1), false);
+  assert.equal(loadFinished(3), false);
 });

@@ -22,7 +22,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createGunzip } from 'node:zlib';
-import { compareCounts, createCopyCounter, failureLine, newestCopy, resultLine } from '../src/lib/dbRestoreCheck.js';
+import { compareCounts, createCopyCounter, failureLine, loadFinished, newestCopy, resultLine } from '../src/lib/dbRestoreCheck.js';
 
 // Postgres refuses to start under an unusable locale ("became multithreaded"); every program
 // this script starts inherits a valid one.
@@ -97,7 +97,7 @@ function readCopy(file) {
 // Runs one program, returning its status and standard output. Its messages are
 // never passed on: they can quote row values.
 function run(cmd, args, input) {
-  const r = spawnSync(cmd, args, { input, encoding: 'utf8', timeout: 240000, maxBuffer: 1 << 26 });
+  const r = spawnSync(cmd, args, { input, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26 });
   return { status: r.status, out: r.stdout || '', errLines: (r.stderr || '').split('\n').filter((l) => /ERROR/.test(l)).length };
 }
 
@@ -120,8 +120,10 @@ function load(file) {
       tail = lines.pop();
       errors += lines.filter((l) => /ERROR/.test(l)).length;
     });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, errors }));
+    // A stuck load must end inside the check's 90-second limit so the alarm is posted.
+    const timer = setTimeout(() => child.kill('SIGKILL'), 70000);
+    child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, errors }); });
     const gunzip = createGunzip();
     gunzip.on('error', () => child.stdin.destroy());
     child.stdin.on('error', () => {});
@@ -181,7 +183,7 @@ async function main() {
   for (const stmt of prep) psql(['-c', stmt]); // best effort: a missing helper only costs a harmless error later
 
   const loaded = await load(file);
-  if (loaded.code !== 0 && loaded.code !== null && loaded.code > 2) bail('the copy could not be loaded (psql stopped).');
+  if (!loadFinished(loaded.code)) bail('the copy could not be loaded (psql stopped).');
 
   const actual = {};
   for (const name of Object.keys(copy.expected)) {

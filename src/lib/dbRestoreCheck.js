@@ -112,3 +112,12 @@ export function newestCopy(names) {
   const copies = names.filter((n) => /^pressplay-\d{4}-\d{2}-\d{2}\.sql\.gz$/.test(n)).sort();
   return copies.length ? copies[copies.length - 1] : null;
 }
+
+/**
+ * Whether the load finished. psql exits 0 even when single statements fail
+ * (the harmless Supabase ones), so anything else, a killed psql included
+ * (code null), means the load stopped part-way.
+ */
+export function loadFinished(code) {
+  return code === 0;
+}

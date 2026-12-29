@@ -374,7 +374,7 @@ and counts the rows:
   exits 1 on a failure. It never connects to the live database, needs no
   password, and never prints a row (the copies hold emails and password hashes).
 - Spirality runs it once a day as the `db-restore` application check
-  (`spirality.project.json`, limit 300 seconds) and raises an alarm on
+  (`spirality.project.json`, limit 90 seconds, inside the 180 the relay gives all application checks together) and raises an alarm on
   PressPlay's bus when it fails.
 - It uses the Mini's Postgres 16 (`/opt/homebrew/bin`), which loads a copy
   made by a newer `pg_dump` apart from harmless errors (a setting version 16
