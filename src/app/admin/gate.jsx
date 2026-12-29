@@ -3,11 +3,11 @@ import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal, LOGIN_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
-import { staffRoleOf } from "@/lib/staffServer";
+import { staffOf } from "@/lib/staffServer";
 import { pageRefusal } from "@/lib/staffRole";
 import TitleRow from "./TitleRow";
 
-/** Returns { refused: <page> } when the page must not show, else { supabase, role, userId } (supabase is null when not connected, if `needDb` is false). Sends anyone without a session to the login page. `page` is the page's key in src/lib/staffRole.js ("dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "train", "pages", "events", "questions", "users", "players", "subscribers"); a role that may not open it is refused in plain words. */
+/** Returns { refused: <page> } when the page must not show, else { supabase, role, userId, newsroomId } (supabase is null when not connected, if `needDb` is false). Sends anyone without a session to the login page. `page` is the page's key in src/lib/staffRole.js ("dashboard", "today", "newsletter", "stories", "sources", "coverage", "clicks", "games", "train", "pages", "events", "questions", "users", "players", "subscribers"); a role that may not open it is refused in plain words. */
 export async function adminGate({ page, needDb = true, what = "see this page" } = {}) {
   const settings = supabaseSettings();
   const user = settings.url && settings.anonKey ? await currentUser() : null;
@@ -15,7 +15,14 @@ export async function adminGate({ page, needDb = true, what = "see this page" } 
   if (refusal?.kind === "not-connected") return { refused: notConnected("sign in") };
   if (refusal) redirect(LOGIN_PATH);
   const supabase = supabaseAdmin();
-  const role = await staffRoleOf(user, supabase);
+  let role;
+  let newsroomId;
+  try {
+    ({ role, newsroomId } = await staffOf(user, supabase));
+  } catch (e) {
+    // The newsroom decides whose feedback a page may show, so when it cannot be read nothing is shown (PP-126).
+    return { refused: <><TitleRow title="Could Not Check Your Account" /><p role="alert">Your account could not be checked, so nothing is shown: {e.message}.</p></> };
+  }
   if (!role && !supabase) return { refused: notConnected(what, true) }; // the staff table cannot be read, so never guess
   const message = pageRefusal(role, page);
   if (message) return { refused: <><TitleRow title="No Access" /><p role="alert">{message}</p></> };
@@ -24,7 +31,7 @@ export async function adminGate({ page, needDb = true, what = "see this page" } 
       refused: notConnected(what, true),
     };
   }
-  return { supabase, role, userId: user.id };
+  return { supabase, role, userId: user.id, newsroomId };
 }
 
 /** The plain "Supabase is not connected" page; `master` also names the master-key setting. */

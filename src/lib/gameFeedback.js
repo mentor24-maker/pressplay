@@ -8,9 +8,15 @@
  * into the lessons every drafter follows.
  *
  * Each row carries the item's own words, so it still makes sense after the game
- * is edited or removed. Plain module, no `@/` imports, so `node --test` can load it.
+ * is edited or removed.
+ *
+ * Each newsroom's feedback is its own (PP-126): every read and save below takes
+ * the newsroom as a required argument, and a call that leaves it out fails.
+ *
+ * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { questionKey } from "./questionKey.js";
+import { needNewsroom } from "./newsrooms.js";
 
 /** Every game the AI drafts, by its drafter's name (drafterCron.js). */
 export const GAME_KINDS = Object.freeze([
@@ -89,25 +95,27 @@ export function readRating({ rating, reasons, note }) {
 
 const ONE_EACH = "game_id,item_key,user_id,source";
 
-/** Save one person's rating of one item, in place of their earlier one. Returns { ok, kind } or { ok: false, error }. */
-export async function saveRating(supabase, { gameId, itemKey, userId, now = Date.now(), ...input }) {
+/** Save one person's rating of one item, in place of their earlier one. Returns { ok, kind } or { ok: false, error }. A game of another newsroom is refused. */
+export async function saveRating(supabase, { newsroomId, gameId, itemKey, userId, now = Date.now(), ...input }) {
+  needNewsroom(newsroomId);
   const read = readRating(input);
   if (read.error) return { ok: false, error: read.error };
   const id = Number(gameId);
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "no such game" };
-  const found = await supabase.from("games").select("id,type,created_by,payload").eq("id", id).maybeSingle();
+  const found = await supabase.from("games").select("id,type,created_by,newsroom_id,payload").eq("id", id).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${id}: ${found.error.message}` };
+  if (found.data && found.data.newsroom_id !== newsroomId) return { ok: false, error: "This game belongs to another newsroom, so you cannot rate it." };
   const kind = kindOf(found.data);
   const it = itemsOf(found.data).find((x) => x.key === itemKey);
   if (!kind || !it) return { ok: false, error: "This has changed since you opened the page. Reload it and rate it again." };
   if (found.data.created_by !== "ai") return { ok: false, error: "Only games the AI drafted are rated." };
   try {
-    if ((await editsOf(supabase, id)).some((e) => e.final_text === it.text)) return { ok: false, error: "These are an editor's words now, not the AI's. The edit itself is already feedback." };
+    if ((await editsOf(supabase, newsroomId, id)).some((e) => e.final_text === it.text)) return { ok: false, error: "These are an editor's words now, not the AI's. The edit itself is already feedback." };
   } catch (e) {
     return { ok: false, error: `Your rating was not saved: ${e.message}` };
   }
   const row = {
-    game_id: id, kind, item_key: it.key, item_text: it.text, user_id: userId, source: "rating",
+    newsroom_id: newsroomId, game_id: id, kind, item_key: it.key, item_text: it.text, user_id: userId, source: "rating",
     rating: read.rating, reasons: read.reasons, note: read.note, final_text: "", updated_at: new Date(now).toISOString(),
   };
   const saved = await supabase.from("game_feedback").upsert([row], { onConflict: ONE_EACH }).select("id,rating");
@@ -124,9 +132,9 @@ export function changedItems(before, after) {
   return a.flatMap((x, i) => (x.text === b[i].text ? [] : [{ key: x.key, before: x.text, after: b[i].text }]));
 }
 
-/** The edits kept for one game: [{ item_key, item_text, final_text }]. Throws when they cannot be read. */
-async function editsOf(supabase, gameId) {
-  const { data, error } = await supabase.from("game_feedback").select("item_key,item_text,final_text").eq("game_id", gameId).eq("source", "edit");
+/** The edits this newsroom kept for one game: [{ item_key, item_text, final_text }]. Throws when they cannot be read. */
+async function editsOf(supabase, newsroomId, gameId) {
+  const { data, error } = await supabase.from("game_feedback").select("item_key,item_text,final_text").eq("newsroom_id", newsroomId).eq("game_id", gameId).eq("source", "edit");
   if (error) throw error;
   return data || [];
 }
@@ -135,24 +143,26 @@ async function editsOf(supabase, gameId) {
  * Keep an edit to an AI draft as feedback. Returns { ok, kind, count } or { ok: false, error }.
  * A second edit of the same question still counts from the AI's own first words,
  * and putting those words back takes the feedback away again.
+ * `before` must carry its `newsroom_id`: an edit to another newsroom's game is not kept as feedback for either newsroom.
  */
-export async function recordEdits(supabase, before, after, { userId, now = Date.now() }) {
+export async function recordEdits(supabase, before, after, { newsroomId, userId, now = Date.now() }) {
+  needNewsroom(newsroomId);
   const kind = kindOf(before);
-  const changed = before?.created_by === "ai" && kind ? changedItems(before, after) : [];
+  const changed = before?.created_by === "ai" && kind && before.newsroom_id === newsroomId ? changedItems(before, after) : [];
   if (!changed.length) return { ok: true, kind, count: 0 };
   let edits;
-  try { edits = await editsOf(supabase, before.id); } catch (e) { return { ok: false, error: e.message }; }
+  try { edits = await editsOf(supabase, newsroomId, before.id); } catch (e) { return { ok: false, error: e.message }; }
   const rows = [];
   for (const c of changed) {
     const first = edits.find((e) => e.final_text === c.before);
     const original = first ? { key: first.item_key, text: first.item_text } : { key: c.key, text: c.before };
     if (first) {
-      const gone = await supabase.from("game_feedback").delete().eq("game_id", before.id).eq("source", "edit").eq("item_key", original.key);
+      const gone = await supabase.from("game_feedback").delete().eq("newsroom_id", newsroomId).eq("game_id", before.id).eq("source", "edit").eq("item_key", original.key);
       if (gone.error) return { ok: false, error: gone.error.message };
     }
     if (original.text !== c.after) {
       rows.push({
-        game_id: before.id, kind, item_key: original.key, item_text: original.text, user_id: userId, source: "edit",
+        newsroom_id: newsroomId, game_id: before.id, kind, item_key: original.key, item_text: original.text, user_id: userId, source: "edit",
         rating: null, reasons: [], note: "", final_text: c.after, updated_at: new Date(now).toISOString(),
       });
     }
@@ -168,12 +178,13 @@ export async function recordEdits(supabase, before, after, { userId, now = Date.
  * `details` are the lines under it (options, right answer),
  * `mine` is their rating ({ rating, reasons, note }) or null, and `edited` is
  * true when the words are an editor's now, so there is nothing of the AI's to
- * rate. Throws when the feedback cannot be read.
+ * rate. Throws when the feedback cannot be read. Only this newsroom's feedback is read.
  */
-export async function itemsToRate(supabase, game, userId) {
+export async function itemsToRate(supabase, newsroomId, game, userId) {
+  needNewsroom(newsroomId);
   const [ratings, edits] = await Promise.all([
-    supabase.from("game_feedback").select("item_key,rating,reasons,note").eq("game_id", game.id).eq("user_id", userId).eq("source", "rating"),
-    editsOf(supabase, game.id),
+    supabase.from("game_feedback").select("item_key,rating,reasons,note").eq("newsroom_id", newsroomId).eq("game_id", game.id).eq("user_id", userId).eq("source", "rating"),
+    editsOf(supabase, newsroomId, game.id),
   ]);
   if (ratings.error) throw ratings.error;
   return itemsOf(game).map(({ key, title, text }) => {
@@ -182,23 +193,25 @@ export async function itemsToRate(supabase, game, userId) {
   });
 }
 
-/** The newest AI games this person has not rated or edited, of the last `scan`: [{ id, kind, status, created_at }]. Throws when they cannot be read. */
-export async function gamesToRate(supabase, userId, { scan = 40, limit = 10 } = {}) {
-  const { data, error } = await supabase.from("games").select("id,type,status,created_at,payload").eq("created_by", "ai").neq("status", "retired").order("id", { ascending: false }).limit(scan);
+/** The newest AI games of this newsroom that this person has not rated or edited, of the last `scan`: [{ id, kind, status, created_at }]. Throws when they cannot be read. */
+export async function gamesToRate(supabase, newsroomId, userId, { scan = 40, limit = 10 } = {}) {
+  needNewsroom(newsroomId);
+  const { data, error } = await supabase.from("games").select("id,type,status,created_at,payload").eq("newsroom_id", newsroomId).eq("created_by", "ai").neq("status", "retired").order("id", { ascending: false }).limit(scan);
   if (error) throw error;
   const games = (data || []).map((g) => ({ ...g, kind: kindOf(g) })).filter((g) => g.kind);
   if (!games.length) return [];
-  const done = await supabase.from("game_feedback").select("game_id").eq("user_id", userId).in("game_id", games.map((g) => g.id));
+  const done = await supabase.from("game_feedback").select("game_id").eq("newsroom_id", newsroomId).eq("user_id", userId).in("game_id", games.map((g) => g.id));
   if (done.error) throw done.error;
   const seen = new Set(done.data.map((d) => d.game_id));
   return games.filter((g) => !seen.has(g.id)).slice(0, limit).map(({ id, kind, status, created_at }) => ({ id, kind, status, created_at }));
 }
 
-/** The newest feedback on one kind of game, from everyone, newest first. Throws when it cannot be read. */
-export async function recentFeedback(supabase, kind, limit) {
+/** The newest feedback on one kind of game, from everyone in this newsroom, newest first. Throws when it cannot be read. */
+export async function recentFeedback(supabase, newsroomId, kind, limit) {
+  needNewsroom(newsroomId);
   const { data, error } = await supabase.from("game_feedback")
     .select("id,game_id,kind,item_text,source,rating,reasons,note,final_text,updated_at")
-    .eq("kind", kind).order("updated_at", { ascending: false }).limit(limit);
+    .eq("newsroom_id", newsroomId).eq("kind", kind).order("updated_at", { ascending: false }).limit(limit);
   if (error) throw error;
   return data || [];
 }

@@ -19,6 +19,7 @@ import { draftLocalSatire, satireReportLine } from "./localSatire.js";
 import { draftLocalHeadline, headlineReportLine } from "./localHeadline.js";
 import { draftLocalNeighborhood, neighborhoodReportLine } from "./localNeighborhood.js";
 import { lessonClient, recordLessonsUsed } from "./gameLessons.js";
+import { needNewsroom } from "./newsrooms.js";
 import { draftDailyNewsQuiz, quizReportLine as newsQuizLine } from "./dailyNewsQuiz.js";
 
 /** The timer runs at 5 AM Mountain, when today holds few stories: look back to the start of the previous Mountain day. */
@@ -50,15 +51,24 @@ export function drafterFor(name) {
 /** The ids of the games a run saved: one for most drafters, several for What Happens Next?. */
 export const draftedIds = (r) => [r?.drafted?.id, ...(r?.drafts || []).map((d) => d.gameId)].filter(Number.isInteger);
 
-/** Run one drafter with the newsroom's lessons (PP-111). Never throws. Returns { ok, capped, report, errors }. */
-export async function runDrafter(name, supabase, { lessonsFor = lessonClient } = {}) {
+/**
+ * Run one drafter with the lessons of the newsroom its game is for (PP-111, PP-126). Never throws. Returns { ok, capped, report, errors }.
+ * `newsroomId` is required: a run that does not name one fails, never drafts with newsroom 1's lessons by default.
+ * Until each newsroom has its own daily games (PP-127) every drafted game is the first newsroom's, so callers pass FIRST_NEWSROOM.
+ */
+export async function runDrafter(name, supabase, { newsroomId, lessonsFor = lessonClient } = {}) {
   const d = drafterFor(name);
   if (!d) return { ok: false, report: `unknown drafter ${name}`, errors: [] };
   if (!supabase) return { ok: false, report: `${name}: no database (the Supabase keys are not set)`, errors: [] };
   try {
-    const { client, lessons } = await lessonsFor(supabase, name);
+    needNewsroom(newsroomId);
+  } catch (e) {
+    return { ok: false, report: `${name}: not run (${e.message})`, errors: [e.message] };
+  }
+  try {
+    const { client, lessons } = await lessonsFor(supabase, newsroomId, name);
     const r = await d.run(supabase, client);
-    const unrecorded = await recordLessonsUsed(supabase, draftedIds(r), lessons);
+    const unrecorded = await recordLessonsUsed(supabase, newsroomId, draftedIds(r), lessons);
     const errors = [...(r.errors || []), ...(unrecorded ? [unrecorded] : [])];
     // A run stopped by the monthly cap made no drafts, so it shows as failed in the timer's log too.
     const ok = !r.off && !r.failed && !r.capped;

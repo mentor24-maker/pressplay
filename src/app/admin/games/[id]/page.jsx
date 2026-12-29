@@ -27,11 +27,12 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /** What the "Rate This Game" section shows: null for a game the AI did not write, { error } when the feedback cannot be read (the rest of the page still works). */
-async function ratingFor(supabase, game, userId) {
-  const kind = game.created_by === "ai" ? kindOf(game) : null;
+async function ratingFor(supabase, newsroomId, game, userId) {
+  // Another newsroom's game shows no ratings and no lessons used (PP-126).
+  const kind = game.created_by === "ai" && game.newsroom_id === newsroomId ? kindOf(game) : null;
   if (!kind) return null;
   try {
-    const [items, lessons] = await Promise.all([itemsToRate(supabase, game, userId), lessonsUsedBy(supabase, game.id)]);
+    const [items, lessons] = await Promise.all([itemsToRate(supabase, newsroomId, game, userId), lessonsUsedBy(supabase, newsroomId, game.id)]);
     return { kind, items, lessons };
   } catch (e) {
     return { error: schemaHint(e) || e.message };
@@ -39,7 +40,7 @@ async function ratingFor(supabase, game, userId) {
 }
 
 export default async function AdminGame({ params }) {
-  const { refused, supabase, userId } = await adminGate({ page: "games", what: "see the games" });
+  const { refused, supabase, userId, newsroomId } = await adminGate({ page: "games", what: "see the games" });
   if (refused) return refused;
   const { id } = await params;
   const res = await getGame(supabase, id);
@@ -53,7 +54,7 @@ export default async function AdminGame({ params }) {
   const editable = canEdit(g.status);
   const story = g.story;
   const preview = previewFor(g);
-  const rating = await ratingFor(supabase, g, userId);
+  const rating = await ratingFor(supabase, newsroomId, g, userId);
   return (
     <UnsavedProvider>
       <TitleRow title={title} trail={[["Games", "/admin/games"], [`Game ${g.id}`]]} />

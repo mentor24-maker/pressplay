@@ -17,12 +17,12 @@ export const dynamic = "force-dynamic";
 /** Edits share the list with ratings, so more than two windows are read to fill both. */
 const READ = SCORE_WINDOW * 4;
 
-async function load(supabase, userId) {
+async function load(supabase, userId, newsroomId) {
   try {
     const [waiting, ...games] = await Promise.all([
-      gamesToRate(supabase, userId),
+      gamesToRate(supabase, newsroomId, userId),
       ...GAME_KINDS.map(async (k) => {
-        const [rows, lessons] = await Promise.all([recentFeedback(supabase, k.name, READ), listLessons(supabase, k.name)]);
+        const [rows, lessons] = await Promise.all([recentFeedback(supabase, newsroomId, k.name, READ), listLessons(supabase, newsroomId, k.name)]);
         return { ...k, score: scoreLine(scoreOf(rows)), lessons: lessonsInUse(lessons).length };
       }),
     ]);
@@ -33,9 +33,9 @@ async function load(supabase, userId) {
 }
 
 export default async function TrainPage() {
-  const { refused, supabase, userId } = await adminGate({ page: "train", what: "train the AI" });
+  const { refused, supabase, userId, newsroomId } = await adminGate({ page: "train", what: "train the AI" });
   if (refused) return refused;
-  const { error, waiting, games } = await load(supabase, userId);
+  const { error, waiting, games } = await load(supabase, userId, newsroomId);
   return (
     <>
       <TitleRow title="Train the AI" note="Rate the games the AI drafts, and it follows what it learns in the next ones." />
