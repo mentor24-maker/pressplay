@@ -17,6 +17,12 @@ const k = (q) => questionKey(q, ["a", "b"]);
 const pkey = questionKey("Will it rain?", ["Yes", "No"]);
 const ev = (id, rule_key, points, game_id, day, extra = {}) => ({ id, rule_key, points, game_id, day, reason: null, staff_id: null, ...extra });
 
+test("a prediction win with a staff id from a deleted game is labelled as a deleted game, not a staff correction", () => {
+  const b = pointsBreakdown({ events: [ev(1, "correct_prediction", 20, null, "2026-12-28", { staff_id: "staff-1" })], games: [], rules: RULES });
+  assert.equal(b.byGame[0].label, "A game that has since been deleted");
+  assert.equal(b.days[0].awards[0].game, "A game that has since been deleted");
+});
+
 test("the splits by rule and by game each add up to the total, a correction is a minus with its reason, a deleted game is labelled", () => {
   const events = [
     ev(1, "correct_answer", 10, 1, "2026-12-27"), ev(2, "finish_round", 5, 1, "2026-12-27"), ev(3, "streak_week", 25, null, "2026-12-27"),
@@ -85,8 +91,10 @@ test("how points work says so when the rules cannot be read, and never returns b
 function fakeDb({ answers = [], games = [], events = [], profile = { id: P }, fail = null }) {
   const asked = [];
   const chain = (rows, error, extra = {}) => {
-    const q = { eq(col, val) { if (col === "player_id") asked.push(val); return q; }, in: () => q, order: () => q, range: () => q, maybeSingle: () => q,
-      then: (ok) => Promise.resolve({ data: rows, error: error ? { message: error } : null, ...extra }).then(ok) };
+    let past = false;
+    const q = { eq(col, val) { if (col === "player_id") asked.push(val); return q; }, in: () => q, order: () => q, maybeSingle: () => q,
+      range(from) { past = extra.count !== undefined && from > 0 && from >= extra.count; return q; },
+      then: (ok) => Promise.resolve(past ? { data: null, error: { code: "PGRST103", message: "Requested range not satisfiable" } } : { data: rows, error: error ? { message: error } : null, ...extra }).then(ok) };
     return q;
   };
   return { asked, from(t) { return { select: () => {
@@ -107,6 +115,15 @@ test("the answers page reads only the signed-in player's rows, and a failed read
   assert.deepEqual([...new Set(db.asked)], [P]);
   assert.ok((await loadAnswers(fakeDb({ fail: "game_answers" }), P, 1)).error);
   assert.deepEqual(await loadAnswers(fakeDb({ profile: null }), P, 1), { noProfile: true });
+});
+
+test("an answers page past the end is an empty page with the real total, not an error", async () => {
+  const answers = Array.from({ length: 23 }, (_, i) => ({ id: i + 1, game_id: 1, question: k("Q0?"), choice: 1, created_at: "2026-12-28T15:00:00Z" }));
+  const r = await loadAnswers(fakeDb({ answers, games: [quiz(1)] }), P, 9, { today: TODAY });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.answers.rows, []);
+  assert.equal(r.answers.total, 23);
+  assert.equal(r.answers.pages, 2);
 });
 
 test("the points page reads only the signed-in player's rows, and a failed read is an error", async () => {

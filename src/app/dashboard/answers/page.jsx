@@ -27,7 +27,7 @@ function Shell({ children }) {
 export default async function AnswersPage({ searchParams }) {
   const raw = (await searchParams)?.page;
   const page = typeof raw === "string" && /^\d{1,6}$/.test(raw) && Number(raw) >= 1 ? Number(raw) : 1;
-  const who = await playerSession(page > 1 ? `/dashboard/answers?page=${page}` : "/dashboard/answers");
+  const who = await playerSession("/dashboard/answers");
   if (who.trouble) return <Shell><div className="dash-card" role="alert"><p><strong>{who.trouble}</strong></p><RetryButton /></div></Shell>;
 
   const result = await loadAnswers(who.admin, who.playerId, page);

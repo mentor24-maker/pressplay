@@ -243,6 +243,8 @@ const DELETED_GAME = "A game that has since been deleted";
 function awardGame(event, game) {
   if (game) return LABELS[gameKind(game)] ?? "A game";
   if (event.game_id != null) return DELETED_GAME;
+  // Staff record every What Happens Next? result, so a win carries a staff id too: it is still a game's award.
+  if (event.rule_key === "correct_prediction") return DELETED_GAME;
   if (event.rule_key === "streak_week") return "Streak bonuses";
   if (event.staff_id) return "Staff corrections";
   return DELETED_GAME; // a game's awards lose their game when it is deleted
@@ -352,8 +354,15 @@ export async function loadAnswers(supabase, playerId, page = 1, { today = todayM
       .select("id,game_id,question,choice,created_at", { count: "exact" })
       .eq("player_id", playerId).order("created_at", { ascending: false }).order("id", { ascending: false })
       .range(from, from + ANSWERS_PER_PAGE - 1);
+    let total = Number.isInteger(count) ? count : (data ?? []).length + from;
+    if (error && error.code === "PGRST103") {
+      // A start point past the last row is an error (416) from the database's web layer, not an empty list: read the real total.
+      const all = await supabase.from("game_answers").select("id", { count: "exact", head: true }).eq("player_id", playerId);
+      if (all.error) return { error: all.error.message };
+      total = Number.isInteger(all.count) ? all.count : 0;
+      return { answers: { rows: [], page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
+    }
     if (error) return { error: error.message };
-    const total = Number.isInteger(count) ? count : (data ?? []).length + from;
     const read = await readGames(supabase, (data ?? []).map((a) => a.game_id));
     if (read.error) return { error: read.error };
     return { answers: { rows: answerRows({ answers: data ?? [], games: read.games, today }), page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
