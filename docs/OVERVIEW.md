@@ -270,7 +270,7 @@ columns).
 |---|---|---|
 | `stories` | One row per news story: headline, link, source, category, snippet, publication time, attention score. Stories more than 14 days old are deleted by ingestion, unless they have a game or a prediction or were picked for Today's Five, or are hidden. Staff can hide a story from the public site (`hidden_at`); ingestion never un-hides it. | **Yes.** Ingestion writes it; the homepage reads it. |
 | `games` | A game built from a story: its type (quiz, prediction, poll or satire), its questions and answers, and a status: draft, approved, published or retired. Designed so the AI drafts and a human approves; it records who approved it. **Private since PP-105:** its payload holds the right answers, so only the server's key reads it. | No. |
-| `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played, and since PP-106 `leaderboard_hidden` (they left the leaderboard) and `top_level` (the highest level they reached, never lowered: the database refuses to delete a level a player holds until they are moved). The old `points` and `streak` hold no real score: points are the sum of the player's `point_events`. A player can change only their display name. | No. |
+| `profiles` | One row per signed-in player: a handle (public name), total points, current streak, last day played, and since PP-106 `leaderboard_hidden` (they left the leaderboard) and `top_level` (the highest level they reached, never lowered: the database refuses to delete a level a player holds until they are moved). The old `points` and `streak` hold no real score: points are the sum of the player's `point_events`. Since PP-130 a player's own key can change nothing on this table: the display name is saved only by the server (`/dashboard/settings`), and no two players can share one in any capitals (a unique index on the lower-cased, trimmed name). | **Yes.** `/dashboard/settings` changes the name and `leaderboard_hidden`; registration and sign-in write the name. |
 | `plays` | An early design that nothing uses: one row per player per game with an answer and points. Since PP-106 a player can only read their own rows, never add one (the old rule let them write their own `points`); it is not a score. Deleting it is a later decision. | No. |
 | `predictions` | "What happens next?" questions tied to a story, with the options, when it resolves, and (later) the outcome. | No. |
 | `prediction_picks` | Each player's pick on a prediction, and the points awarded. One pick per player per prediction. | No. |
@@ -712,8 +712,20 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
   ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
   limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
-  be given a result). No leaderboard, settings or badges yet. The
+  be given a result). No leaderboard or badges yet. The
   addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
+- **Settings (`/dashboard/settings`, PP-130).** A player changes their display name and leaves or rejoins the
+  leaderboard (`profiles.leaderboard_hidden`; the leaderboard itself comes later). One check serves registering and
+  settings (`checkDisplayName` in `src/lib/playerAuth.js`): tidied spaces, 1 to 40 characters, never something that looks
+  like an email address, and not already taken in any capitals. The page asks first (`nameInUse` in
+  `src/lib/profileSettings.js`), and the database's unique index `profiles_display_name_unique` settles two saves at the
+  same moment: the second player sees "That name is taken", and a registration that loses the race has its half-made
+  account removed. A player can save their own name again, or change only its capitals. A player's own key can no longer
+  write `profiles` at all (`grant update (display_name)` was removed), so every name goes through the server. A player
+  with no saved name gets a neutral, free "Player 4821" at sign-in; the header shows a steady "Player NNNN" made from the
+  account id when it has none. No part of an email address is shown as a name on the public site (the admin Players list,
+  which staff alone see, still falls back to it). Between the merge and running `supabase/schema.sql`, the page works
+  but a player's own key can still write a name straight to the database and two simultaneous saves are not stopped.
 - **Points, answers and How Points Work (PP-129).** The dashboard links to three more pages.
   `/dashboard/points` splits the total by kind of award and by game (each split adds up to the dashboard's total), then
   lists awards day by day, newest first (the newest 200; the totals count all). A correction is a minus with its

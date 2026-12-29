@@ -3,7 +3,8 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { headers } from "next/headers";
-import { checkRegistration, isEmailTaken, isStaffEmail, signupBrake, EMAIL_TAKEN_MESSAGE, STAFF_EMAIL_MESSAGE } from "@/lib/playerAuth";
+import { checkRegistration, isEmailTaken, isNameTaken, isStaffEmail, signupBrake, EMAIL_TAKEN_MESSAGE, NAME_TAKEN_MESSAGE, STAFF_EMAIL_MESSAGE } from "@/lib/playerAuth";
+import { nameInUse } from "@/lib/profileSettings";
 
 // Sign-ups per address in the last 10 minutes, kept in this server instance's memory (a best-effort brake; the site-wide hourly count below is exact).
 const recentByIp = new Map();
@@ -32,13 +33,40 @@ export async function registerPlayer(_previous, formData) {
 
   const h = await headers();
   const ip = (h.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+  // The attempt is counted here, before any wait, so sign-ups sent at the same moment cannot all see an empty count.
+  // It is taken back below if the name is taken or cannot be checked: those attempts must not use up the sign-ups.
+  const ipBraked = signupBrake({ fromIp: countFromIp(ip).length, lastHour: 0 });
+  if (ipBraked) return { error: ipBraked };
+  const stamp = Date.now();
+  countFromIp(ip).push(stamp);
+  const takeBack = () => {
+    const list = recentByIp.get(ip) || []; // read now: countFromIp replaces the stored list on every call
+    const at = list.indexOf(stamp);
+    if (at !== -1) list.splice(at, 1);
+  };
+
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { count: lastHour, error: countError } = await admin.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", hourAgo);
-  if (countError || lastHour === null) return { error: "Registration is not available right now (the sign-up count could not be read). Please try again soon." };
-  const recent = countFromIp(ip);
-  const braked = signupBrake({ fromIp: recent.length, lastHour });
-  if (braked) return { error: braked };
-  recent.push(Date.now());
+  if (countError || lastHour === null) {
+    takeBack();
+    return { error: "Registration is not available right now (the sign-up count could not be read). Please try again soon." };
+  }
+  const braked = signupBrake({ fromIp: 0, lastHour });
+  if (braked) {
+    takeBack();
+    return { error: braked };
+  }
+
+  // Is the name free? Asked before the account is made; the database's own unique rule settles two registrations at the same moment (below).
+  const used = await nameInUse(admin, checked.displayName);
+  if (used.error) {
+    takeBack();
+    return { error: "Registration is not available right now (the name could not be checked). Please try again soon." };
+  }
+  if (used.taken) {
+    takeBack();
+    return { error: NAME_TAKEN_MESSAGE };
+  }
 
   const { data: made, error: makeError } = await admin.auth.admin.createUser({
     email: checked.email,
@@ -63,6 +91,7 @@ export async function registerPlayer(_previous, formData) {
   if (saveError || !saved || saved.display_name !== checked.displayName) {
     const { error: undoError } = await admin.auth.admin.deleteUser(id);
     const why = saveError ? saveError.message : "it could not be read back";
+    if (!undoError && isNameTaken(saveError)) return { error: NAME_TAKEN_MESSAGE }; // someone saved the same name a moment earlier; the account was removed
     if (undoError) {
       return { error: `Your account was made but your profile did not save (${why}). Sign in from the Sign in page and it will be finished.` };
     }

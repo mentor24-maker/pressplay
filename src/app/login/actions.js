@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { repairMissingName } from "@/lib/profileSettings";
 import { checkLogin, isWrongLogin, safeReturnPath, WRONG_LOGIN_MESSAGE, SIGNIN_TROUBLE_MESSAGE } from "@/lib/playerAuth";
 
 export async function signInPlayer(_previous, formData) {
@@ -16,11 +17,7 @@ export async function signInPlayer(_previous, formData) {
   const user = data?.user;
   const admin = supabaseAdmin();
   if (user && admin && user.app_metadata?.player === true) {
-    const { data: row } = await admin.from("profiles").select("id").eq("id", user.id).maybeSingle();
-    if (!row) {
-      const name = typeof user.user_metadata?.display_name === "string" ? user.user_metadata.display_name.trim().slice(0, 40) : "";
-      await admin.from("profiles").upsert({ id: user.id, display_name: name || checked.email.split("@")[0] });
-    }
+    await repairMissingName(admin, user);
   }
   redirect(safeReturnPath(formData.get("next")));
 }

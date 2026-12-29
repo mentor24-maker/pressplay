@@ -83,8 +83,9 @@ test("the schema keeps the five tables and the function private to the server (P
 test("the schema stops a player adding their own plays row, and writing the new profile columns", () => {
   assert.ok(!/create policy "insert own plays"/.test(sql));
   assert.match(sql, /revoke insert, update, delete, truncate on plays from anon, authenticated;/);
-  assert.ok(sql.lastIndexOf("grant update (display_name) on profiles to authenticated;") > sql.indexOf("add column if not exists top_level"), "only display_name is granted after the new columns exist");
-  assert.ok(!/grant update \([^)]*(leaderboard_hidden|top_level|points)/.test(sql));
+  assert.ok(!/grant\s+update[^;]*\bon\s+profiles/i.test(sql), "a player's key is granted no update on profiles at all (PP-130)");
+  assert.ok(sql.lastIndexOf("revoke update on profiles from anon, authenticated;") > sql.indexOf("add column if not exists top_level"), "the revoke runs after the new columns exist");
+  assert.match(sql, /create unique index if not exists profiles_display_name_unique on profiles \(lower\(btrim\(display_name\)\)\);/);
 });
 
 test("the ledger's award key is unique, and the starting rules match the plan", () => {

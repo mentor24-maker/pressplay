@@ -174,6 +174,21 @@ alter table profiles alter column created_at set not null;
 alter table profiles drop constraint if exists profiles_display_name_len;
 alter table profiles add constraint profiles_display_name_len check (display_name is null or char_length(display_name) <= 40);
 
+-- PP-130: no two players share a display name, in any capitals or with spaces around it. It cannot be added while two
+-- players already share one, so that is checked first and said plainly; the file can be run again safely.
+do $$
+declare dupes int; shared_ids text;
+begin
+  select count(*), string_agg(d.ids, '; ') into dupes, shared_ids from (
+    select string_agg(id::text, ', ') as ids from profiles where display_name is not null
+    group by lower(btrim(display_name)) having count(*) > 1
+  ) d;
+  if dupes > 0 then
+    raise exception 'PP-130: % display name(s) are shared by more than one player (account ids: %). Change them first, then run this file again.', dupes, shared_ids;
+  end if;
+end $$;
+create unique index if not exists profiles_display_name_unique on profiles (lower(btrim(display_name)));
+
 create table if not exists plays (
   id          bigint generated always as identity primary key,
   profile_id  uuid references profiles(id) on delete cascade,
@@ -259,9 +274,9 @@ drop policy if exists "read own profile" on profiles;
 create policy "read own profile"   on profiles for select using (auth.uid() = id);
 drop policy if exists "update own profile" on profiles;
 create policy "update own profile" on profiles for update using (auth.uid() = id);
--- PP-60: a signed-in player may change only their display name, never points or streak.
+-- PP-130: a signed-in player's own key can change nothing on `profiles`, the display name included. Names are saved
+-- only by the server (which checks them first), and the unique index above is the last guard.
 revoke update on profiles from anon, authenticated;
-grant update (display_name) on profiles to authenticated;
 
 alter table plays enable row level security;
 drop policy if exists "read own plays" on plays;
@@ -661,7 +676,7 @@ on conflict (key) do nothing;
 -- On the player's profile: whether they have left the leaderboard, and the
 -- highest level they have reached (never lowered by a rule or ladder change: a level somebody holds
 -- cannot be deleted until those players are moved, `on delete restrict`).
--- A player's own key cannot write either: only `display_name` is granted.
+-- A player's own key cannot write either (nothing on `profiles` is granted to it since PP-130).
 alter table profiles add column if not exists leaderboard_hidden boolean not null default false;
 alter table profiles add column if not exists top_level bigint;
 -- Dropped and added back by name on every run, so a database that already ran the
@@ -670,7 +685,6 @@ alter table profiles drop constraint if exists profiles_top_level_fkey;
 alter table profiles add constraint profiles_top_level_fkey
   foreign key (top_level) references game_levels(id) on delete restrict;
 revoke update on profiles from anon, authenticated;
-grant update (display_name) on profiles to authenticated;
 
 -- Adds a list of awards in one step and returns how many were new. Each item:
 -- { player_id, rule_key, points, game_id?, question?, day, reason?, staff_id?, award_key }.

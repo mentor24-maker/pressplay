@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
+import { checkRegistration, checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -32,8 +32,11 @@ test("recognises an email that is already registered", () => {
 
 test("the header name", () => {
   assert.equal(playerName({ email: "sam@x.com" }, "Sam"), "Sam");
-  assert.equal(playerName({ email: "sam@x.com", user_metadata: { display_name: "Edited" } }), "sam"); // editable metadata is ignored
-  assert.equal(playerName({ email: "sam@x.com" }), "sam");
+  assert.match(playerName({ id: "abc", email: "sam@x.com", user_metadata: { display_name: "Edited" } }), /^Player \d{4}$/); // editable metadata is ignored
+  const nameless = playerName({ id: "abc", email: "sam@x.com" });
+  assert.match(nameless, /^Player \d{4}$/);
+  assert.equal(nameless, playerName({ id: "abc", email: "sam@x.com" }), "the same account always sees the same one");
+  assert.ok(!nameless.includes("sam"), "no part of the email is shown");
   assert.equal(playerName(null), "");
 });
 
@@ -122,4 +125,38 @@ test("checkPlayer reads a /api/player reply", async () => {
   assert.equal((await checkPlayer(notJson)).status, "unavailable");
   const down = async () => { throw new TypeError("network"); };
   assert.equal((await checkPlayer(down)).status, "unavailable");
+});
+
+test("one display-name check: tidied, not blank, not too long, never an email address", () => {
+  assert.deepEqual(checkDisplayName("  Sam   Lee "), { ok: true, name: "Sam Lee" });
+  assert.match(checkDisplayName("   ").error, /display name/);
+  assert.match(checkDisplayName("x".repeat(41)).error, /40/);
+  assert.match(checkDisplayName("me@example.com").error, /email address/);
+  assert.match(checkDisplayName("  Me@Example.COM ").error, /email address/);
+  assert.equal(checkDisplayName("Sam @ home").ok, true, "an at sign alone is fine");
+  assert.deepEqual(checkDisplayName("Samantha\u200B Lib"), { ok: true, name: "Samantha Lib" }, "a zero-width space is removed");
+  assert.deepEqual(checkDisplayName("Samantha\u200BLib\u200B"), { ok: true, name: "SamanthaLib" });
+  assert.match(checkDisplayName("\u200B\u200B").error, /display name/, "a name of only invisible characters is blank");
+  assert.match(checkDisplayName("\u3164 \u2800").error, /display name/);
+  assert.match(checkRegistration({ ...good, displayName: "me@example.com" }).error, /email address/, "registering uses the same check");
+});
+
+test("a name the database refused as taken is told apart from other failures", () => {
+  assert.equal(isNameTaken({ code: "23505", message: 'duplicate key value violates unique constraint "profiles_display_name_unique"' }), true);
+  assert.equal(isNameTaken({ code: "23505", message: 'duplicate key value violates unique constraint "profiles_pkey"' }), false);
+  assert.equal(isNameTaken({ code: "42501", message: "profiles_display_name_unique" }), false);
+  assert.equal(isNameTaken(null), false);
+  assert.match(NAME_TAKEN_MESSAGE, /taken/);
+});
+
+test("a neutral name is Player and four digits", () => {
+  assert.equal(neutralName(() => 0), "Player 1000");
+  assert.equal(neutralName(() => 0.999999), "Player 9999");
+});
+
+test("other invisible characters are removed, and an accent typed two ways is one name", () => {
+  assert.deepEqual(checkDisplayName("Sam\uFE0F"), { ok: true, name: "Sam" });
+  assert.deepEqual(checkDisplayName("Sam\u034F"), { ok: true, name: "Sam" });
+  assert.match(checkDisplayName("\uFE0F\uFE0F").error, /display name/);
+  assert.equal(checkDisplayName("Jose\u0301").name, checkDisplayName("Jos\u00E9").name);
 });
