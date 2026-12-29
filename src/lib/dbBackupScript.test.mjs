@@ -33,7 +33,7 @@ function setup() {
 const dumpOf = (tables, { closing = true } = {}) =>
   tables.map((t) => `CREATE TABLE public.${t} (\n  id integer\n);\n`).join("\n") + (closing ? "\n-- PostgreSQL database dump complete\n" : "\n");
 
-function run(env, { tables = TABLES, closing = true, fail = false, password = PASSWORD, raw } = {}) {
+function run(env, { tables = TABLES, closing = true, fail = false, password = PASSWORD, raw, timeout } = {}) {
   const s = setup();
   const dump = join(s.dir, "dump.sql");
   writeFileSync(dump, raw ?? dumpOf(tables, { closing }));
@@ -41,7 +41,7 @@ function run(env, { tables = TABLES, closing = true, fail = false, password = PA
     SUPABASE_DB_HOST: "example.invalid", STUB_DUMP: dump, ...env };
   if (password) e.SUPABASE_DB_PASSWORD = password;
   if (fail) e.STUB_FAIL = "1";
-  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], { env: e, encoding: "utf8" });
+  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], { env: e, encoding: "utf8", timeout, killSignal: "SIGKILL" });
   const files = existsSync(s.out) ? readdirSync(s.out).sort() : [];
   const record = existsSync(join(s.out, "last-run.json")) ? readFileSync(join(s.out, "last-run.json"), "utf8") : null;
   return { ...s, r, files, record, parsed: record && JSON.parse(record) };
@@ -197,4 +197,39 @@ test("a cut-off dump is never sent off the Mini", () => {
   const log = join(mkdtempSync(join(tmpdir(), "pp-log-")), "calls.txt");
   run({ STUB_OFFSITE_LOG: log }, { closing: false });
   assert.ok(!existsSync(log));
+});
+
+// PP-125 review: the local record is final before the off-Mini step starts.
+const OFFSITE_HANG = join(stubDir, "hang.mjs");
+writeFileSync(OFFSITE_HANG, 'setTimeout(() => {}, 4000);\n');
+
+test("an off-Mini step that hangs and is killed still leaves the local record ok, naming the copy", () => {
+  const x = run({ PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_HANG }, { timeout: 2500 });
+  assert.equal(copies(x.files).length, 1);
+  assert.equal(x.parsed.ok, true, "last-run.json must already say ok");
+  assert.equal(x.parsed.copy, copies(x.files)[0]);
+  assert.match(x.r.stdout, /db-backup ok/);
+});
+
+test("a hung off-Mini step after a copy kept with a missing table still records that copy", () => {
+  const x = run({ PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_HANG }, { tables: TABLES.slice(0, -1), timeout: 2500 });
+  assert.equal(x.parsed.ok, false);
+  assert.match(x.parsed.reason, /was kept/);
+  assert.equal(x.parsed.copy, copies(x.files)[0]);
+});
+
+test("a gh call that stalls is stopped and reported as one plain failed step", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-gh-"));
+  const gh = join(dir, "gh");
+  writeFileSync(gh, "#!/bin/bash\nsleep 5\n");
+  chmodSync(gh, 0o755);
+  const copy = join(dir, "pressplay-2026-12-28.sql.gz");
+  writeFileSync(copy, gzipSync("-- PostgreSQL database dump complete\n"));
+  const r = spawnSync("node", [join(process.cwd(), "scripts/db_offsite.mjs"), "upload", copy], {
+    env: { PATH: process.env.PATH, HOME: dir, PRESSPLAY_BACKUP_DIR: dir, PRESSPLAY_GH: gh, PRESSPLAY_GH_TIMEOUT_MS: "300", PRESSPLAY_BACKUP_KEY: "made-up-key-for-test" },
+    encoding: "utf8", timeout: 4000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /db-offsite FAILED/);
+  assert.match(r.stderr, /stopped/);
+  assert.ok(!r.stderr.includes("made-up-key-for-test"));
 });

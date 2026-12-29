@@ -134,21 +134,30 @@ KEPT="pressplay-$DAY.sql.gz"
 # Keep the newest $KEEP (a copy with a missing table counts).
 ls -1 "$BACKUP_DIR"/pressplay-????-??-??.sql.gz | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do rm -f "$old"; done
 
-# Send an encrypted copy off the Mini (PP-125), also for a copy kept despite a
-# missing table. It keeps its own record (offsite-last-run.json); its failure is
-# said out loud below but never changes last-run.json, which reports the local
-# backup alone.
-OFFSITE_RC=0
-node "$OFFSITE" upload "$FINAL" || OFFSITE_RC=$?
-
+# The local backup's final record is written BEFORE the off-Mini step, so a
+# stuck or killed upload can never leave last-run.json saying "did not finish"
+# beside a whole copy (PP-125 review). A copy kept despite a missing table is
+# recorded as failed, naming the copy, exactly as before.
+LOCAL_RC=0
 if [ "$NMISSING" -gt 0 ]; then
   WORD="table"; [ "$NMISSING" -eq 1 ] || WORD="tables"
   NAMES="$(printf '%s' "$MISSING" | sed 's/^ //; s/ /, /g')"
-  fail "the live database is missing the $WORD $NAMES (its SQL may not have been run); the copy $KEPT was kept."
+  RECORDED=1
+  record false "the live database is missing the $WORD $NAMES (its SQL may not have been run); the copy $KEPT was kept." || true
+  echo "db-backup FAILED: the live database is missing the $WORD $NAMES (its SQL may not have been run); the copy $KEPT was kept." >&2
+  LOCAL_RC=1
+else
+  RECORDED=1
+  record true "" || exit 1
+  echo "db-backup ok: $FINAL ($(wc -c <"$FINAL" | tr -d ' ') bytes, $NTABLES tables)"
 fi
 
-RECORDED=1
-record true "" || exit 1
-echo "db-backup ok: $FINAL ($(wc -c <"$FINAL" | tr -d ' ') bytes, $NTABLES tables)"
-# The local copy is fine and recorded; a failed off-Mini copy still fails the run.
+# Send an encrypted copy off the Mini (PP-125), also for a copy kept despite a
+# missing table. It keeps its own record (offsite-last-run.json); its failure is
+# said out loud but never changes last-run.json, which reports the local
+# backup alone. A failed off-Mini copy still fails the run.
+OFFSITE_RC=0
+node "$OFFSITE" upload "$FINAL" || OFFSITE_RC=$?
+
+[ "$LOCAL_RC" -eq 0 ] || exit 1
 [ "$OFFSITE_RC" -eq 0 ] || exit 1

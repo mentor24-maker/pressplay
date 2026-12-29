@@ -27,8 +27,13 @@ const secret = process.env.PRESSPLAY_BACKUP_KEY || '';
 const ghBin = process.env.PRESSPLAY_GH || 'gh';
 process.env.PATH = `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}`;
 
+// Each gh call gets a time limit, so a stalled connection fails the step
+// instead of holding the nightly run (and the next night's) open.
+const GH_TIMEOUT_MS = Number(process.env.PRESSPLAY_GH_TIMEOUT_MS) || 10 * 60 * 1000;
+
 const gh = (args) => {
-  const r = spawnSync(ghBin, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(ghBin, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GH_TIMEOUT_MS, killSignal: 'SIGKILL' });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { status: 124, stdout: '', stderr: `gh took longer than ${Math.round(GH_TIMEOUT_MS / 1000)} seconds and was stopped` };
   if (r.error) return { status: 127, stdout: '', stderr: `gh could not run: ${r.error.code || r.error.message}` };
   return { status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
 };

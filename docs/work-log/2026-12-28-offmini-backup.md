@@ -19,3 +19,12 @@ check. The Backups part of `docs/OVERVIEW.md` has the steps for a new Mac.
 
 Two one-off steps remain before the check can pass: a session creates the private
 repository, and Dane saves the password in Doppler.
+
+**Review fixes.** Two problems came up in review. First, the Mini's own backup
+was only marked "good" after the off-Mini upload finished, so an upload that
+stalled made a perfectly good copy look like "No copy was kept". The local
+result is now written before the upload starts. Second, nothing limited how
+long the GitHub call could take, so a stalled connection could hold the nightly
+run open and block the next night's. Each call now has a time limit (10 minutes
+by default) and, if it runs out, the step fails with one plain line. Tests cover
+a hung upload and a stalled GitHub call.
