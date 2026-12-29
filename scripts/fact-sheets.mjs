@@ -6,7 +6,8 @@
  * Prints counts, event keys and dollars only, never article text or facts.
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
-import { writeFactSheets, eventsDue, spentThisMonth, reportLine, MONTHLY_CAP_USD } from "../src/lib/factSheets.js";
+import { writeFactSheets, eventsDue, reportLine } from "../src/lib/factSheets.js";
+import { MONTHLY_CAP_USD, spentThisMonth } from "../src/lib/aiSpend.js";
 
 const supabase = supabaseAdmin();
 if (!supabase) {

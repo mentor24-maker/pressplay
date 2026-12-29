@@ -237,7 +237,9 @@ left out, so nothing is written until an outlet's full copy is switched on.
 
 **Spending stops at $10 a month.** Every call is booked in the private
 `ai_spend` table before it is made, at the most it could cost, and the step
-stops, saying so, when the month (UTC) would pass $10. A typical sheet costs
+stops, saying so, when the month (UTC) would pass $10. One file,
+`src/lib/aiSpend.js`, holds the cap and does the booking, the month's total and
+the settling for every caller; no other file writes to `ai_spend`. A typical sheet costs
 roughly a quarter of a cent (around 10,000 tokens in and 3,000 out, at $0.10
 and $0.50 per million; a rough figure, since the model's thinking counts as
 output and varies), so $10 covers thousands. A call whose prompt is over

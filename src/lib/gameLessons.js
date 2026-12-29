@@ -23,7 +23,8 @@
  *
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
-import { MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
+import { MODEL, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
+import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
 import { isKind, kindLabel, recentFeedback, RATINGS } from "./gameFeedback.js";
 import { needNewsroom, spendKey } from "./newsrooms.js";
 
@@ -276,11 +277,11 @@ export async function refreshLessons(supabase, newsroomId, kind, { client = aiCl
       month: monthOf(now), purpose: SPEND_PURPOSE, event_key: spendKey(newsroomId, kind), story_set: storySet([]), story_guids: [],
       model: MODEL, reserved_usd: priced(input, MAX_OUTPUT_TOKENS, input), outcome: "booked",
     };
-    const booked = await supabase.from("ai_spend").insert([booking]).select("id");
-    if (booked.error || booked.data?.length !== 1) return no(`The cost could not be booked, so the AI was not asked: ${booked.error?.message || "the booking did not come back"}`);
+    const booked = await bookSpend(supabase, booking);
+    if (booked.error) return no(`The cost could not be booked, so the AI was not asked: ${booked.error}`);
     const settle = async (patch) => {
-      const { error } = await supabase.from("ai_spend").update(patch).eq("id", booked.data[0].id);
-      if (error) console.error(`Game lessons: a booking did not settle: ${error.message}`); // its worst case still counts, so the cap holds
+      const problem = await settleSpend(supabase, booked.id, patch);
+      if (problem) console.error(`Game lessons: a booking did not settle: ${problem}`); // its worst case still counts, so the cap holds
     };
     if ((await spentThisMonth(supabase, now)) > MONTHLY_CAP_USD) {
       await settle({ cost_usd: 0, outcome: "over_cap" });

@@ -5,7 +5,8 @@ import {
   localStories, draftLocalQuiz, readQuiz, quizReportLine, dayIn, buildQuizPrompt, quizWorstCaseCost,
   QUIZ_SCHEMA, SPEND_PURPOSE, MAX_STORIES, QUIZ_TITLE,
 } from "./localQuiz.js";
-import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
+import { MODEL, costOf } from "./factSheets.js";
+import { MONTHLY_CAP_USD } from "./aiSpend.js";
 
 // 6 PM UTC on a December day is 11 AM Mountain time (MST).
 const NOW = Date.parse("2026-12-08T18:00:00Z");
