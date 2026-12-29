@@ -5,8 +5,9 @@
 //   npm run --silent db-schema:check -- --schema scripts/sample/schema-missing-table.txt
 //
 // Compares the NAMES of tables, columns and functions in the file with those in
-// the live database's public schema, and prints ONE line (under 300
-// characters). Exit 0: all there. Exit 1: something missing, or the database
+// the live database's public schema, then the file's version code with the one
+// the file saved live (table schema_mark, PP-124), and prints ONE line (under
+// 300 characters). Exit 0: all there. Exit 1: something missing, or the database
 // could not be read ("Could not check the live database ...", never "all is
 // well"). Spirality runs it hourly as the `db-schema` application check
 // (spirality.project.json) and posts the line as an ALARM when it fails.
@@ -91,5 +92,5 @@ if (result.error) {
 }
 if (result.status !== 0) stop({ stderr: result.stderr, status: result.status }, secrets);
 
-const { ok, message } = checkSchema(wanted, parseLive(result.stdout));
+const { ok, message } = checkSchema(wanted, parseLive(result.stdout), sql);
 finish(ok, message);

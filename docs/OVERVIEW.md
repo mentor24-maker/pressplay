@@ -297,10 +297,22 @@ columns).
 | `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Read and given by `src/lib/badges.js` (PP-133). |
 | `player_badges` | **Private.** Which badge a player earned and when, once each. | Written by `src/lib/badges.js`; never deleted (PP-133). |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
+| `schema_mark` | **Private.** One row: a short code for the version of `supabase/schema.sql` last run to the end, and when (PP-124). | The last statement of `supabase/schema.sql` writes it; the hourly `npm run db-schema:check` reads it. |
 
 (The ticket for this overview listed five tables; the schema had six, with
 `prediction_picks` the sixth. `story_bodies` made seven on 9 November 2026; `events` and `story_events`
 made nine the same day; `fact_sheets` and `ai_spend` made eleven; `failed_links` made twelve on 29 November 2026; `todays_five` made thirteen on 30 November 2026.)
+
+**What the hourly database check notices (PP-124).** `npm run db-schema:check`
+first compares the names of tables, columns and functions in `supabase/schema.sql`
+with the live database, then compares the file's version code with the one saved
+in `schema_mark`. The code is worked out from the whole file, so a change to an
+access rule, to what a function does, or to a word inside quotes is noticed even
+when no name changes. Comments and blank space outside quotes and function bodies
+do not count. After editing the file, run `node scripts/db_schema_mark.mjs` to
+refresh the code; `npm run verify` fails if it was not run. The check only reads.
+It does not read the live access rules or functions themselves, so a change made
+by hand in Supabase, without the file, is still not noticed.
 
 **Row Level Security** (database rules about who may read or change which
 rows) is switched on for every table: anyone may read stories, published

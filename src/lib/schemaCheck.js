@@ -3,11 +3,17 @@
 // holds, and says what is missing. No database access, so the tests need none.
 // The runner, scripts/db_schema_check.mjs, fetches the live names and calls this.
 //
-// It looks at names only: tables, columns and functions. It does not check
-// types, indexes, access rules, triggers or what a function does.
+// Names: tables, columns and functions. Version mark (PP-124): a short code
+// worked out from the whole file, saved in the live database by the file's very
+// last statement (table schema_mark). A change that adds no name (an access
+// rule, what a function does, a word inside quotes) still changes the code, so
+// it is noticed. It cannot see a change made by hand in Supabase without the file.
+import { createHash } from 'node:crypto';
 
 export const MAX_LINE = 300;
 const SHOWN = 4; // how many missing things the line names before "and N more"
+const MARK_LINE = /^insert\s+into\s+schema_mark\b.*$/im;
+const MARK_CODE = /^insert\s+into\s+schema_mark\b.*?'([0-9a-f]{32})'/im;
 const WHAT_TO_DO = "Run supabase/schema.sql in Supabase's SQL editor.";
 const CONSTRAINT_WORDS = new Set(['primary', 'unique', 'check', 'foreign', 'constraint', 'exclude', 'like']);
 
@@ -56,6 +62,102 @@ function blank(sql) {
     }
   }
   return out;
+}
+
+// The file as the code sees it: the mark line out, comments out, blank space
+// outside quotes and function bodies dropped (one space stays between two words). Quotes and function
+// bodies are kept exactly, because a changed word there is a real change.
+function forMark(sql) {
+  const text = String(sql || '').replace(/\r\n?/g, '\n').replace(MARK_LINE, '');
+  let out = '';
+  let i = 0;
+  let space = false;
+  const put = (chunk) => {
+    // Space only separates two words; next to a symbol or a quote it is nothing.
+    if (space && /\w$/.test(out) && /^\w/.test(chunk)) out += ' ';
+    space = false;
+    out += chunk;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const two = text.slice(i, i + 2);
+    if (two === '--') {
+      while (i < text.length && text[i] !== '\n') i++;
+      space = true;
+    } else if (two === '/*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+      space = true;
+    } else if (c === '$') {
+      const tag = /^\$[A-Za-z_][A-Za-z_0-9]*\$|^\$\$/.exec(text.slice(i));
+      if (tag) {
+        const end = text.indexOf(tag[0], i + tag[0].length);
+        const stop = end < 0 ? text.length : end + tag[0].length;
+        put(text.slice(i, stop));
+        i = stop;
+      } else {
+        put(c);
+        i++;
+      }
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === c && text[j + 1] === c) j += 2;
+        else if (text[j] === c) break;
+        else j++;
+      }
+      put(text.slice(i, j + 1));
+      i = j + 1;
+    } else if (/\s/.test(c)) {
+      space = true;
+      i++;
+    } else {
+      put(c);
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The version code of a setup file: 32 hex characters, or '' for an empty file. */
+export function computeMark(sql) {
+  const body = forMark(sql);
+  return body ? createHash('sha256').update(body).digest('hex').slice(0, 32) : '';
+}
+
+/** The code the file says it has (its schema_mark line), or '' when there is none. */
+export function savedMark(sql) {
+  const m = MARK_CODE.exec(String(sql || '').replace(/\r\n?/g, '\n'));
+  return m ? m[1] : '';
+}
+
+/** The file with its mark line rewritten to match its contents. */
+export function withFreshMark(sql) {
+  const text = String(sql || '').replace(/\r\n?/g, '\n');
+  const code = computeMark(text);
+  const line = markLine(code);
+  return MARK_LINE.test(text) ? text.replace(MARK_LINE, line) : `${text.replace(/\n*$/, '\n')}${line}\n`;
+}
+
+/** The statement the file ends with. */
+export const markLine = (code) =>
+  `insert into schema_mark (id, code, saved_at) values (true, '${code}', now()) on conflict (id) do update set code = excluded.code, saved_at = now();`;
+
+/**
+ * Is the mark the last statement, and is it fresh? Returns '' when all is well,
+ * else one plain sentence saying what to do.
+ */
+export function markProblem(sql) {
+  const text = String(sql || '');
+  if (!savedMark(text)) return 'supabase/schema.sql has no version mark line. Run: node scripts/db_schema_mark.mjs';
+  const statements = blank(text).split(';').map((x) => x.trim()).filter(Boolean);
+  if (!/^insert\s+into\s+schema_mark\b/i.test(statements[statements.length - 1] || '')) {
+    return 'The version mark must be the last statement in supabase/schema.sql. Run: node scripts/db_schema_mark.mjs';
+  }
+  if (savedMark(text) !== computeMark(text)) {
+    return 'supabase/schema.sql was edited and its version mark was not refreshed. Run: node scripts/db_schema_mark.mjs';
+  }
+  return '';
 }
 
 const name = (raw) => raw.replace(/^"|"$/g, '').replace(/^public\./i, '').toLowerCase();
@@ -125,17 +227,18 @@ export function parseSchema(sql) {
 
 /**
  * Reads the runner's answer from the live database: one "kind<TAB>name" per
- * line, kind t (table), c (table.column) or f (function). Anything else on a
+ * line, kind t (table), c (table.column), f (function) or m (the version code). Anything else on a
  * line is ignored. Returns the same shape as parseSchema.
  */
 export function parseLive(text) {
-  const live = { tables: [], columns: [], functions: [] };
+  const live = { tables: [], columns: [], functions: [], mark: '' };
   for (const line of String(text || '').split('\n')) {
     const [kind, value] = line.trim().split('\t');
     if (!value) continue;
     if (kind === 't') live.tables.push(value.toLowerCase());
     else if (kind === 'c') live.columns.push(value.toLowerCase());
     else if (kind === 'f') live.functions.push(value.toLowerCase());
+    else if (kind === 'm') live.mark = value.trim().toLowerCase();
   }
   return live;
 }
@@ -144,9 +247,10 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Compares. wanted is parseSchema's answer, live is parseLive's. Returns
- * { ok, message }: one plain line either way, under 300 characters.
+ * { ok, message }: one plain line either way, under 300 characters. sql, when
+ * given, is the setup file's text: the version codes are compared after the names.
  */
-export function checkSchema(wanted, live) {
+export function checkSchema(wanted, live, sql) {
   const total = wanted.tables.length + wanted.columns.length + wanted.functions.length;
   if (wanted.tables.length === 0) {
     return { ok: false, message: 'Could not check the live database: found no tables in the setup file to compare with.' };
@@ -167,9 +271,23 @@ export function checkSchema(wanted, live) {
 
   const missing = [...missingTables, ...missingColumns, ...missingFunctions.map((f) => `${f}()`)];
   if (missing.length === 0) {
+    let matches = '';
+    if (sql !== undefined) {
+      const want = savedMark(sql);
+      if (!want || want !== computeMark(sql)) {
+        return { ok: false, message: 'Could not check the live database: the version mark in supabase/schema.sql is missing or out of date. Run: node scripts/db_schema_mark.mjs' };
+      }
+      if (!live.mark) {
+        return { ok: false, message: `The live database has no version mark yet, so it is not known to match supabase/schema.sql. ${WHAT_TO_DO}` };
+      }
+      if (live.mark !== want) {
+        return { ok: false, message: `The live database was set up from a different version of supabase/schema.sql. ${WHAT_TO_DO}` };
+      }
+      matches = ' Its version matches.';
+    }
     return {
       ok: true,
-      message: `The live database has every table, column and function name in supabase/schema.sql: ${plural(wanted.tables.length, 'table')}, ${plural(wanted.columns.length, 'column')}, ${plural(wanted.functions.length, 'function')}.`,
+      message: `The live database has every table, column and function name in supabase/schema.sql: ${plural(wanted.tables.length, 'table')}, ${plural(wanted.columns.length, 'column')}, ${plural(wanted.functions.length, 'function')}.${matches}`,
     };
   }
 
@@ -190,6 +308,10 @@ union all
 select 'c', table_name::text || '.' || column_name::text from information_schema.columns where table_schema = 'public'
 union all
 select 'f', p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+union all
+select 'm', case when to_regclass('public.schema_mark') is not null
+  then (xpath('/table/row/code/text()', query_to_xml('select code from public.schema_mark limit 1', false, false, '')))[1]::text end
+  where to_regclass('public.schema_mark') is not null
 `;
 
 const UNSAFE = /[\r\n\t]+/g;

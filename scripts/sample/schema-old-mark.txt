@@ -1,0 +1,6 @@
+-- A sample setup file for `npm run --silent db-schema:check -- --schema <this file>` (PP-124).
+-- Every name in it exists in the live database, but its version code is not the
+-- one the live database saved, so you can see the "different version" alarm
+-- without changing anything. Never run this file.
+create table if not exists schema_mark (id boolean primary key default true check (id), code text not null, saved_at timestamptz not null default now());
+insert into schema_mark (id, code, saved_at) values (true, 'bcaa4ff6998df8b30e503aad0b466218', now()) on conflict (id) do update set code = excluded.code, saved_at = now();
