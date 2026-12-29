@@ -31,6 +31,7 @@ import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound } from "./factFictionSatire.js";
 import { todayMountain, outcomeOf } from "./whatHappensNext.js";
 import { playerPredictionAwards } from "./predictionPoints.js";
+import { raiseTopLevels } from "./playerLevel.js";
 
 /** How long after a newer round is published the older one still pays. */
 export const GRACE_MS = 24 * 3600 * 1000;
@@ -71,7 +72,7 @@ export function streakRuns(days) {
 }
 
 /**
- * Everything the player is owed, as { awards, errors }.
+ * Everything the player is owed, as { awards, errors, runs } (`runs`: the days in a row, for the dashboard).
  *
  * - `rules`: from loadRules.
  * - `answers`: the player's saved rows { game_id, question, choice, created_at }.
@@ -162,7 +163,8 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
   const paidDays = (ledger ?? []).filter((row) => row.rule_key === "streak_week").map((row) => row.day);
   // Every run owes one bonus per seven days. Those already in the ledger are not paid again, wherever the run has since
   // moved to (more days joined at either end, a game retired).
-  for (const run of streakRunList(streakDays)) {
+  const runs = streakRunList(streakDays);
+  for (const run of runs) {
     const owed = Math.floor(run.length / STREAK_LENGTH);
     // Each bonus owed belongs to one block of seven days. A bonus already in the ledger on a block's seventh day is that
     // block's; any other (paid when the run was shorter or shifted) covers the earliest block it could have come from.
@@ -179,7 +181,9 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     }
     for (const block of blocks) if (!block.paid) add("streak_week", { awardKey: `streak:${playerId}:${block.last}`, day: block.last });
   }
-  return { awards, errors };
+  // `runs` (the days in a row, oldest run first) is what the player dashboard's streak is read from (PP-128), so it can never
+  // disagree with the bonus.
+  return { awards, errors, runs };
 }
 
 /** Every row of a query, a page at a time. `build()` returns a fresh query each call. */
@@ -286,6 +290,12 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
         if (saved.error) return { error: saved.error };
         added += saved.added;
       }
+    }
+    // A player's highest level is kept once their total has reached it (PP-128). A failure here never undoes the points
+    // saved above: the dashboard shows the higher of the saved level and the earned one, and the next award tries again.
+    if (added > 0) {
+      const raised = await raiseTopLevels(supabase, [playerId]);
+      if (raised.error) console.error(`A player's highest level was not saved: ${raised.error}`);
     }
     return { ok: true, added, errors, ...(byRule ? { byRule } : {}) };
   } catch (e) {

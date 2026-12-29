@@ -1,7 +1,9 @@
 # The PressPlay game layer: full plan
 
 Written 27 December 2026. Status: **approved by Dane the same day. Phase 1 is
-filed: PP-105 to PP-109 are tickets 1 to 5 below. Phases 2 to 4 are not filed.**
+live: PP-105 to PP-109 are tickets 1 to 5 below. Phase 2 is filed (the tickets
+tagged `game-layer`); PP-128, the dashboard, is ticket 6. Phases 3 and 4 are
+not filed.**
 
 ## Dane's words
 
