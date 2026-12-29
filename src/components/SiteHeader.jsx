@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NavDrop from "./NavDrop";
 import NavFold from "./NavFold";
 import PlayerNav from "./PlayerNav";
 
@@ -31,12 +32,7 @@ export default function SiteHeader() {
           </Link>
           <nav className="navlinks" aria-label="Main">
             {MENU.map((m) => m.children ? (
-              <div key={m.href} className="navdrop">
-                <Link href={m.href} aria-haspopup="true">{m.label}</Link>
-                <div className="navdrop-list">
-                  {m.children.map((c) => <Link key={c.href} href={c.href}>{c.label}</Link>)}
-                </div>
-              </div>
+              <NavDrop key={m.href} item={m} />
             ) : <Link key={m.href} href={m.href}>{m.label}</Link>)}
           </nav>
           <div className="navplayer"><PlayerNav /></div>

@@ -43,7 +43,7 @@ export default function PlayerNav() {
   if (name) {
     return (
       <span className="playernav">
-        <Link className="playername" href="/dashboard" aria-label={`${name}, open your dashboard`}>My Dashboard</Link>
+        <Link className="playername" href="/dashboard">My Dashboard</Link>
         <form onSubmit={signOut}><button type="submit" className="linkbtn">Sign out</button></form>
       </span>
     );

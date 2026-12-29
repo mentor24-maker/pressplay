@@ -12,7 +12,7 @@ export default function SiteFooter() {
           <p>© 2026 Press Play Today.</p>
         </div>
         <nav className="footlinks" aria-label="Footer">
-          {MENU.map((m) => <Link key={m.href} href={m.href}>{m.label}</Link>)}
+          {MENU.flatMap((m) => [m, ...(m.children || [])]).map((m) => <Link key={m.href} href={m.href}>{m.label}</Link>)}
           <Link href="/how-points-work">How Points Work</Link>
         </nav>
       </div>

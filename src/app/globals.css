@@ -54,6 +54,7 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navdrop-list a:first-child{border-top:1px solid var(--line);border-radius:10px 10px 0 0}
 .navdrop-list a:last-child{border-radius:0 0 10px 10px}
 .navdrop:hover .navdrop-list,.navdrop:focus-within .navdrop-list{display:block}
+.navdrop.navdrop-closed .navdrop-list{display:none}
 .navfold{display:none;margin-left:auto}
 .navfold nav a.navfold-sub{padding-left:34px;font-weight:600;font-size:13px}
 .navfold summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid var(--line);border-radius:8px}
