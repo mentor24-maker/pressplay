@@ -198,3 +198,15 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .lb-place{display:inline-block;min-width:2.2em;font-weight:700;color:var(--muted)}
 .lb-me{background:var(--teal-soft)!important;border-color:var(--line)!important}
 .dash-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+
+/* Points shown as they are earned (PP-132). Nothing moves unless the device allows it. */
+.points-chip{font-size:14px;color:var(--muted)}
+.points-chip strong{color:var(--blue)}
+.points-end{margin-top:12px;font-size:14.5px}
+.points-end ul{margin:4px 0 8px 18px}
+.levelup{margin-top:8px;padding:8px 12px;border:2px solid var(--blue);border-radius:6px}
+@media (prefers-reduced-motion:no-preference){
+  .points-pop{display:inline-block;animation:points-pop .5s ease-out}
+  .levelup{animation:points-pop .6s ease-out}
+}
+@keyframes points-pop{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}

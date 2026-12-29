@@ -10,6 +10,7 @@ import Link from "next/link";
 import RegisterForm from "@/app/register/RegisterForm";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { AnswerReport } from "@/components/answerReport";
+import { noteLevel } from "@/components/RoundPoints";
 import { checkPlayer } from "@/lib/playerAuth";
 import { questionKey, shares, compareLine } from "@/lib/questionKey";
 import { lastPickPlan, asPlayer, panelKeeps, isForgettable } from "@/lib/whnLastPick";
@@ -92,6 +93,7 @@ export default function PlayBoard({ path, children }) {
     const { status } = await checkPlayer(() => fetch("/api/player", { cache: "no-store" }));
     setPlayer(status);
     if (status !== "signed-in") { setFigures(null); return; }
+    noteLevel(); // remember the level they hold now, so a rise during this visit is announced once (PP-132)
     const entry = lastRef.current;
     const plan = lastPickPlan(entry);
     if (plan === "none") return;

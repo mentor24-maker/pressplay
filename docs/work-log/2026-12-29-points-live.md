@@ -1,0 +1,12 @@
+## 2026-12-29 — Points arrive silently: show them as the player earns them
+
+Until now a player earned points without seeing a thing: they landed in the ledger and showed up on the dashboard later. Now the games show them as they happen.
+
+- A right answer in Know Your City, the Daily News Quiz and Fact, Fiction, or Satire shows "+10 points" beside it. The number is read from the points ledger, never worked out in the browser, so it always matches the dashboard. The points are still added just after the answer is shown (so a slow award can never hold up the game); the page looks a few times and, if they have not arrived, says they will show on the dashboard shortly.
+- At the end of a round the player sees the points split into right answers, finishing, and a perfect round.
+- A visitor sees what the round would have earned, worked out from the live rules, with an invitation to register and keep it.
+- When a round takes a player to a new level, the end screen says so once. Reloading the page does not say it again. The animation only plays for people whose device has not asked for less movement.
+- On What Happens Next?, locking a pick now says what it pays if it is right.
+- Playing a round again says plainly that the first answer counts, and shows no points.
+
+Nothing changes in what anything is worth or when it is paid, and there is no database change.

@@ -7,6 +7,8 @@
 import { useState } from "react";
 import { recordGameEvent } from "@/components/recordGameEvent";
 import { useAnswerReport } from "@/components/answerReport";
+import { QuestionPoints, RoundPoints } from "@/components/RoundPoints";
+import { questionKey } from "@/lib/questionKey";
 
 /** `gameId` goes with each answer to the results panel (PP-104). `track` (PP-90) names the game in the anonymous reader counts; without it nothing is recorded. */
 export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQuestions, name = "Know Your City", closingLine, track }) {
@@ -20,6 +22,8 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
+  const [again, setAgain] = useState(false); // playing it again: the first answer counts, so no points are shown (PP-132)
+  const saves = questions[0]?.answer === undefined; // the admin preview and the sample page carry their own answers and save nothing
   const done = index >= questions.length;
 
   if (done) {
@@ -29,8 +33,10 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
         {closingLine === undefined
           ? <p className="snippet">A new {name} comes out each day.</p>
           : closingLine ? <p className="snippet">{closingLine}</p> : null}
+        {saves && !again && <RoundPoints gameId={gameId} />}
+        {saves && again && <p className="points-end" role="status">You played this round before, so your first answer counts and there are no points this time.</p>}
         <p style={{ marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); }}>Play again</button>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); setAgain(true); }}>Play again</button>
         </p>
       </div>
     );
@@ -82,7 +88,9 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
       )}
       {reveal && (
         <div className="reveal">
-          <p><strong>{picked === reveal.answer ? "Correct." : "Not quite."}</strong> {reveal.explanation}</p>
+          <p><strong>{picked === reveal.answer ? "Correct." : "Not quite."}</strong> {reveal.explanation}
+            {saves && !again && picked === reveal.answer && <> <QuestionPoints key={index} gameId={gameId} question={questionKey(q.question, q.options)} picked={picked} /></>}
+          </p>
           {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
           {reveal.url?.startsWith("#") && <p><a href={reveal.url} onClick={() => record("story")}>See it in the story</a></p>}
           {reveal.url && !reveal.url.startsWith("#") && <p><a href={reveal.url} target="_blank" rel="noreferrer">Read the story{reveal.source ? ` in ${reveal.source}` : ""} →</a></p>}
