@@ -12,13 +12,17 @@ export default function NavFold({ menu, player }) {
   useEffect(() => {
     if (ref.current) ref.current.open = false;
   }, [pathname]);
+  const close = () => { if (ref.current) ref.current.open = false; };
   return (
     <details className="navfold" ref={ref}>
       <summary aria-label="Menu"><span /><span /><span /></summary>
       <nav aria-label="Main (menu)">
-        {menu.map((m) => (
-          <Link key={m.href} href={m.href} onClick={() => { if (ref.current) ref.current.open = false; }}>{m.label}</Link>
-        ))}
+        {menu.map((m) => [
+          <Link key={m.href} href={m.href} onClick={close}>{m.label}</Link>,
+          ...(m.children || []).map((c) => (
+            <Link key={c.href} className="navfold-sub" href={c.href} onClick={close}>{c.label}</Link>
+          )),
+        ])}
         {player && <div className="foldplayer">{player}</div>}
       </nav>
     </details>
