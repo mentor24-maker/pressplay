@@ -309,3 +309,20 @@ test('PP-124: the sample file shows the new alarm and is itself fresh', () => {
   for (const c of w.columns) assert.ok(real.columns.includes(c), c);
   assert.notEqual(savedMark(sample), savedMark(REAL_SQL));
 });
+
+test('PP-124: SQL added below the mark is fixed by one refresh, leaving one mark line at the end', () => {
+  const fixed = withFreshMark(stamped(BEFORE) + 'create table if not exists extra (id int);\n');
+  assert.equal(markProblem(fixed), '');
+  assert.equal(fixed.match(/^insert\s+into\s+schema_mark\b/gim).length, 1);
+  assert.equal(withFreshMark(fixed), fixed);
+});
+
+test('PP-124: two mark lines are a problem, and one refresh leaves exactly one', () => {
+  const a = stamped(BEFORE);
+  const line = a.trim().split('\n').pop();
+  const two = `${a}${line.replace(/'[0-9a-f]{32}'/, "'" + '0'.repeat(32) + "'")}\n`;
+  assert.match(markProblem(two), /more than one version mark line.*Run: node scripts\/db_schema_mark\.mjs/);
+  const fixed = withFreshMark(two);
+  assert.equal(markProblem(fixed), '');
+  assert.equal(fixed.match(/^insert\s+into\s+schema_mark\b/gim).length, 1);
+});

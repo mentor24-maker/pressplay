@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 export const MAX_LINE = 300;
 const SHOWN = 4; // how many missing things the line names before "and N more"
 const MARK_LINE = /^insert\s+into\s+schema_mark\b.*$/im;
+const MARK_LINES = /^insert\s+into\s+schema_mark\b.*$/gim;
 const MARK_CODE = /^insert\s+into\s+schema_mark\b.*?'([0-9a-f]{32})'/im;
 const WHAT_TO_DO = "Run supabase/schema.sql in Supabase's SQL editor.";
 const CONSTRAINT_WORDS = new Set(['primary', 'unique', 'check', 'foreign', 'constraint', 'exclude', 'like']);
@@ -68,7 +69,7 @@ function blank(sql) {
 // outside quotes and function bodies dropped (one space stays between two words). Quotes and function
 // bodies are kept exactly, because a changed word there is a real change.
 function forMark(sql) {
-  const text = String(sql || '').replace(/\r\n?/g, '\n').replace(MARK_LINE, '');
+  const text = String(sql || '').replace(/\r\n?/g, '\n').replace(MARK_LINES, '');
   let out = '';
   let i = 0;
   let space = false;
@@ -136,7 +137,7 @@ export function withFreshMark(sql) {
   const text = String(sql || '').replace(/\r\n?/g, '\n');
   const code = computeMark(text);
   const line = markLine(code);
-  return MARK_LINE.test(text) ? text.replace(MARK_LINE, line) : `${text.replace(/\n*$/, '\n')}${line}\n`;
+  return `${text.replace(MARK_LINES, '').replace(/\n*$/, '\n')}${line}\n`;
 }
 
 /** The statement the file ends with. */
@@ -150,6 +151,9 @@ export const markLine = (code) =>
 export function markProblem(sql) {
   const text = String(sql || '');
   if (!savedMark(text)) return 'supabase/schema.sql has no version mark line. Run: node scripts/db_schema_mark.mjs';
+  if ((text.replace(/\r\n?/g, '\n').match(MARK_LINES) || []).length > 1) {
+    return 'supabase/schema.sql has more than one version mark line. Run: node scripts/db_schema_mark.mjs';
+  }
   const statements = blank(text).split(';').map((x) => x.trim()).filter(Boolean);
   if (!/^insert\s+into\s+schema_mark\b/i.test(statements[statements.length - 1] || '')) {
     return 'The version mark must be the last statement in supabase/schema.sql. Run: node scripts/db_schema_mark.mjs';

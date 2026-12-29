@@ -24,3 +24,5 @@ that was not run. That entry is left as it was, because it belongs to its own pu
 
 The check still only reads, and still cannot see a change made by hand in Supabase
 without the file.
+
+After review: the refresh command now always moves the version mark to the very end of the file and keeps only one mark line, so adding SQL below it, or merging two branches that both touched it, is fixed by one run of the command. A file with two mark lines is now reported as a problem.
