@@ -144,8 +144,10 @@ async function readAll(build) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await build().range(from, from + PAGE - 1);
     if (error) return { error: error.message || "a read failed" };
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) return { rows };
+    // An empty-bodied reply (a 404, say) comes back as no data and no error: that is a failed read, not an empty list.
+    if (!Array.isArray(data)) return { error: "a read failed" };
+    rows.push(...data);
+    if (data.length < PAGE) return { rows };
   }
 }
 
@@ -320,7 +322,8 @@ async function readGames(supabase, ids) {
   for (let i = 0; i < unique.length; i += CHUNK) {
     const { data, error } = await supabase.from("games").select("id,type,status,payload,published_at").in("id", unique.slice(i, i + CHUNK));
     if (error) return { error: errorText(error, "the games could not be read") };
-    games.push(...(data ?? []));
+    if (!Array.isArray(data)) return { error: "the games could not be read" };
+    games.push(...data);
   }
   return { games };
 }
@@ -366,10 +369,11 @@ export async function loadAnswers(supabase, playerId, page = 1, { today = todayM
       return { answers: { rows: [], page: at, pages, total: all.count, past: true } };
     }
     if (error) return { error: errorText(error, "the answers could not be read") };
-    const total = Number.isInteger(count) ? count : (data ?? []).length + from;
-    const read = await readGames(supabase, (data ?? []).map((a) => a.game_id));
+    if (!Array.isArray(data) || !Number.isInteger(count)) return { error: "the answers could not be read" };
+    const total = count;
+    const read = await readGames(supabase, data.map((a) => a.game_id));
     if (read.error) return { error: read.error };
-    return { answers: { rows: answerRows({ answers: data ?? [], games: read.games, today }), page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
+    return { answers: { rows: answerRows({ answers: data, games: read.games, today }), page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
   } catch (e) {
     return { error: e?.message || String(e) || "the answers could not be read" };
   }

@@ -30,7 +30,7 @@ function isRealDay(day) {
  */
 export async function loadRules(supabase) {
   const { data, error } = await supabase.from("game_rules").select("key,label,points,enabled");
-  if (error) return { error: error.message };
+  if (error) return { error: error.message || "the points rules could not be read" };
   if (!Array.isArray(data) || data.length === 0) return { error: "the points rules could not be read" };
   const rules = {};
   for (const row of data) rules[row.key] = { label: row.label, points: row.points, enabled: row.enabled === true };

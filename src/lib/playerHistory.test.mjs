@@ -153,3 +153,32 @@ test("a read that fails with no message is still an error, and a missing count i
   assert.ok(typeof r2.error === "string" && r2.error.length > 0);
   assert.equal(r2.answers, undefined);
 });
+
+// A database whose one table answers with a fixed reply; every other table answers normally through fakeDb.
+function replyDb(table, reply, base = {}) {
+  const real = fakeDb(base);
+  return { asked: real.asked, from: (t) => t !== table ? real.from(t) : { select: () => { const q = { eq: () => q, in: () => q, order: () => q, maybeSingle: () => q, range: () => q, then: (ok) => Promise.resolve(reply).then(ok) }; return q; } } };
+}
+const blank = { data: null, error: { message: "" } }; // an error reply with no body has an empty message
+const noRows = { data: null, error: null }; // an empty 404 reply: no data and no error
+
+test("an empty error from the rules read is still an error, on every page that reads the rules", async () => {
+  const { loadRules } = await import("./points.js");
+  assert.ok((await loadRules(replyDb("game_rules", blank))).error);
+  const sheet = await loadRuleSheet(replyDb("game_rules", blank));
+  assert.ok(sheet.error && sheet.rules === undefined);
+  const pts = await loadPoints(replyDb("game_rules", blank, { events: [ev(1, "correct_answer", 10, 1, "2026-12-27")], games: [quiz(1)] }), P);
+  assert.ok(pts.error && pts.points === undefined);
+});
+
+test("a reply with no data and no error is a failed read, never an empty list", async () => {
+  const some = { answers: [{ id: 1, game_id: 1, question: k("Q0?"), choice: 1, created_at: "2026-12-28T15:00:00Z" }], games: [quiz(1)], events: [ev(1, "correct_answer", 10, 1, "2026-12-27")] };
+  const a = await loadAnswers(replyDb("game_answers", noRows, some), P, 1, { today: TODAY });
+  assert.ok(a.error && a.answers === undefined);
+  const g = await loadAnswers(replyDb("games", noRows, some), P, 1, { today: TODAY });
+  assert.ok(g.error && g.answers === undefined);
+  const p = await loadPoints(replyDb("point_events", noRows, some), P);
+  assert.ok(p.error && p.points === undefined);
+  const withNoCount = await loadAnswers(replyDb("game_answers", { data: [], error: null }, some), P, 1, { today: TODAY });
+  assert.ok(withNoCount.error && withNoCount.answers === undefined);
+});
