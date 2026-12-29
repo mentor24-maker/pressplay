@@ -352,7 +352,63 @@ So the Mini takes its own copy every night at 2:45 AM Mountain time:
   check and says so. Spirality runs it hourly as the `db-backup`
   application check (`spirality.project.json`) and raises an alarm on
   PressPlay's bus.
-- No copy leaves the Mini.
+- After the copy is in place (also a copy kept despite a missing table), the
+  same run sends an encrypted copy off the Mini; see the next part.
+
+**The copy off the Mini (PP-125).** If the live database and the Mini were lost
+together, every player account and point would be gone, so each night's copy is
+also kept somewhere else, scrambled so nobody without the key can read it
+(Dane chose answer A, a private GitHub repository, 28 December 2026):
+
+- `scripts/db_offsite.mjs upload <copy>` runs at the end of `db_backup.sh` (the
+  judging, encrypting and pruning live in `src/lib/dbOffsite.js`). It encrypts
+  the copy **before** anything leaves the Mini, with AES-256-GCM (built into
+  Node; it also notices a damaged or changed file), and uploads it as one
+  release named `pressplay-YYYY-MM-DD`, holding `pressplay-YYYY-MM-DD.sql.gz.enc`,
+  in the private repository `mentor24-maker/pressplay-machine-backup` (the
+  project's `githubRepo` with `-machine-backup` on the end).
+- **The key** is `PRESSPLAY_BACKUP_KEY` in Doppler (project `pressplay`), at
+  least 20 characters. It is never printed, never on a command line and never
+  stored beside the copies. Dane keeps the same password in his password
+  manager: **lose it and the off-Mini copies cannot be opened by anyone.**
+- **Before every upload** it asks GitHub whether the repository is private. If
+  it is not, or that cannot be told, nothing is uploaded and the run fails.
+  With no key, nothing is uploaded either.
+- **Read back:** it downloads tonight's file, decrypts it and compares it byte
+  for byte with the copy on the Mini. Only then does it delete older releases,
+  keeping the newest 14 (the same number as on the Mini).
+- **A failure never hides the local copy.** The run still exits non-zero, but
+  `last-run.json` keeps reporting the local backup alone. The off-Mini step
+  has its own record, `offsite-last-run.json`, in the backup folder.
+- `npm run db-offsite:check` (`scripts/db_offsite_check.mjs`) reads that record,
+  needs no key and no network, and exits 1 with one line when the last run
+  failed, when the newest good off-Mini copy is over 36 hours old, or when
+  there is no record (the key or repository was never set up). Spirality runs
+  it hourly as the `db-offsite` application check and raises an alarm on
+  PressPlay's bus.
+- **Set-up, once:** (1) a session creates the private repository
+  `mentor24-maker/pressplay-machine-backup` (with a first commit, so releases
+  have a branch to point at) and confirms GitHub says `PRIVATE`; (2) Dane
+  saves `PRESSPLAY_BACKUP_KEY` in Doppler and in his password manager.
+
+**Getting a copy back on a new Mac.** Needs `gh auth login` (GitHub), the
+Doppler login, and a checkout of this repository:
+
+```bash
+gh release list --repo mentor24-maker/pressplay-machine-backup
+npm run db-offsite:fetch                # the newest night; or: npm run db-offsite:fetch -- 2026-12-28
+npm run db-restore:check -- ~/pressplay-restore/pressplay-YYYY-MM-DD.sql.gz
+```
+
+`db-offsite:fetch` decrypts into `~/pressplay-restore/` (a folder only you can
+open) and prints the restore-check line to run next. If Doppler is lost too,
+the key is in Dane's password manager: put it in the environment as
+`PRESSPLAY_BACKUP_KEY` and run `node scripts/db_offsite.mjs fetch`.
+
+**First restore from an off-Mini copy:** not yet done. The repository and key
+must exist first; the first step after the merge is to run
+`npm run db-backup`, then `npm run db-offsite:fetch`, then the restore check,
+and record the date and row counts here.
 
 **Proof that a copy restores (PP-121).** A backup nobody has restored is a
 hope, so once a day the Mini loads the newest copy into a throwaway database

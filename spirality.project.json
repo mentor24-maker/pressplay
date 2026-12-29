@@ -38,6 +38,12 @@
       "alarm": true
     },
     {
+      "name": "db-offsite",
+      "command": "node scripts/db_offsite_check.mjs",
+      "everyMinutes": 60,
+      "alarm": true
+    },
+    {
       "name": "db-restore",
       "command": "node scripts/db_restore_check.mjs",
       "everyMinutes": 1440,

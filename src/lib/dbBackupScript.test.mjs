@@ -13,6 +13,13 @@ const schema = readFileSync(new URL("../../supabase/schema.sql", import.meta.url
 const TABLES = [...schema.matchAll(/^create table if not exists ([a-z_]+)/gm)].map((m) => m[1]);
 const PASSWORD = "s3cret-pw-value";
 
+// Stand-ins for scripts/db_offsite.mjs (PP-125): the real one needs GitHub and a key.
+const stubDir = mkdtempSync(join(tmpdir(), "pp-offsite-stub-"));
+const OFFSITE_OK = join(stubDir, "ok.mjs");
+const OFFSITE_BAD = join(stubDir, "bad.mjs");
+writeFileSync(OFFSITE_OK, 'import { appendFileSync } from "node:fs";\nif (process.env.STUB_OFFSITE_LOG) appendFileSync(process.env.STUB_OFFSITE_LOG, process.argv.slice(2).join(" ") + "\\n");\n');
+writeFileSync(OFFSITE_BAD, 'console.error("db-offsite FAILED: stand-in failure.");\nprocess.exit(1);\n');
+
 // A stand-in pg_dump that prints a canned dump (given as a file, via STUB_DUMP)
 // or fails (STUB_FAIL).
 function setup() {
@@ -26,15 +33,15 @@ function setup() {
 const dumpOf = (tables, { closing = true } = {}) =>
   tables.map((t) => `CREATE TABLE public.${t} (\n  id integer\n);\n`).join("\n") + (closing ? "\n-- PostgreSQL database dump complete\n" : "\n");
 
-function run(env, { tables = TABLES, closing = true, fail = false, password = PASSWORD, raw } = {}) {
+function run(env, { tables = TABLES, closing = true, fail = false, password = PASSWORD, raw, timeout } = {}) {
   const s = setup();
   const dump = join(s.dir, "dump.sql");
   writeFileSync(dump, raw ?? dumpOf(tables, { closing }));
-  const e = { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+  const e = { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_OK, PRESSPLAY_BACKUP_DIR: s.out,
     SUPABASE_DB_HOST: "example.invalid", STUB_DUMP: dump, ...env };
   if (password) e.SUPABASE_DB_PASSWORD = password;
   if (fail) e.STUB_FAIL = "1";
-  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], { env: e, encoding: "utf8" });
+  const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], { env: e, encoding: "utf8", timeout, killSignal: "SIGKILL" });
   const files = existsSync(s.out) ? readdirSync(s.out).sort() : [];
   const record = existsSync(join(s.out, "last-run.json")) ? readFileSync(join(s.out, "last-run.json"), "utf8") : null;
   return { ...s, r, files, record, parsed: record && JSON.parse(record) };
@@ -87,7 +94,7 @@ test("a bad run leaves a good copy from the same day untouched", () => {
   const dump = join(first.dir, "dump2.sql");
   writeFileSync(dump, dumpOf(TABLES, { closing: false }));
   const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
-    env: { PATH: process.env.PATH, HOME: first.dir, PRESSPLAY_PG_DUMP: first.stub, PRESSPLAY_BACKUP_DIR: first.out,
+    env: { PATH: process.env.PATH, HOME: first.dir, PRESSPLAY_PG_DUMP: first.stub, PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_OK, PRESSPLAY_BACKUP_DIR: first.out,
       SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
   assert.notEqual(r.status, 0);
   assert.deepEqual(readFileSync(join(first.out, name)), before);
@@ -100,7 +107,7 @@ test("the newest 14 are kept, counting a copy with a missing table", () => {
   const dump = join(s.dir, "dump.sql");
   writeFileSync(dump, dumpOf(TABLES.slice(0, -1)));
   const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
-    env: { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+    env: { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_OK, PRESSPLAY_BACKUP_DIR: s.out,
       SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
   assert.notEqual(r.status, 0);
   const kept = copies(readdirSync(s.out));
@@ -134,7 +141,7 @@ test("a failed final rename still leaves a failed record, not the old ok", () =>
   const dump = join(s.dir, "dump.sql");
   writeFileSync(dump, dumpOf(TABLES));
   const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
-    env: { PATH: `${shim}:${process.env.PATH}`, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+    env: { PATH: `${shim}:${process.env.PATH}`, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_OK, PRESSPLAY_BACKUP_DIR: s.out,
       SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
   assert.notEqual(r.status, 0);
   const rec = JSON.parse(readFileSync(join(s.out, "last-run.json"), "utf8"));
@@ -150,10 +157,79 @@ test("a record that cannot be written fails the run loudly and clears the old ok
   const dump = join(s.dir, "dump.sql");
   writeFileSync(dump, dumpOf(TABLES));
   const r = spawnSync("bash", [join(process.cwd(), "scripts/db_backup.sh")], {
-    env: { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_BACKUP_DIR: s.out,
+    env: { PATH: process.env.PATH, HOME: s.dir, PRESSPLAY_PG_DUMP: s.stub, PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_OK, PRESSPLAY_BACKUP_DIR: s.out,
       SUPABASE_DB_HOST: "example.invalid", SUPABASE_DB_PASSWORD: PASSWORD, STUB_DUMP: dump }, encoding: "utf8" });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /could not be saved/);
   assert.ok(!r.stdout.includes("db-backup ok"));
   assert.ok(!existsSync(join(s.out, "last-run.json")), "the old ok record must not stand");
+});
+
+test("a good copy is handed to the off-Mini step by name", () => {
+  const log = join(mkdtempSync(join(tmpdir(), "pp-log-")), "calls.txt");
+  const x = run({ STUB_OFFSITE_LOG: log });
+  assert.equal(x.r.status, 0, x.r.stderr);
+  const calls = readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^upload .*pressplay-\d{4}-\d{2}-\d{2}\.sql\.gz$/);
+});
+
+test("a failed off-Mini copy fails the run but never touches the local record or copy", () => {
+  const x = run({ PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_BAD });
+  assert.notEqual(x.r.status, 0);
+  assert.match(x.r.stderr, /stand-in failure/);
+  assert.equal(copies(x.files).length, 1, "the local copy stays");
+  assert.equal(x.parsed.ok, true, "last-run.json reports the local backup alone");
+  assert.equal(x.parsed.copy, copies(x.files)[0]);
+  assert.match(x.r.stdout, /db-backup ok/);
+});
+
+test("a copy kept despite a missing table is still sent off the Mini", () => {
+  const log = join(mkdtempSync(join(tmpdir(), "pp-log-")), "calls.txt");
+  const x = run({ STUB_OFFSITE_LOG: log }, { tables: TABLES.slice(0, -1) });
+  assert.notEqual(x.r.status, 0);
+  assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
+  assert.equal(x.parsed.ok, false);
+  assert.match(x.parsed.reason, /was kept/);
+});
+
+test("a cut-off dump is never sent off the Mini", () => {
+  const log = join(mkdtempSync(join(tmpdir(), "pp-log-")), "calls.txt");
+  run({ STUB_OFFSITE_LOG: log }, { closing: false });
+  assert.ok(!existsSync(log));
+});
+
+// PP-125 review: the local record is final before the off-Mini step starts.
+const OFFSITE_HANG = join(stubDir, "hang.mjs");
+writeFileSync(OFFSITE_HANG, 'setTimeout(() => {}, 4000);\n');
+
+test("an off-Mini step that hangs and is killed still leaves the local record ok, naming the copy", () => {
+  const x = run({ PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_HANG }, { timeout: 2500 });
+  assert.equal(copies(x.files).length, 1);
+  assert.equal(x.parsed.ok, true, "last-run.json must already say ok");
+  assert.equal(x.parsed.copy, copies(x.files)[0]);
+  assert.match(x.r.stdout, /db-backup ok/);
+});
+
+test("a hung off-Mini step after a copy kept with a missing table still records that copy", () => {
+  const x = run({ PRESSPLAY_OFFSITE_SCRIPT: OFFSITE_HANG }, { tables: TABLES.slice(0, -1), timeout: 2500 });
+  assert.equal(x.parsed.ok, false);
+  assert.match(x.parsed.reason, /was kept/);
+  assert.equal(x.parsed.copy, copies(x.files)[0]);
+});
+
+test("a gh call that stalls is stopped and reported as one plain failed step", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-gh-"));
+  const gh = join(dir, "gh");
+  writeFileSync(gh, "#!/bin/bash\nsleep 5\n");
+  chmodSync(gh, 0o755);
+  const copy = join(dir, "pressplay-2026-12-28.sql.gz");
+  writeFileSync(copy, gzipSync("-- PostgreSQL database dump complete\n"));
+  const r = spawnSync("node", [join(process.cwd(), "scripts/db_offsite.mjs"), "upload", copy], {
+    env: { PATH: process.env.PATH, HOME: dir, PRESSPLAY_BACKUP_DIR: dir, PRESSPLAY_GH: gh, PRESSPLAY_GH_TIMEOUT_MS: "300", PRESSPLAY_BACKUP_KEY: "made-up-key-for-test" },
+    encoding: "utf8", timeout: 4000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /db-offsite FAILED/);
+  assert.match(r.stderr, /stopped/);
+  assert.ok(!r.stderr.includes("made-up-key-for-test"));
 });
