@@ -132,7 +132,7 @@ test("fewer than five national stories, or one already drafted today, never asks
 });
 
 test("the monthly cap stops the call and releases the booking", async () => {
-  const db = fakeDb({ stories: seed(), ai_spend: [{ id: 1, month: "2026-12", purpose: "fact_sheet", outcome: "written", cost_usd: 10.5, reserved_usd: 10.5 }] });
+  const db = fakeDb({ stories: seed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", outcome: "written", cost_usd: 10.5, reserved_usd: 10.5 }] });
   const ai = fakeAI();
   const r = await draftDailyNewsQuiz(db, { client: ai, now: NOW });
   assert.ok(r.capped);

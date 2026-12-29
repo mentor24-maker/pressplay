@@ -30,6 +30,7 @@
 import { loadAiAllowedSources } from "./fullCopy.js";
 import { MODEL, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
 import { STORY_TIME_ZONE } from "./storyTime.js";
 import { gameStories, TONE_RULE } from "./gameTone.js";
 
@@ -237,7 +238,7 @@ export async function draftPredictions(supabase, {
 
     // 1. Book the worst case, then read the month back with the booking in it.
     const booking = { month: monthOf(now), purpose: PURPOSE, event_key: null, story_set: storySet([s.guid]), story_guids: [s.guid], model: MODEL, reserved_usd: worstCaseCost(story), outcome: "booked" };
-    const booked = await bookSpend(supabase, booking);
+    const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
     if (booked.error) {
       res.errors.push(`${label} (book spend): ${booked.error}`);
       res.failed = "book spend";
@@ -253,7 +254,7 @@ export async function draftPredictions(supabase, {
 
     let spent;
     try {
-      spent = await spentThisMonth(supabase, now);
+      spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
     } catch (err) {
       res.errors.push(`${label} (read spend): ${err.message}`);
       res.failed = "read spend";

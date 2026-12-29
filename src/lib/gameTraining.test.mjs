@@ -275,7 +275,7 @@ test("an update that fails leaves the lessons as they were, and says why", async
   const ok = answers([{ text: "New.", from: ["F1"] }]);
   assert.match((await run(start(), {}, null)).error, /not connected/);
   assert.match((await run({ ...start(), game_feedback: [] }, {}, ok)).error, /no feedback/);
-  const capped = await run({ ...start(), ai_spend: [{ id: 1, month: "2026-12-01", purpose: "x", cost_usd: 10, reserved_usd: 10, outcome: "written" }, { id: 2, month: "2026-12", purpose: "x", cost_usd: 10, reserved_usd: 10, outcome: "written" }] }, {}, answers([]));
+  const capped = await run({ ...start(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12-01", purpose: "x", cost_usd: 10, reserved_usd: 10, outcome: "written" }, { id: 2, newsroom_id: 1, month: "2026-12", purpose: "x", cost_usd: 10, reserved_usd: 10, outcome: "written" }] }, {}, answers([]));
   assert.match(capped.error, /budget is used up/);
   assert.equal(capped.outcome, "over_cap");
   assert.match((await run(start(), { "ai_spend.insert": "down" }, ok)).error, /could not be booked.*down/);
@@ -361,6 +361,7 @@ test("an update reads only its newsroom's feedback and replaces only its suggest
   assert.deepEqual(db.tables.game_lessons.map((l) => [l.newsroom_id, l.text]).sort(), [[N, "Ask about places."], [OTHER, "Make it harder."]]);
   // The booking is the second newsroom's: the first newsroom's count and "last updated" line are untouched.
   assert.equal(db.tables.ai_spend[0].event_key, spendKey(OTHER, "local-quiz"));
+  assert.equal(db.tables.ai_spend[0].newsroom_id, OTHER, "a lesson update counts toward its own newsroom (PP-135)");
   assert.equal(spendKey(N, "local-quiz"), "local-quiz");
   assert.equal(await lastRefresh(db, N, "local-quiz"), null);
   assert.equal((await lastRefresh(db, OTHER, "local-quiz")).outcome, "written");

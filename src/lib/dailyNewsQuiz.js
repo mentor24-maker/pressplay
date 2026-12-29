@@ -21,6 +21,7 @@ import {
   aiClient, askAI, isApiError, readReply, usageRow, storySet,
 } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
 import { buildQuizPrompt, dayIn } from "./localQuiz.js";
 import { gameStories, READ_AHEAD, TONE_RULE } from "./gameTone.js";
 
@@ -149,7 +150,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
   const res = { off: null, already: null, stories: 0, drafted: null, notDrafted: null, dropped: 0, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`daily news quiz (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
-    try { res.spent = await spentThisMonth(supabase, now); } catch (err) { fail("read spend", err.message); }
+    try { res.spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now); } catch (err) { fail("read spend", err.message); }
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
@@ -172,7 +173,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
 
   const sent = stories.map((s) => s.guid);
   const booking = { month: monthOf(now), purpose: SPEND_PURPOSE, event_key: null, story_set: storySet(sent), story_guids: [...sent].sort(), model: MODEL, reserved_usd: quizWorstCaseCost(stories), outcome: "booked" };
-  const booked = await bookSpend(supabase, booking);
+  const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
   if (booked.error) return fail("book spend", booked.error);
   const settle = async (patch) => {
     const problem = await settleSpend(supabase, booked.id, patch);
@@ -180,7 +181,7 @@ export async function draftDailyNewsQuiz(supabase, { client = aiClient(), now = 
   };
 
   let spent;
-  try { spent = await spentThisMonth(supabase, now); } catch (err) { return fail("read spend", err.message); }
+  try { spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now); } catch (err) { return fail("read spend", err.message); }
   res.spent = spent;
   if (spent > MONTHLY_CAP_USD) {
     await settle({ cost_usd: 0, outcome: "over_cap" });

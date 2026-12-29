@@ -263,7 +263,7 @@ test("a dry run's drafts are asked again on the real run, which saves them", asy
 
 test("the cap: with $10 already spent this month, no call is made and the run says it stopped", async () => {
   const s = seed();
-  s.ai_spend = [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }];
+  s.ai_spend = [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }];
   const db = fakeDb(s);
   const ai = fakeAI();
   const r = await draftPredictions(db, { client: ai, now: NOW });
@@ -278,7 +278,7 @@ test("the cap is shared with fact sheets and checked before every call", async (
   const s = seed();
   const first = { ...s.stories[0], today: dateIn(NOW), body: "" };
   // Just enough room for one call's worst case.
-  s.ai_spend = [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 0, cost_usd: MONTHLY_CAP_USD - worstCaseCost(first) * 1.5, outcome: "written" }];
+  s.ai_spend = [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 0, cost_usd: MONTHLY_CAP_USD - worstCaseCost(first) * 1.5, outcome: "written" }];
   s.story_bodies = [];
   const ai = fakeAI(() => DRAFT, { usage: { input_tokens: 400000, output_tokens: 2000 } }); // first call costs a lot
   const r = await draftPredictions(fakeDb(s), { client: ai, now: NOW });

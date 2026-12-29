@@ -264,7 +264,7 @@ test("when the check leaves only one outlet, no sheet is written and the event i
 
 test("the cap: no call is made once the month's spend has reached $10, and the step says so", async () => {
   const s = seed();
-  s.ai_spend = [{ id: 900, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "10.000000", outcome: "written" }];
+  s.ai_spend = [{ id: 900, newsroom_id: 1, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "10.000000", outcome: "written" }];
   const db = fakeDb(s);
   const ai = fakeAI();
   const r = await writeFactSheets(db, { client: ai, now: NOW });
@@ -277,23 +277,23 @@ test("the cap: no call is made once the month's spend has reached $10, and the s
 
 test("the cap: with $9.99 spent, a call whose worst case still fits under $10 is made, and the month stays under $10", async () => {
   const s = seed();
-  s.ai_spend = [{ id: 900, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "9.990000", outcome: "written" }];
+  s.ai_spend = [{ id: 900, newsroom_id: 1, month: "2026-11", purpose: "fact_sheet", model: MODEL, reserved_usd: "1.000000", cost_usd: "9.990000", outcome: "written" }];
   const db = fakeDb(s);
   const ai = fakeAI();
   const r = await writeFactSheets(db, { client: ai, now: NOW });
   assert.equal(ai.requests.length, 1, "a call under a cent fits in the cent that is left");
   assert.equal(r.written, 1);
-  assert.ok(await spentThisMonth(db, NOW) <= MONTHLY_CAP_USD);
+  assert.ok(await spentThisMonth(db, 1, NOW) <= MONTHLY_CAP_USD);
 });
 
 test("the cap counts last month's spend separately, and a booking that never settled counts at its worst case", async () => {
   const s = seed();
   s.ai_spend = [
-    { id: 1, month: "2026-10", reserved_usd: "0.5", cost_usd: "60", outcome: "written" },
-    { id: 2, month: "2026-11", reserved_usd: "0.7", cost_usd: null, outcome: "booked" },
-    { id: 3, month: "2026-11", reserved_usd: "0.7", cost_usd: "0.2", outcome: "written" },
+    { id: 1, newsroom_id: 1, month: "2026-10", reserved_usd: "0.5", cost_usd: "60", outcome: "written" },
+    { id: 2, newsroom_id: 1, month: "2026-11", reserved_usd: "0.7", cost_usd: null, outcome: "booked" },
+    { id: 3, newsroom_id: 1, month: "2026-11", reserved_usd: "0.7", cost_usd: "0.2", outcome: "written" },
   ];
-  assert.equal(Math.round((await spentThisMonth(fakeDb(s), NOW)) * 100) / 100, 0.9);
+  assert.equal(Math.round((await spentThisMonth(fakeDb(s), 1, NOW)) * 100) / 100, 0.9);
   const r = await writeFactSheets(fakeDb(s), { client: fakeAI(), now: NOW });
   assert.equal(r.written, 1, "October's $60 does not stop November");
 });
@@ -306,7 +306,7 @@ test("the cap is checked before every call, so a run stops partway through when 
   s.events.push({ key: "p", first_published_at: more[0].published_at });
   s.story_events.push(...more.map((m) => ({ story_guid: m.guid, event_key: "p", linked_by: "rule" })));
   // Room for one call's worst case, not two.
-  s.ai_spend = [{ id: 900, month: "2026-11", reserved_usd: "0", cost_usd: String(MONTHLY_CAP_USD - worstCaseCost(5000)), outcome: "written" }];
+  s.ai_spend = [{ id: 900, newsroom_id: 1, month: "2026-11", reserved_usd: "0", cost_usd: String(MONTHLY_CAP_USD - worstCaseCost(5000)), outcome: "written" }];
   const db = fakeDb(s);
   const ai = fakeAI((p) => (p.messages[0].content.includes("Storm")
     ? { ...GOOD, belongs: ["S1", "S2"], facts: [{ fact: "A storm hit.", sources: ["S1", "S2"] }], disagreements: [] }
@@ -315,7 +315,7 @@ test("the cap is checked before every call, so a run stops partway through when 
   assert.equal(ai.requests.length, 1);
   assert.equal(r.written, 1);
   assert.ok(r.capped, "stopped at the cap");
-  assert.ok(await spentThisMonth(db, NOW) <= MONTHLY_CAP_USD);
+  assert.ok(await spentThisMonth(db, 1, NOW) <= MONTHLY_CAP_USD);
 });
 
 test("every booking is the worst case, so a call can never cost more than it booked", () => {
@@ -405,7 +405,7 @@ test("an API error is not charged and is tried again; a lost connection keeps it
   await writeFactSheets(db2, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
   assert.equal(db2.t.ai_spend[0].outcome, "no_answer");
   assert.equal(db2.t.ai_spend[0].cost_usd, undefined, "no real cost is known, so the worst case counts");
-  assert.equal(await spentThisMonth(db2, NOW), db2.t.ai_spend[0].reserved_usd);
+  assert.equal(await spentThisMonth(db2, 1, NOW), db2.t.ai_spend[0].reserved_usd);
 });
 
 test("without an API key or a database, the step does not run and says why", async () => {
@@ -447,7 +447,7 @@ test("a reply that takes too long is stopped at the call's limit, counts at its 
   }
   assert.equal(slow.requests.length, MAX_UNFINISHED_TRIES);
   assert.ok(db.t.ai_spend.every((b) => b.outcome === "no_answer" && b.cost_usd === undefined));
-  assert.equal(await spentThisMonth(db, NOW), db.t.ai_spend.reduce((n, b) => n + b.reserved_usd, 0));
+  assert.equal(await spentThisMonth(db, 1, NOW), db.t.ai_spend.reduce((n, b) => n + b.reserved_usd, 0));
 
   // A new story joining the event makes it worth one more try.
   addStory(db, story("d", "Reuters", "Denver passes budget", 0.5));

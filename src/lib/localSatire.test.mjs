@@ -261,7 +261,7 @@ test("fewer than three local stories: Claude is not asked and nothing is booked"
 });
 
 test("over the $10 cap (fact sheets included): no call is made, the booking is cancelled, and it says so", async () => {
-  const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 9.99, cost_usd: 9.999, outcome: "written" }] });
+  const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 9.99, cost_usd: 9.999, outcome: "written" }] });
   const ai = fakeAI();
   const r = await draftLocalSatire(db, { client: ai, now: NOW });
   assert.equal(ai.requests.length, 0);

@@ -12,6 +12,7 @@ import { mountainMidnight } from "@/lib/mountainMidnight";
 import { isResultDue, todayMountain } from "@/lib/whatHappensNext";
 import { PAGE_ROWS } from "@/lib/factSheets";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth } from "@/lib/aiSpend";
+import { needNewsroom } from "@/lib/newsrooms";
 import { summarizeSpend } from "@/lib/aiSpendSummary";
 import { schemaHint } from "@/lib/schemaHint";
 import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
@@ -41,19 +42,20 @@ function Failed({ what, error }) {
   return <p><strong>Could not read {what}:</strong> {error}</p>;
 }
 
-/** This month's AI spend: dollars, and the calls counted by outcome. Admins only; never throws. */
-async function readAiSpend(supabase) {
+/** This month's AI spend of ONE newsroom (the signed-in admin's own): dollars, and the calls counted by outcome. Admins only; never throws. */
+async function readAiSpend(supabase, newsroomId) {
   try {
+    needNewsroom(newsroomId);
     const now = Date.now();
     const rows = [];
     for (let from = 0; ; from += PAGE_ROWS) {
-      const { data, error } = await supabase.from("ai_spend").select("outcome").eq("month", monthOf(now))
+      const { data, error } = await supabase.from("ai_spend").select("outcome").eq("month", monthOf(now)).eq("newsroom_id", newsroomId)
         .order("id", { ascending: true }).range(from, from + PAGE_ROWS - 1);
-      if (error) return { error: error.message };
+      if (error) return { error: schemaHint(error) || error.message };
       rows.push(...(data || []));
       if (!data || data.length < PAGE_ROWS) break;
     }
-    return { month: monthOf(now), spent: await spentThisMonth(supabase, now), ...summarizeSpend(rows) };
+    return { month: monthOf(now), spent: await spentThisMonth(supabase, newsroomId, now), ...summarizeSpend(rows) };
   } catch (err) {
     return { error: err.message };
   }
@@ -72,7 +74,7 @@ async function readTables(supabase) {
 }
 
 export default async function AdminDashboard() {
-  const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
+  const { refused, supabase, role, newsroomId } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
   const [drafts, due, today, newest, ai, runs, pointsRun, pages, tables, signups] = await Promise.all([
@@ -89,7 +91,7 @@ export default async function AdminDashboard() {
       .eq("status", "published").gte("published_at", mountainMidnight())),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
-    role === "admin" ? readAiSpend(supabase) : null,
+    role === "admin" ? readAiSpend(supabase, newsroomId) : null,
     role === "admin" ? readDrafterRuns(supabase) : null,
     role === "admin" ? readLastRun(supabase) : null,
     publicGamePages(supabase),
