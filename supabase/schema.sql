@@ -939,4 +939,13 @@ revoke all on fact_sheets from anon, authenticated;
 alter table ai_spend enable row level security;
 revoke all on ai_spend from anon, authenticated;
 
+-- schema_mark (PP-124): which version of this file was last run to the end. The
+-- very last statement of the file saves the code; `npm run db-schema:check`
+-- compares it with the file's. Private the same way. Refresh the code after
+-- any edit: node scripts/db_schema_mark.mjs
+create table if not exists schema_mark (id boolean primary key default true check (id), code text not null, saved_at timestamptz not null default now());
+alter table schema_mark enable row level security;
+revoke all on schema_mark from anon, authenticated;
+
 -- Service-role key (used by the ingester and editorial tools) bypasses RLS.
+insert into schema_mark (id, code, saved_at) values (true, '0043e18fc39f415b3d1df83ed14c3fec', now()) on conflict (id) do update set code = excluded.code, saved_at = now();
