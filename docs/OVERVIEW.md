@@ -405,10 +405,11 @@ open) and prints the restore-check line to run next. If Doppler is lost too,
 the key is in Dane's password manager: put it in the environment as
 `PRESSPLAY_BACKUP_KEY` and run `node scripts/db_offsite.mjs fetch`.
 
-**First restore from an off-Mini copy:** not yet done. The repository and key
-must exist first; the first step after the merge is to run
-`npm run db-backup`, then `npm run db-offsite:fetch`, then the restore check,
-and record the date and row counts here.
+**First restore from an off-Mini copy:** done on 28 December 2026 at 7:22 PM
+Mountain time, on the Mini. That night's copy was fetched from GitHub, was byte
+for byte the same as the Mini's, and restored into a throwaway database with
+32 tables and 10,944 rows, each table's count matching the copy. The steps on a
+new Mac have not been tried.
 
 **Proof that a copy restores (PP-121).** A backup nobody has restored is a
 hope, so once a day the Mini loads the newest copy into a throwaway database
