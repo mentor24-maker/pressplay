@@ -86,6 +86,11 @@ export async function repairMissingName(admin, user) {
   if (row && String(row.display_name || "").trim()) return { skipped: true };
   const wanted = checkDisplayName(user.user_metadata?.display_name);
   const taken = wanted.ok ? await nameInUse(admin, wanted.name, user.id) : null;
+  if (taken && taken.error) {
+    // A failed check looks the same as "taken"; the registered name must not be given up for a neutral one. Try again at the next sign-in.
+    console.error(`A missing display name was not repaired at sign-in because the name could not be checked: ${taken.error}`);
+    return { skipped: true };
+  }
   const name = wanted.ok && taken && taken.taken === false ? wanted.name : await freeNeutralName(admin);
   if (!name) return { skipped: true };
   const { error: saveError } = await admin.from("profiles").upsert({ id: user.id, display_name: name });

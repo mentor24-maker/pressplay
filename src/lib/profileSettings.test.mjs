@@ -4,7 +4,7 @@ import { likeExact, repairMissingName, nameInUse, freeNeutralName, saveDisplayNa
 
 const ME = "me-1";
 // A tiny in-memory `profiles` table: ilike is exact and case-insensitive, and the unique rule is enforced on update like the database does.
-function fakeDb(rows, { failRead = false, failWrite = false } = {}) {
+function fakeDb(rows, { failRead = false, failWrite = false, failList = false } = {}) {
   const key = (n) => String(n ?? "").trim().toLowerCase();
   return {
     rows,
@@ -28,9 +28,11 @@ function fakeDb(rows, { failRead = false, failWrite = false } = {}) {
         neq: (_c, v) => { q.neqId = v; return api; },
         eq: (_c, v) => { q.eqId = v; return api; },
         update: (v) => { q.update = v; return api; },
+        upsert: (v) => { const row = rows.find((r) => r.id === v.id); if (row) Object.assign(row, v); else rows.push({ ...v }); return Promise.resolve({ error: null }); },
         limit: () => Promise.resolve(api.run(true)),
         maybeSingle: () => Promise.resolve(api.run(false)),
         run(list) {
+          if (failList && list && !q.update) return { data: null, error: { message: "down" } };
           if (failRead && !q.update) return { data: null, error: { message: "down" } };
           if (q.update) {
             if (failWrite) return { data: null, error: { message: "down" } };
@@ -141,4 +143,13 @@ test("sign-in fills a missing name, but leaves the profile alone when it could n
   const named = fakeDb([{ id: "u1", display_name: "Riverfox" }]);
   assert.deepEqual(await repairMissingName(named, user), { skipped: true });
   assert.equal(named.rows[0].display_name, "Riverfox");
+});
+
+test("sign-in keeps the registered name for next time when the name check fails", async () => {
+  const user = { id: "u1", user_metadata: { display_name: "Sam" } };
+  const db = fakeDb([{ id: "u1", display_name: null }], { failList: true });
+  assert.deepEqual(await repairMissingName(db, user), { skipped: true });
+  assert.equal(db.rows[0].display_name, null, "nothing was saved, so the next sign-in tries again");
+  const ok = fakeDb([{ id: "u1", display_name: null }]);
+  assert.deepEqual(await repairMissingName(ok, user), { saved: "Sam" });
 });

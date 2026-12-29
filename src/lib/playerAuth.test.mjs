@@ -153,3 +153,10 @@ test("a neutral name is Player and four digits", () => {
   assert.equal(neutralName(() => 0), "Player 1000");
   assert.equal(neutralName(() => 0.999999), "Player 9999");
 });
+
+test("other invisible characters are removed, and an accent typed two ways is one name", () => {
+  assert.deepEqual(checkDisplayName("Sam\uFE0F"), { ok: true, name: "Sam" });
+  assert.deepEqual(checkDisplayName("Sam\u034F"), { ok: true, name: "Sam" });
+  assert.match(checkDisplayName("\uFE0F\uFE0F").error, /display name/);
+  assert.equal(checkDisplayName("Jose\u0301").name, checkDisplayName("Jos\u00E9").name);
+});

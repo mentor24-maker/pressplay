@@ -177,14 +177,14 @@ alter table profiles add constraint profiles_display_name_len check (display_nam
 -- PP-130: no two players share a display name, in any capitals or with spaces around it. It cannot be added while two
 -- players already share one, so that is checked first and said plainly; the file can be run again safely.
 do $$
-declare dupes int; ids text;
+declare dupes int; shared_ids text;
 begin
-  select count(*), string_agg(ids, '; ') into dupes, ids from (
+  select count(*), string_agg(d.ids, '; ') into dupes, shared_ids from (
     select string_agg(id::text, ', ') as ids from profiles where display_name is not null
     group by lower(btrim(display_name)) having count(*) > 1
   ) d;
   if dupes > 0 then
-    raise exception 'PP-130: % display name(s) are shared by more than one player (account ids: %). Change them first, then run this file again.', dupes, ids;
+    raise exception 'PP-130: % display name(s) are shared by more than one player (account ids: %). Change them first, then run this file again.', dupes, shared_ids;
   end if;
 end $$;
 create unique index if not exists profiles_display_name_unique on profiles (lower(btrim(display_name)));

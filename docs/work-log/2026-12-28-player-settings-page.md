@@ -17,3 +17,9 @@ The reviewer found four faults in the name check, and all four are fixed:
 - Signing in could replace a name the player had chosen if one read of their profile failed. A failed read now leaves the name alone.
 
 The duplicate-name stop in the schema file now also lists the account ids, so whoever fixes them can find them.
+
+### Second round of fixes
+
+Review found the database file stopped with an error every time it ran, so the new name rules would never have switched on. A word in it meant two things at once; it is renamed, and the file now runs twice on a scratch database with no error (and still stops, listing the account ids, when two players share a name).
+
+Three smaller faults went too. Twelve sign-ups sent at the same moment all got through a limit of five, because the attempt was counted only after a wait; it is now counted straight away and given back if the name is taken. A failed name check at sign-in no longer swaps the name someone registered with for "Player 1234". And more invisible characters are now removed from names, and an accented letter typed two ways counts as one name.
