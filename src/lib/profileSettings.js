@@ -8,18 +8,25 @@
  */
 import { checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE } from "./playerAuth.js";
 
-/** Escapes the characters `ilike` treats as wildcards, so "100%" only matches "100%". */
+/**
+ * Escapes the characters `ilike` treats as wildcards, so "100%" only matches "100%". Supabase's web API also reads `*` as "anything"
+ * and cannot escape it, so `*` becomes `_` (any one character, which a real `*` also is): the filter may return a few extra names,
+ * and nameInUse then compares them exactly.
+ */
 export function likeExact(text) {
-  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`).replace(/\*/g, "_");
 }
+
+const sameName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 /** Does another player already have this name, in any capitals? `exceptId` is the player asking. Returns { taken } or { error }. */
 export async function nameInUse(admin, name, exceptId = null) {
-  let q = admin.from("profiles").select("id").ilike("display_name", likeExact(name));
+  let q = admin.from("profiles").select("id, display_name").ilike("display_name", likeExact(name));
   if (exceptId) q = q.neq("id", exceptId);
-  const { data, error } = await q.limit(1);
+  const { data, error } = await q.limit(1000);
   if (error) return { error: error.message || "the name check failed" };
-  return { taken: Array.isArray(data) && data.length > 0 };
+  // The filter is only a first cut: the answer comes from comparing the names it returned with the wanted one, exactly.
+  return { taken: Array.isArray(data) && data.some((r) => sameName(r.display_name, name)) };
 }
 
 /** A free "Player 4821", or null when the names cannot be read. */
@@ -63,4 +70,28 @@ export async function loadSettings(admin, playerId) {
   if (error) return { error: error.message || "the settings could not be read" };
   if (!data) return { noProfile: true };
   return { name: typeof data.display_name === "string" ? data.display_name : "", hidden: data.leaderboard_hidden === true };
+}
+
+/**
+ * Sign-in: finish a player whose profile has no name (a registration whose clean-up failed). Never any part of the email: the name they
+ * registered with if it is still free, else a neutral "Player 4821". A profile that could not be READ is left alone, because a failed
+ * read looks the same as "no name" and would overwrite a name the player chose. Returns { skipped } or { saved: name } or { error }.
+ */
+export async function repairMissingName(admin, user) {
+  const { data: row, error: readError } = await admin.from("profiles").select("id, display_name").eq("id", user.id).maybeSingle();
+  if (readError) {
+    console.error(`A player's profile could not be read at sign-in, so no name was changed: ${readError.message}`);
+    return { skipped: true };
+  }
+  if (row && String(row.display_name || "").trim()) return { skipped: true };
+  const wanted = checkDisplayName(user.user_metadata?.display_name);
+  const taken = wanted.ok ? await nameInUse(admin, wanted.name, user.id) : null;
+  const name = wanted.ok && taken && taken.taken === false ? wanted.name : await freeNeutralName(admin);
+  if (!name) return { skipped: true };
+  const { error: saveError } = await admin.from("profiles").upsert({ id: user.id, display_name: name });
+  if (saveError) {
+    console.error(`A missing display name could not be saved at sign-in: ${saveError.message}`);
+    return { error: saveError.message };
+  }
+  return { saved: name };
 }

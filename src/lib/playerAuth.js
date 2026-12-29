@@ -26,9 +26,13 @@ export function normalizeEmail(email) {
 export const NAME_TAKEN_MESSAGE = "That name is taken. Please choose another.";
 export const NAME_EMAIL_MESSAGE = "A display name cannot look like an email address, because everyone can see it. Please choose another.";
 
+const INVISIBLE = /[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu;
+
 /** A display name as typed: { ok: true, name } with spaces tidied, or { ok: false, error }. One check for registering and for settings. */
 export function checkDisplayName(raw) {
-  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+  // Invisible characters (zero-width spaces, direction marks, fillers) are removed, so a name cannot look blank or look like another's.
+  const tidy = (t) => t.replace(/\s+/g, " ").trim();
+  const name = typeof raw === "string" ? tidy(tidy(raw).replace(INVISIBLE, "")) : "";
   if (!name) return { ok: false, error: "Enter a display name." };
   if (name.length > 40) return { ok: false, error: "Use a display name of 40 characters or fewer." };
   if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(name)) return { ok: false, error: NAME_EMAIL_MESSAGE };

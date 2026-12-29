@@ -134,6 +134,10 @@ test("one display-name check: tidied, not blank, not too long, never an email ad
   assert.match(checkDisplayName("me@example.com").error, /email address/);
   assert.match(checkDisplayName("  Me@Example.COM ").error, /email address/);
   assert.equal(checkDisplayName("Sam @ home").ok, true, "an at sign alone is fine");
+  assert.deepEqual(checkDisplayName("Samantha\u200B Lib"), { ok: true, name: "Samantha Lib" }, "a zero-width space is removed");
+  assert.deepEqual(checkDisplayName("Samantha\u200BLib\u200B"), { ok: true, name: "SamanthaLib" });
+  assert.match(checkDisplayName("\u200B\u200B").error, /display name/, "a name of only invisible characters is blank");
+  assert.match(checkDisplayName("\u3164 \u2800").error, /display name/);
   assert.match(checkRegistration({ ...good, displayName: "me@example.com" }).error, /email address/, "registering uses the same check");
 });
 

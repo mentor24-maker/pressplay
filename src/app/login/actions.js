@@ -3,8 +3,8 @@
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { freeNeutralName, nameInUse } from "@/lib/profileSettings";
-import { checkDisplayName, checkLogin, isWrongLogin, safeReturnPath, WRONG_LOGIN_MESSAGE, SIGNIN_TROUBLE_MESSAGE } from "@/lib/playerAuth";
+import { repairMissingName } from "@/lib/profileSettings";
+import { checkLogin, isWrongLogin, safeReturnPath, WRONG_LOGIN_MESSAGE, SIGNIN_TROUBLE_MESSAGE } from "@/lib/playerAuth";
 
 export async function signInPlayer(_previous, formData) {
   const checked = checkLogin({ email: formData.get("email"), password: String(formData.get("password") || "") });
@@ -17,17 +17,7 @@ export async function signInPlayer(_previous, formData) {
   const user = data?.user;
   const admin = supabaseAdmin();
   if (user && admin && user.app_metadata?.player === true) {
-    const { data: row } = await admin.from("profiles").select("id, display_name").eq("id", user.id).maybeSingle();
-    if (!row || !String(row.display_name || "").trim()) {
-      // Never any part of the email: the name they registered with if it is still free, else a neutral "Player 4821".
-      const wanted = checkDisplayName(user.user_metadata?.display_name);
-      const taken = wanted.ok ? await nameInUse(admin, wanted.name, user.id) : null;
-      const name = wanted.ok && taken && taken.taken === false ? wanted.name : await freeNeutralName(admin);
-      if (name) {
-        const { error: saveError } = await admin.from("profiles").upsert({ id: user.id, display_name: name });
-        if (saveError) console.error(`A missing display name could not be saved at sign-in: ${saveError.message}`);
-      }
-    }
+    await repairMissingName(admin, user);
   }
   redirect(safeReturnPath(formData.get("next")));
 }

@@ -39,12 +39,12 @@ export async function registerPlayer(_previous, formData) {
   const recent = countFromIp(ip);
   const braked = signupBrake({ fromIp: recent.length, lastHour });
   if (braked) return { error: braked };
-  recent.push(Date.now());
 
   // Is the name free? Asked before the account is made; the database's own unique rule settles two registrations at the same moment (below).
   const used = await nameInUse(admin, checked.displayName);
   if (used.error) return { error: "Registration is not available right now (the name could not be checked). Please try again soon." };
   if (used.taken) return { error: NAME_TAKEN_MESSAGE };
+  recent.push(Date.now()); // an attempt counts only once the name is known to be free, so trying taken names never uses up the sign-ups
 
   const { data: made, error: makeError } = await admin.auth.admin.createUser({
     email: checked.email,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { likeExact, nameInUse, freeNeutralName, saveDisplayName, setLeaderboardHidden, loadSettings } from "./profileSettings.js";
+import { likeExact, repairMissingName, nameInUse, freeNeutralName, saveDisplayName, setLeaderboardHidden, loadSettings } from "./profileSettings.js";
 
 const ME = "me-1";
 // A tiny in-memory `profiles` table: ilike is exact and case-insensitive, and the unique rule is enforced on update like the database does.
@@ -12,7 +12,19 @@ function fakeDb(rows, { failRead = false, failWrite = false } = {}) {
       const q = { eqId: null, neqId: null, ilike: null, update: null };
       const api = {
         select: () => api,
-        ilike: (_c, pattern) => { q.ilike = key(pattern.replace(/\\(.)/g, "$1")); return api; },
+        // ilike as Postgres reads it: \\ escapes, % is anything, _ is any one character, and (Supabase's web API) * is anything.
+        ilike: (_c, pattern) => {
+          let re = "";
+          for (let i = 0; i < pattern.length; i++) {
+            const c = pattern[i];
+            if (c === "\\") re += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            else if (c === "%" || c === "*") re += ".*";
+            else if (c === "_") re += ".";
+            else re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          }
+          q.ilike = new RegExp(`^${re}$`, "i");
+          return api;
+        },
         neq: (_c, v) => { q.neqId = v; return api; },
         eq: (_c, v) => { q.eqId = v; return api; },
         update: (v) => { q.update = v; return api; },
@@ -30,8 +42,8 @@ function fakeDb(rows, { failRead = false, failWrite = false } = {}) {
             Object.assign(row, q.update);
             return { data: { ...row }, error: null };
           }
-          let found = rows.filter((r) => (q.ilike === null || key(r.display_name) === q.ilike) && (q.neqId === null || r.id !== q.neqId) && (q.eqId === null || r.id === q.eqId));
-          return { data: list ? found.map((r) => ({ id: r.id })) : found[0] ?? null, error: null };
+          let found = rows.filter((r) => (q.ilike === null || q.ilike.test(String(r.display_name ?? ""))) && (q.neqId === null || r.id !== q.neqId) && (q.eqId === null || r.id === q.eqId));
+          return { data: list ? found.map((r) => ({ id: r.id, display_name: r.display_name })) : found[0] ?? null, error: null };
         },
       };
       return api;
@@ -111,4 +123,22 @@ test("the settings page reads the name and the leaderboard choice", async () => 
   assert.deepEqual(await loadSettings(fakeDb(profiles()), ME), { name: "Sam", hidden: false });
   assert.deepEqual(await loadSettings(fakeDb(profiles()), "ghost"), { noProfile: true });
   assert.ok((await loadSettings(fakeDb(profiles(), { failRead: true }), ME)).error);
+});
+
+test("a free name with * in it is not refused as taken, and a taken one still is", async () => {
+  const db = fakeDb([{ id: "a", display_name: "Samantha Lib" }, { id: "b", display_name: "Odd*Name" }]);
+  assert.deepEqual(await nameInUse(db, "Samantha*", ME), { taken: false });
+  assert.deepEqual(await nameInUse(db, "***", ME), { taken: false });
+  assert.deepEqual(await nameInUse(db, "odd*name", ME), { taken: true });
+  assert.deepEqual(await nameInUse(db, "Odd?Name", ME), { taken: false });
+});
+
+test("sign-in fills a missing name, but leaves the profile alone when it could not be read", async () => {
+  const user = { id: "u1", user_metadata: { display_name: "Sam" } };
+  const lost = fakeDb([{ id: "u1", display_name: "Riverfox" }], { failRead: true });
+  assert.deepEqual(await repairMissingName(lost, user), { skipped: true });
+  assert.equal(lost.rows[0].display_name, "Riverfox");
+  const named = fakeDb([{ id: "u1", display_name: "Riverfox" }]);
+  assert.deepEqual(await repairMissingName(named, user), { skipped: true });
+  assert.equal(named.rows[0].display_name, "Riverfox");
 });
