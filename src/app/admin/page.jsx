@@ -16,7 +16,8 @@ import { schemaHint } from "@/lib/schemaHint";
 import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
 import { readLastRun } from "@/lib/pointsCatchUp";
 import { publicGamePages } from "@/lib/publicGamePages";
-import { checkSetup, SETUP_TABLES } from "@/lib/setupCheck";
+import { checkSetup, checkSignupSwitch, SETUP_TABLES } from "@/lib/setupCheck";
+import { supabaseSettings } from "@/lib/supabaseServer";
 import { adminGate } from "./gate";
 import TitleRow from "./TitleRow";
 
@@ -73,7 +74,7 @@ export default async function AdminDashboard() {
   const { refused, supabase, role } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest, ai, runs, pointsRun, pages, tables] = await Promise.all([
+  const [drafts, due, today, newest, ai, runs, pointsRun, pages, tables, signups] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
     safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
     // Published predictions whose decision day has come and that have no result yet.
@@ -92,6 +93,7 @@ export default async function AdminDashboard() {
     role === "admin" ? readLastRun(supabase) : null,
     publicGamePages(supabase),
     role === "admin" ? readTables(supabase) : null,
+    role === "admin" ? checkSignupSwitch(supabaseSettings()).catch(() => ({ state: "unreadable", reason: "the check failed" })) : null,
   ]);
 
   const pct = ai && !ai.error ? Math.round((ai.spent / MONTHLY_CAP_USD) * 100) : 0;
@@ -207,6 +209,14 @@ export default async function AdminDashboard() {
                       {k.set ? <span className="pod-state pod-state-ok">set</span> : <strong className="text-error">missing: {k.breaks}</strong>}
                     </li>
                   ))}
+                  {signups && (
+                    <li>
+                      <span>Public sign-ups</span>
+                      {signups.state === "off" ? <span className="pod-state pod-state-ok">off</span>
+                        : signups.state === "on" ? <strong className="text-error">on: in Supabase, under Authentication, turn off “Allow new users to sign up”</strong>
+                        : <strong className="text-error">could not be read: {signups.reason}</strong>}
+                    </li>
+                  )}
                   {tables.map((t) => (
                     <li key={t.table}>
                       <span><code>{t.table}</code> table</span>

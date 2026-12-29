@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount } from "./staffUsers.js";
+import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount, OFFER_CLEARED, sessionOpenedByLink } from "./staffUsers.js";
+import { pendingStaffRole } from "./playerAuth.js";
 
 const staff = [
   { user_id: "a1", role: "admin" },
@@ -219,4 +220,48 @@ test("removeStaffAccess: a STAFF_ADMIN_EMAILS admin is refused before anything i
 test("readAccount: a missing account is null, any other error is an error", async () => {
   assert.deepEqual(await readAccount(fake({ account: null }).supabase, "u1"), { account: null });
   assert.equal((await readAccount(fake({ getError: { message: "x" } }).supabase, "u1")).error, "x");
+});
+
+test("invitePath: the path for each kind of account (PP-123)", () => {
+  const confirmed = { id: "a", email_confirmed_at: "2026-01-01T00:00:00Z" };
+  const unconfirmed = { id: "b", email_confirmed_at: null };
+  const player = { ...confirmed, app_metadata: { player: true } };
+  assert.equal(invitePath({ existing: null, onStaff: false }), "new");
+  assert.equal(invitePath({ existing: unconfirmed, onStaff: false }), "invite-again");
+  assert.equal(invitePath({ existing: player, onStaff: false }), "emailed-link");
+  assert.equal(invitePath({ existing: confirmed, onStaff: false }), "emailed-link"); // made any other way, or access taken away earlier
+  assert.equal(invitePath({ existing: confirmed, onStaff: true }), "already-staff");
+  assert.equal(invitePath({ existing: unconfirmed, onStaff: true }), "resend");
+});
+
+/** Merges app_metadata the way Supabase does: a field left out stays, a field sent as null is deleted. */
+function mergeMetadata(current, sent) {
+  const out = { ...current };
+  for (const [key, value] of Object.entries(sent)) { if (value === null) delete out[key]; else out[key] = value; }
+  return out;
+}
+
+test("OFFER_CLEARED: against a merging Supabase, the offer is gone and the account is no longer a player", () => {
+  const before = { provider: "email", player: true, pending_staff_role: "editor", pending_staff_at: new Date().toISOString() };
+  assert.equal(pendingStaffRole({ app_metadata: before }), "editor");
+  const after = mergeMetadata(before, OFFER_CLEARED);
+  assert.equal(pendingStaffRole({ app_metadata: after }), null);
+  assert.equal("pending_staff_role" in after, false);
+  assert.equal("pending_staff_at" in after, false);
+  assert.equal(after.player, false);
+  assert.equal(after.provider, "email");
+  // Leaving the fields out (the old way) keeps the offer: this is what the merge rule does.
+  const { pending_staff_role: _r, pending_staff_at: _t, ...rest } = before;
+  assert.equal(pendingStaffRole({ app_metadata: mergeMetadata(before, { ...rest, player: false }) }), "editor");
+});
+
+test("sessionOpenedByLink: only a recent link sign-in, never a typed password", () => {
+  const now = 10_000;
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "otp", timestamp: now - 60 }] }, now), true);
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "recovery", timestamp: now - 60 }] }, now), true);
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "password", timestamp: now - 60 }] }, now), false);
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "otp", timestamp: now - 5000 }, { method: "password", timestamp: now - 10 }] }, now), false); // newest wins
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "otp", timestamp: now - 5000 }] }, now), false); // too old
+  assert.equal(sessionOpenedByLink({ amr: [{ method: "otp", timestamp: now + 500 }] }, now), false); // from the future
+  for (const claims of [undefined, null, {}, { amr: [] }, { amr: "otp" }]) assert.equal(sessionOpenedByLink(claims, now), false);
 });
