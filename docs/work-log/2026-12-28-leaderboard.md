@@ -17,3 +17,5 @@ Review sent it back for three fixes, now made: a player who left the board is al
 points (before, they were told to "play a round to get on it", which would not help); a staff member who also has a
 player profile now gets the invitation instead of the board and a false message; and a tie is now won by whoever earned
 their points on the earlier day, so a late payment no longer loses a tie it should win. A test covers each.
+
+Review follow-up: when two players tied, the tie-break could use a save time from an older day's award (a late payment for an earlier day). It now uses the save time of the player's newest-day award, so the player who really reached the total first stays first.

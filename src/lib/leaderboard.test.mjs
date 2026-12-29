@@ -147,5 +147,8 @@ test("a tie goes to the day the points were earned, then the time they were save
   const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
   const fn = sql.slice(sql.indexOf("create or replace function leaderboard_standings"));
   assert.match(fn, /max\(e\.day\) as reached_day/);
+  // the save time must come from the newest DAY's award, not the newest save time of any day
+  assert.match(fn, /\(array_agg\(e\.created_at order by e\.day desc, e\.created_at desc\)\)\[1\] as reached/);
+  assert.doesNotMatch(fn, /max\(e\.created_at\)/);
   assert.match(fn, /order by p\.points desc, p\.reached_day asc, p\.reached asc, p\.player_id/);
 });

@@ -743,7 +743,7 @@ security definer
 set search_path = public, auth
 as $$
   with sums as (
-    select e.player_id, sum(e.points)::bigint as points, max(e.day) as reached_day, max(e.created_at) as reached
+    select e.player_id, sum(e.points)::bigint as points, max(e.day) as reached_day, (array_agg(e.created_at order by e.day desc, e.created_at desc))[1] as reached
     from point_events e
     left join games g on g.id = e.game_id
     where (p_from is null or e.day >= p_from)
