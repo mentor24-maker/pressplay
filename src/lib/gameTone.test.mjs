@@ -61,7 +61,7 @@ test("no drafter is given a grim story, even when they fill the top of the list"
   assert.equal(await topLocalStory(fakeDb(many), NOW), null, "with none suitable, there is no story to ask about");
   const top = [s("Astronauts complete six-hour spacewalk to fix faulty pump on ISS", "", "top")];
   assert.deepEqual(await nationalStories(fakeDb([...GRIM, ...top]), NOW), top);
-  assert.deepEqual((await storiesToAsk(fakeDb([...many, ...local]), NOW)).stories.map((x) => x.title), local.map((x) => x.title));
+  assert.deepEqual((await storiesToAsk(fakeDb([...many, ...local]), NOW, { newsroomId: 1 })).stories.map((x) => x.title), local.map((x) => x.title));
 });
 
 test("every drafter's instructions carry the tone rule", () => {

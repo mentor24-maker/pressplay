@@ -40,3 +40,15 @@ export function newsroomFor(row) {
 export function spendKey(newsroomId, kind) {
   return needNewsroom(newsroomId) === FIRST_NEWSROOM ? kind : `${newsroomId}:${kind}`;
 }
+
+/**
+ * The newsroom a drafting script is run for: `--newsroom <id>` or `--newsroom=<id>`, the first newsroom when left out (PP-137).
+ * Returns the number; throws a plain sentence when the flag has no whole number after it.
+ */
+export function newsroomFromArgs(argv) {
+  const at = argv.findIndex((a) => a === "--newsroom" || a.startsWith("--newsroom="));
+  if (at < 0) return FIRST_NEWSROOM;
+  const raw = argv[at].includes("=") ? argv[at].slice("--newsroom=".length) : argv[at + 1];
+  if (!/^[1-9]\d{0,9}$/.test(String(raw ?? ""))) throw new Error("--newsroom needs a newsroom number, such as --newsroom 2");
+  return Number(raw);
+}

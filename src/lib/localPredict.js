@@ -30,7 +30,7 @@
 import { loadAiAllowedSources } from "./fullCopy.js";
 import { MODEL, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
-import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
+import { needNewsroom } from "./newsrooms.js"; // each newsroom drafts its own games and pays from its own budget (PP-137)
 import { STORY_TIME_ZONE } from "./storyTime.js";
 import { gameStories, TONE_RULE } from "./gameTone.js";
 
@@ -151,7 +151,8 @@ export const worstCaseCost = (s) => { const input = buildPrompt(s).length + SYST
  * and which of them to skip: { stories, alreadyDrafted, alreadyNoDecision }.
  * `stories` holds only the ones still to ask.
  */
-export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null, aiOk = loadAiAllowedSources() } = {}) {
+export async function storiesToAsk(supabase, now = Date.now(), { newsroomId, sinceMs = null, aiOk = loadAiAllowedSources() } = {}) {
+  needNewsroom(newsroomId); // what is already drafted, and what the AI already passed on, is this newsroom's own
   // `sinceMs` lets the morning timer reach back to the start of the previous Mountain day (PP-67): at 5 AM the
   // current day holds only a few hours of stories. The per-story checks below still stop any story being asked twice.
   const since = new Date(sinceMs ?? dayStartIn(now)).toISOString();
@@ -162,11 +163,11 @@ export async function storiesToAsk(supabase, now = Date.now(), { sinceMs = null,
   const today = gameStories((data || []).filter((s) => s.category === "loc"));
   if (!today.length) return { stories: [], alreadyDrafted: 0, alreadyNoDecision: 0 };
 
-  const games = await supabase.from("games").select("story_id").eq("type", "predict").in("story_id", today.map((s) => s.id));
+  const games = await supabase.from("games").select("story_id").eq("type", "predict").eq("newsroom_id", newsroomId).in("story_id", today.map((s) => s.id));
   if (games.error) throw new Error(`read games: ${games.error.message}`);
   const drafted = new Set((games.data || []).map((g) => g.story_id));
 
-  const asked = await supabase.from("ai_spend").select("story_guids").eq("purpose", PURPOSE).eq("outcome", "no_decision");
+  const asked = await supabase.from("ai_spend").select("story_guids").eq("purpose", PURPOSE).eq("outcome", "no_decision").eq("newsroom_id", newsroomId);
   if (asked.error) throw new Error(`read spend: ${asked.error.message}`);
   const noDecision = new Set((asked.data || []).flatMap((r) => r.story_guids || []));
 
@@ -206,10 +207,11 @@ function askModel(client, prompt, signal) {
  * - failed: the name of the step that did not work, else null
  */
 export async function draftPredictions(supabase, {
-  client = aiClient(), now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
+  client = aiClient(), newsroomId, now = Date.now(), dryRun = false, maxStories = MAX_STORIES_PER_RUN, callLimitMs = CALL_LIMIT_MS,
   clock = Date.now, budgetMs = Infinity, sinceMs = null, aiOk = undefined,
 } = {}) {
   const res = { off: null, dryRun, found: 0, drafts: [], saved: 0, noDecision: 0, invalid: 0, alreadyDrafted: 0, alreadyNoDecision: 0, left: 0, outOfTime: 0, capped: null, spent: null, errors: [], failed: null };
+  try { needNewsroom(newsroomId); } catch (err) { res.errors.push(`local predictions (${err.message})`); res.failed = "name the newsroom"; return res; }
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
   if (!client) { res.off = "no ANTHROPIC_API_KEY is set"; return res; }
   const today = dateIn(now);
@@ -217,7 +219,7 @@ export async function draftPredictions(supabase, {
 
   let found;
   try {
-    found = await storiesToAsk(supabase, now, { sinceMs, aiOk });
+    found = await storiesToAsk(supabase, now, { newsroomId, sinceMs, aiOk });
   } catch (err) {
     res.errors.push(`local predictions (${err.message})`);
     res.failed = "read stories";
@@ -238,7 +240,7 @@ export async function draftPredictions(supabase, {
 
     // 1. Book the worst case, then read the month back with the booking in it.
     const booking = { month: monthOf(now), purpose: PURPOSE, event_key: null, story_set: storySet([s.guid]), story_guids: [s.guid], model: MODEL, reserved_usd: worstCaseCost(story), outcome: "booked" };
-    const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
+    const booked = await bookSpend(supabase, newsroomId, booking);
     if (booked.error) {
       res.errors.push(`${label} (book spend): ${booked.error}`);
       res.failed = "book spend";
@@ -254,7 +256,7 @@ export async function draftPredictions(supabase, {
 
     let spent;
     try {
-      spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
+      spent = await spentThisMonth(supabase, newsroomId, now);
     } catch (err) {
       res.errors.push(`${label} (read spend): ${err.message}`);
       res.failed = "read spend";
@@ -310,7 +312,7 @@ export async function draftPredictions(supabase, {
       continue;
     }
     const payload = { question: draft.question, options: draft.options, answer_date: draft.answer_date, url: s.url, source: s.source, story_guid: s.guid, model: MODEL };
-    const row = { story_id: s.id, type: "predict", status: "draft", payload, created_by: "ai" };
+    const row = { story_id: s.id, type: "predict", status: "draft", payload, created_by: "ai", newsroom_id: newsroomId };
     const saved = await supabase.from("games").insert([row]).select("id,story_id,type,status");
     const back = saved.data && saved.data.length === 1 ? saved.data[0] : null;
     if (saved.error || !back || back.story_id !== s.id || back.type !== "predict" || back.status !== "draft") {

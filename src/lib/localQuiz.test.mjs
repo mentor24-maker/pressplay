@@ -96,7 +96,7 @@ function fakeAI(answer = GOOD, { usage = { input_tokens: 1200, output_tokens: 90
 test("a run with local stories saves one draft local quiz whose links come from the database", async () => {
   const db = fakeDb({ stories: [...localSeed(), story("t1", { category: "top", attention: 99 })] });
   const ai = fakeAI({ questions: [q("l1", { source: "Fake Outlet", url: "https://evil.example/" }), q("l2"), q("l3"), q("l4")] });
-  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(db.t.games.length, 1);
   const [g] = db.t.games;
@@ -137,7 +137,7 @@ test("only loc stories from the last 48 hours are sent, highest score first, at 
   const many = Array.from({ length: 14 }, (_, i) => story(`m${i}`, { attention: i }));
   const db = fakeDb({ stories: [...many, story("old", { hoursAgo: 49, attention: 100 }), story("future", { hoursAgo: -3, attention: 100 })] });
   const ai = fakeAI({ questions: [q("m13"), q("m12"), q("m11")] });
-  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.stories, MAX_STORIES);
   const sent = [...ai.requests[0].messages[0].content.matchAll(/Guid: (\S+)/g)].map((m) => m[1]);
@@ -147,7 +147,7 @@ test("only loc stories from the last 48 hours are sent, highest score first, at 
 test("a question naming a story that was not sent is dropped; fewer than three good ones saves nothing", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI({ questions: [q("l1"), q("l2"), q("not-sent"), q("l3", { answer: 7 })] });
-  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null);
   assert.equal(db.t.games.length, 0);
   assert.equal(r.drafted, null);
@@ -172,7 +172,7 @@ test("readQuiz drops bad questions, keeps at most five, and takes links from the
 
 test("a refusal saves nothing and is settled invalid with its reason", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const r = await draftLocalQuiz(db, { client: fakeAI(GOOD, { refusal: "no" }), now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(GOOD, { refusal: "no" }), now: NOW });
   assert.equal(r.failed, "read answer");
   assert.match(r.errors.join(" "), /refused/);
   assert.equal(db.t.games.length, 0);
@@ -182,10 +182,10 @@ test("a refusal saves nothing and is settled invalid with its reason", async () 
 test("a second run the same Mountain-time day asks Claude nothing and saves nothing", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
-  await draftLocalQuiz(db, { client: ai, now: NOW });
+  await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   const spentBefore = db.t.ai_spend.length;
   const later = NOW + 10 * 36e5; // 9 PM Mountain, 4 AM UTC the next day: still the same Mountain day
-  const again = await draftLocalQuiz(fakeDbFrom(db, later), { client: ai, now: later });
+  const again = await draftLocalQuiz(fakeDbFrom(db, later), { newsroomId: 1, client: ai, now: later });
   assert.equal(again.failed, null);
   assert.equal(again.already, db.t.games[0].id);
   assert.equal(ai.requests.length, 1);
@@ -197,9 +197,9 @@ test("a second run the same Mountain-time day asks Claude nothing and saves noth
 test("the next Mountain-time day drafts again", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
-  await draftLocalQuiz(db, { client: ai, now: NOW });
+  await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   const tomorrow = NOW + 14 * 36e5; // 1 AM Mountain the next day
-  const r = await draftLocalQuiz(fakeDbFrom(db, tomorrow), { client: ai, now: tomorrow });
+  const r = await draftLocalQuiz(fakeDbFrom(db, tomorrow), { newsroomId: 1, client: ai, now: tomorrow });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.ok(r.drafted);
   assert.equal(db.t.games.length, 2);
@@ -207,14 +207,14 @@ test("the next Mountain-time day drafts again", async () => {
 
 test("a fact-sheet quiz or a non-local quiz from today does not count as today's local quiz", async () => {
   const db = fakeDb({ stories: localSeed(), games: [{ id: 1, type: "quiz", status: "draft", payload: { questions: [] }, created_at: new Date(NOW - 36e5).toISOString() }] });
-  const r = await draftLocalQuiz(db, { client: fakeAI(), now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(), now: NOW });
   assert.ok(r.drafted);
 });
 
 test("a Guess the Neighborhood quiz from today does not count as today's Know Your City quiz", async () => {
   const neighborhood = { id: 1, type: "quiz", status: "draft", payload: { local: true, format: "neighborhood", questions: [] }, created_at: new Date(NOW - 36e5).toISOString() };
   const db = fakeDb({ stories: localSeed(), games: [neighborhood] });
-  const r = await draftLocalQuiz(db, { client: fakeAI(), now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(), now: NOW });
   assert.equal(r.already, null);
   assert.ok(r.drafted);
 });
@@ -222,7 +222,7 @@ test("a Guess the Neighborhood quiz from today does not count as today's Know Yo
 test("fewer than three local stories: Claude is not asked and nothing is booked", async () => {
   const db = fakeDb({ stories: [story("l1"), story("l2"), story("t1", { category: "top" })] });
   const ai = fakeAI();
-  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null);
   assert.equal(ai.requests.length, 0);
   assert.equal(db.t.ai_spend.length, 0);
@@ -232,7 +232,7 @@ test("fewer than three local stories: Claude is not asked and nothing is booked"
 test("over the $10 cap (fact sheets included): no call is made, the booking is cancelled, and it says so", async () => {
   const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 9.99, cost_usd: 9.999, outcome: "written" }] });
   const ai = fakeAI();
-  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(ai.requests.length, 0);
   assert.equal(db.t.games.length, 0);
   assert.ok(r.capped);
@@ -247,7 +247,7 @@ test("the booking is written before Claude is asked, at the worst case", async (
   const ai = fakeAI();
   const create = ai.messages.create;
   ai.messages.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
-  await draftLocalQuiz(db, { client: ai, now: NOW });
+  await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(bookedFirst, true);
   assert.ok(quizWorstCaseCost(localSeed()) > costOf({ input_tokens: 1200, output_tokens: 900 }));
   assert.ok(quizWorstCaseCost(localSeed()) < MONTHLY_CAP_USD);
@@ -256,13 +256,13 @@ test("the booking is written before Claude is asked, at the worst case", async (
 test("a refused call is not charged and fails the run; a dropped call keeps its worst case", async () => {
   const refused = fakeDb({ stories: localSeed() });
   const err = new Anthropic.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
-  const r = await draftLocalQuiz(refused, { client: fakeAI(GOOD, { throws: err }), now: NOW });
+  const r = await draftLocalQuiz(refused, { newsroomId: 1, client: fakeAI(GOOD, { throws: err }), now: NOW });
   assert.equal(r.failed, "ask Claude");
   assert.equal(refused.t.ai_spend[0].outcome, "api_error");
   assert.equal(refused.t.ai_spend[0].cost_usd, 0);
 
   const dropped = fakeDb({ stories: localSeed() });
-  const d = await draftLocalQuiz(dropped, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
+  const d = await draftLocalQuiz(dropped, { newsroomId: 1, client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
   assert.equal(d.failed, "ask Claude");
   assert.equal(dropped.t.ai_spend[0].outcome, "no_answer");
   assert.equal(dropped.t.ai_spend[0].cost_usd, undefined);
@@ -272,7 +272,7 @@ test("a refused call is not charged and fails the run; a dropped call keeps its 
 test("an answer that is not JSON, or was cut off, saves nothing and fails", async () => {
   for (const [answer, stop] of [["not json", "stop"], [GOOD, "length"]]) {
     const db = fakeDb({ stories: localSeed() });
-    const r = await draftLocalQuiz(db, { client: fakeAI(answer, { stop }), now: NOW });
+    const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(answer, { stop }), now: NOW });
     assert.equal(r.failed, "read answer");
     assert.equal(db.t.games.length, 0);
     assert.equal(db.t.ai_spend[0].outcome, "invalid");
@@ -282,7 +282,7 @@ test("an answer that is not JSON, or was cut off, saves nothing and fails", asyn
 test("a save that does not stick fails the run, never a success line", async () => {
   for (const fail of [{ "games:insert": true }, { "games:insert-lost": true }]) {
     const db = fakeDb({ stories: localSeed() }, { fail });
-    const r = await draftLocalQuiz(db, { client: fakeAI(), now: NOW });
+    const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(), now: NOW });
     assert.equal(r.failed, "save quiz");
     assert.equal(r.drafted, null);
     assert.equal(db.t.ai_spend[0].outcome, "write_failed");
@@ -293,22 +293,22 @@ test("a save that does not stick fails the run, never a success line", async () 
 test("a failed read or booking stops the run before Claude, saying so", async () => {
   for (const [fail, step] of [[{ "games:select": true }, "read today's quiz"], [{ "stories:select": true }, "read stories"], [{ "ai_spend:insert": true }, "book spend"]]) {
     const ai = fakeAI();
-    const r = await draftLocalQuiz(fakeDb({ stories: localSeed() }, { fail }), { client: ai, now: NOW });
+    const r = await draftLocalQuiz(fakeDb({ stories: localSeed() }, { fail }), { newsroomId: 1, client: ai, now: NOW });
     assert.equal(r.failed, step);
     assert.equal(ai.requests.length, 0);
   }
 });
 
 test("no key or no database: the step is off and calls nothing", async () => {
-  assert.equal((await draftLocalQuiz(null, { client: fakeAI() })).off, "no database (dry run)");
-  const r = await draftLocalQuiz(fakeDb(), { client: null });
+  assert.equal((await draftLocalQuiz(null, { newsroomId: 1, client: fakeAI() })).off, "no database (dry run)");
+  const r = await draftLocalQuiz(fakeDb(), { newsroomId: 1, client: null });
   assert.equal(r.off, "no ANTHROPIC_API_KEY is set");
   assert.equal(quizReportLine(r), "Local quiz: not run (no ANTHROPIC_API_KEY is set).");
 });
 
 test("nothing returned or reported carries story text or the AI's questions", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const r = await draftLocalQuiz(db, { client: fakeAI(), now: NOW });
+  const r = await draftLocalQuiz(db, { newsroomId: 1, client: fakeAI(), now: NOW });
   const out = JSON.stringify(r) + quizReportLine(r);
   assert.ok(!out.includes(SECRET));
   assert.ok(!out.includes("About l1"));
@@ -331,4 +331,44 @@ function fakeDbFrom(db, now) {
 test("localStories never returns a hidden story (PP-56)", async () => {
   const db = fakeDb({ stories: [story("shown", { attention: 10 }), story("gone", { attention: 99 })].map((s) => (s.guid === "gone" ? { ...s, hidden_at: "2026-12-08T09:00:00Z" } : s)) });
   assert.deepEqual((await localStories(db, NOW)).map((s) => s.guid), ["shown"]);
+});
+
+test("two newsrooms: each gets its own draft, a second run the same day adds none, and each pays from its own budget (PP-137)", async () => {
+  const db = fakeDb({ stories: localSeed() });
+  const ai = fakeAI();
+  const one = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
+  const two = await draftLocalQuiz(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.equal(one.failed, null, one.errors.join("; "));
+  assert.equal(two.failed, null, two.errors.join("; "));
+  assert.ok(one.drafted && two.drafted, "both newsrooms drafted");
+  assert.notEqual(one.drafted.id, two.drafted.id);
+  assert.deepEqual(db.t.games.map((g) => g.newsroom_id).sort(), [1, 2], "each draft names its own newsroom");
+  const calls = ai.requests.length;
+  const again = await draftLocalQuiz(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.ok(again.already, "newsroom 2 already has today's");
+  assert.equal(ai.requests.length, calls, "no new call");
+  assert.equal(db.t.games.length, 2, "a second run adds none");
+  assert.deepEqual([...new Set(db.t.ai_spend.map((r) => r.newsroom_id))].sort(), [1, 2], "each newsroom's call is booked to its own budget");
+});
+
+test("a run that names no newsroom fails and saves nothing (PP-137)", async () => {
+  const db = fakeDb({ stories: localSeed() });
+  const ai = fakeAI();
+  const r = await draftLocalQuiz(db, { client: ai, now: NOW });
+  assert.ok(r.failed);
+  assert.match(r.errors.join(" "), /no newsroom was named/);
+  assert.equal(ai.requests.length, 0);
+  assert.equal(db.t.games.length + db.t.ai_spend.length, 0);
+});
+
+test("one newsroom at its cap does not stop another's draft (PP-137)", async () => {
+  const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", outcome: "written", cost_usd: 10.5, reserved_usd: 10.5 }] });
+  const ai = fakeAI();
+  const capped = await draftLocalQuiz(db, { newsroomId: 1, client: ai, now: NOW });
+  assert.ok(capped.capped);
+  assert.equal(ai.requests.length, 0);
+  const other = await draftLocalQuiz(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.equal(other.failed, null, other.errors.join("; "));
+  assert.ok(other.drafted);
+  assert.equal(db.t.games.find((g) => g.id === other.drafted.id).newsroom_id, 2);
 });

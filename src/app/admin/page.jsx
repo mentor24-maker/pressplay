@@ -81,7 +81,7 @@ export default async function AdminDashboard() {
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase, newsroomId) : null,
-    role === "admin" ? readDrafterRuns(supabase) : null,
+    role === "admin" ? readDrafterRuns(supabase, newsroomId) : null,
     role === "admin" ? readLastRun(supabase) : null,
     publicGamePages(supabase),
     role === "admin" ? readTables(supabase) : null,

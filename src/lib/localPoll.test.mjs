@@ -93,7 +93,7 @@ function fakeAI(answer = GOOD, { usage = { input_tokens: 400, output_tokens: 300
 test("a run saves one draft poll on the top Local story, its link taken from the database", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI({ ...GOOD, url: "https://evil.example/" });
-  const r = await draftLocalPoll(db, { client: ai, now: NOW });
+  const r = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(db.t.games.length, 1);
   const [g] = db.t.games;
@@ -133,7 +133,7 @@ test("the story picked: Local, last 48 hours, highest score, ties to the newest"
 test("no Local story in the last 48 hours: nothing is asked, booked or written, and it says so", async () => {
   const db = fakeDb({ stories: [story("old", { hoursAgo: 50 }), story("t1", { category: "top" })] });
   const ai = fakeAI();
-  const r = await draftLocalPoll(db, { client: ai, now: NOW });
+  const r = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null);
   assert.equal(r.noStory, true);
   assert.equal(ai.requests.length, 0);
@@ -145,8 +145,8 @@ test("no Local story in the last 48 hours: nothing is asked, booked or written, 
 test("a second run on the same story asks Claude nothing and saves nothing", async () => {
   const db = fakeDb({ stories: localSeed() });
   const ai = fakeAI();
-  await draftLocalPoll(db, { client: ai, now: NOW });
-  const again = await draftLocalPoll(db, { client: ai, now: NOW + 36e5 });
+  await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
+  const again = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW + 36e5 });
   assert.equal(again.failed, null);
   assert.equal(again.already, db.t.games[0].id);
   assert.equal(ai.requests.length, 1);
@@ -161,7 +161,7 @@ test("a quiz on the same story, or a poll on another story, does not count as th
     { id: 1, story_id: seed[0].id, type: "quiz", status: "draft", payload: {} },
     { id: 2, story_id: seed[1].id, type: "poll", status: "draft", payload: {} },
   ] });
-  const r = await draftLocalPoll(db, { client: fakeAI(), now: NOW });
+  const r = await draftLocalPoll(db, { newsroomId: 1, client: fakeAI(), now: NOW });
   assert.ok(r.drafted, r.errors.join("; "));
 });
 
@@ -183,7 +183,7 @@ test("readPoll refuses fewer than 3, more than 4, blank or repeated choices, and
 test("a refused answer saves nothing, settles the spend as invalid, and says why", async () => {
   for (const choices of [["A", "B"], ["A", "B", "C", "D", "E"], ["A", "", "C"], ["A", "B", "a"]]) {
     const db = fakeDb({ stories: localSeed() });
-    const r = await draftLocalPoll(db, { client: fakeAI({ question: "Q?", choices }), now: NOW });
+    const r = await draftLocalPoll(db, { newsroomId: 1, client: fakeAI({ question: "Q?", choices }), now: NOW });
     assert.equal(db.t.games.length, 0);
     assert.equal(r.drafted, null);
     assert.ok(r.refused);
@@ -203,7 +203,7 @@ test("the prompt carries every neutrality rule", () => {
 test("over the $10 cap (fact sheets included): no call is made, the booking is cancelled, and it says so", async () => {
   const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }] });
   const ai = fakeAI();
-  const r = await draftLocalPoll(db, { client: ai, now: NOW });
+  const r = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(ai.requests.length, 0);
   assert.equal(db.t.games.length, 0);
   assert.ok(r.capped);
@@ -218,7 +218,7 @@ test("the booking is written before Claude is asked, at the worst case", async (
   const ai = fakeAI();
   const create = ai.messages.create;
   ai.messages.create = (p, o) => { bookedFirst = db.t.ai_spend.length === 1 && db.t.ai_spend[0].outcome === "booked"; return create(p, o); };
-  await draftLocalPoll(db, { client: ai, now: NOW });
+  await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(bookedFirst, true);
   assert.ok(pollWorstCaseCost(localSeed()[0]) > costOf({ input_tokens: 400, output_tokens: 300 }));
   assert.ok(pollWorstCaseCost(localSeed()[0]) < 1);
@@ -227,13 +227,13 @@ test("the booking is written before Claude is asked, at the worst case", async (
 test("a refused call is not charged and fails the run; a dropped call keeps its worst case", async () => {
   const refused = fakeDb({ stories: localSeed() });
   const err = new Anthropic.APIError(529, { message: "overloaded" }, "overloaded", new Headers());
-  const r = await draftLocalPoll(refused, { client: fakeAI(GOOD, { throws: err }), now: NOW });
+  const r = await draftLocalPoll(refused, { newsroomId: 1, client: fakeAI(GOOD, { throws: err }), now: NOW });
   assert.equal(r.failed, "ask Claude");
   assert.equal(refused.t.ai_spend[0].outcome, "api_error");
   assert.equal(refused.t.ai_spend[0].cost_usd, 0);
 
   const dropped = fakeDb({ stories: localSeed() });
-  const d = await draftLocalPoll(dropped, { client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
+  const d = await draftLocalPoll(dropped, { newsroomId: 1, client: fakeAI(GOOD, { throws: new Error("socket hang up") }), now: NOW });
   assert.equal(d.failed, "ask Claude");
   assert.equal(dropped.t.ai_spend[0].outcome, "no_answer");
   assert.equal(dropped.t.ai_spend[0].cost_usd, undefined);
@@ -243,7 +243,7 @@ test("a refused call is not charged and fails the run; a dropped call keeps its 
 test("an answer that is not JSON, or was cut off, saves nothing and fails", async () => {
   for (const [answer, stop] of [["not json", "stop"], [GOOD, "length"]]) {
     const db = fakeDb({ stories: localSeed() });
-    const r = await draftLocalPoll(db, { client: fakeAI(answer, { stop }), now: NOW });
+    const r = await draftLocalPoll(db, { newsroomId: 1, client: fakeAI(answer, { stop }), now: NOW });
     assert.equal(r.failed, "read answer");
     assert.equal(db.t.games.length, 0);
     assert.equal(db.t.ai_spend[0].outcome, "invalid");
@@ -253,7 +253,7 @@ test("an answer that is not JSON, or was cut off, saves nothing and fails", asyn
 test("a save that does not stick fails the run, never a success line", async () => {
   for (const fail of [{ "games:insert": true }, { "games:insert-lost": true }]) {
     const db = fakeDb({ stories: localSeed() }, { fail });
-    const r = await draftLocalPoll(db, { client: fakeAI(), now: NOW });
+    const r = await draftLocalPoll(db, { newsroomId: 1, client: fakeAI(), now: NOW });
     assert.equal(r.failed, "save poll");
     assert.equal(r.drafted, null);
     assert.equal(db.t.ai_spend[0].outcome, "write_failed");
@@ -265,22 +265,22 @@ test("a save that does not stick fails the run, never a success line", async () 
 test("a failed read or booking stops the run before Claude, saying so", async () => {
   for (const [fail, step] of [[{ "stories:select": true }, "read stories"], [{ "games:select": true }, "read existing poll"], [{ "ai_spend:insert": true }, "book spend"]]) {
     const ai = fakeAI();
-    const r = await draftLocalPoll(fakeDb({ stories: localSeed() }, { fail }), { client: ai, now: NOW });
+    const r = await draftLocalPoll(fakeDb({ stories: localSeed() }, { fail }), { newsroomId: 1, client: ai, now: NOW });
     assert.equal(r.failed, step);
     assert.equal(ai.requests.length, 0);
   }
 });
 
 test("no key or no database: the step is off and calls nothing", async () => {
-  assert.equal((await draftLocalPoll(null, { client: fakeAI() })).off, "no database (dry run)");
-  const r = await draftLocalPoll(fakeDb(), { client: null });
+  assert.equal((await draftLocalPoll(null, { newsroomId: 1, client: fakeAI() })).off, "no database (dry run)");
+  const r = await draftLocalPoll(fakeDb(), { newsroomId: 1, client: null });
   assert.equal(r.off, "no ANTHROPIC_API_KEY is set");
   assert.equal(pollReportLine(r), "Local poll: not run (no ANTHROPIC_API_KEY is set).");
 });
 
 test("nothing returned or reported carries story text or the AI's poll", async () => {
   const db = fakeDb({ stories: localSeed() });
-  const r = await draftLocalPoll(db, { client: fakeAI(), now: NOW });
+  const r = await draftLocalPoll(db, { newsroomId: 1, client: fakeAI(), now: NOW });
   const out = JSON.stringify(r) + pollReportLine(r);
   assert.ok(!out.includes(SECRET));
   assert.ok(!out.includes("QUESTION-TEXT"));
@@ -301,8 +301,36 @@ test("a booking that fails with an empty or missing message still stops the call
       db.from = (table) => { const b = run(table); if (table !== "ai_spend") return b; const ins = b.insert; b.insert = (rows) => { const q = ins(rows); const sel = q.select.bind(q); q.select = (...a) => { const p = sel(...a); return { then: (ok, no) => p.then((r) => ok(r.error ? { data: null, error: {} } : r), no) }; }; return q; }; return b; };
     }
     const ai = fakeAI();
-    const r = await draftLocalPoll(db, { client: ai, now: NOW });
+    const r = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
     assert.equal(ai.requests.length, 0);
     assert.match(r.failed, /book spend/);
   }
+});
+
+test("two newsrooms: each gets its own draft, a second run the same day adds none, and each pays from its own budget (PP-137)", async () => {
+  const db = fakeDb({ stories: localSeed() });
+  const ai = fakeAI();
+  const one = await draftLocalPoll(db, { newsroomId: 1, client: ai, now: NOW });
+  const two = await draftLocalPoll(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.equal(one.failed, null, one.errors.join("; "));
+  assert.equal(two.failed, null, two.errors.join("; "));
+  assert.ok(one.drafted && two.drafted, "both newsrooms drafted");
+  assert.notEqual(one.drafted.id, two.drafted.id);
+  assert.deepEqual(db.t.games.map((g) => g.newsroom_id).sort(), [1, 2], "each draft names its own newsroom");
+  const calls = ai.requests.length;
+  const again = await draftLocalPoll(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.ok(again.already, "newsroom 2 already has today's");
+  assert.equal(ai.requests.length, calls, "no new call");
+  assert.equal(db.t.games.length, 2, "a second run adds none");
+  assert.deepEqual([...new Set(db.t.ai_spend.map((r) => r.newsroom_id))].sort(), [1, 2], "each newsroom's call is booked to its own budget");
+});
+
+test("a run that names no newsroom fails and saves nothing (PP-137)", async () => {
+  const db = fakeDb({ stories: localSeed() });
+  const ai = fakeAI();
+  const r = await draftLocalPoll(db, { client: ai, now: NOW });
+  assert.ok(r.failed);
+  assert.match(r.errors.join(" "), /no newsroom was named/);
+  assert.equal(ai.requests.length, 0);
+  assert.equal(db.t.games.length + db.t.ai_spend.length, 0);
 });
