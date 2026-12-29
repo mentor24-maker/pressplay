@@ -25,3 +25,12 @@ dashboard and the bonus cannot disagree. The addresses `/dashboard`,
 `/leaderboard` and `/how-points-work` are now reserved so a page built in the
 admin cannot take them. Nothing changes in the live database and nothing is
 worth a different number of points.
+
+Review round 1 fixes: a player with no answers and no points now sees only the
+welcome, with no cards of zeros. "Today's games" reads each kind of game on its own,
+so many newer games of one kind can no longer hide a live game of another. The
+streak note only says "play today to keep it going" when you have not played today.
+A prediction that staff retired before recording its result is no longer listed as
+waiting, since it could never get one. And the highest level is now saved even when
+a payment fails part way, and on a re-run that pays nobody new, so a later correction
+cannot make a player lose a level they had reached.

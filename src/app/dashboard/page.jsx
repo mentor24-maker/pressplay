@@ -15,7 +15,7 @@ import RetryButton from "./RetryButton";
 
 export const dynamic = "force-dynamic";
 
-const RESULT_WORDS = { right: "Right", wrong: "Not this time", waiting: "Waiting for the result" };
+const RESULT_WORDS = { right: "Right", wrong: "Not this time", waiting: "Waiting for the result", closed: "Closed without a result" };
 const STATE_WORDS = { played: "Played", todo: "Not played yet", none: "Nothing to play right now" };
 const points = (n) => `${n.toLocaleString("en-US")} ${Math.abs(n) === 1 ? "point" : "points"}`;
 const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
@@ -61,12 +61,13 @@ export default async function Dashboard() {
 
   const p = result.progress;
   const level = p.level;
+  const brandNew = !p.hasAnswers && p.total === 0; // nothing to total yet: the welcome says what to do, not a row of zeros
   return (
     <main className="wrap dash">
       <h1>{p.name ? `${p.name}’s dashboard` : "My dashboard"}</h1>
       <p className="sub">Your points, level and streak. Everything here counts from the games you play on this site.</p>
 
-      {!p.hasAnswers && (
+      {brandNew && (
         <section className="dash-card dash-welcome" aria-labelledby="dash-first">
           <h2 id="dash-first">Welcome. Here is where to start.</h2>
           <p>You have not answered anything yet. Play one round and your points, level and streak start here.</p>
@@ -74,6 +75,7 @@ export default async function Dashboard() {
         </section>
       )}
 
+      {!brandNew && (
       <div className="dash-grid">
         <section className="dash-card" aria-labelledby="dash-points">
           <h2 id="dash-points">Points</h2>
@@ -101,9 +103,10 @@ export default async function Dashboard() {
         <section className="dash-card" aria-labelledby="dash-streak">
           <h2 id="dash-streak">Streak</h2>
           <p className="dash-big">{days(p.streak.current)}</p>
-          <p className="dash-note">Longest so far: {days(p.streak.longest)}. {p.streak.current > 0 ? "Play today to keep it going." : "Finish a round to start one."}</p>
+          <p className="dash-note">Longest so far: {days(p.streak.longest)}. {p.streak.current === 0 ? "Finish a round to start one." : p.streak.playedToday ? "You have played today. Come back tomorrow to keep it going." : "Play today to keep it going."}</p>
         </section>
       </div>
+      )}
 
       <section className="dash-section" aria-labelledby="dash-today">
         <h2 id="dash-today">Today’s games</h2>

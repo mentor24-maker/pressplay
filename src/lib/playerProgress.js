@@ -21,7 +21,9 @@ import { publicPrediction, outcomeOf, todayMountain } from "./whatHappensNext.js
 
 const PAGE = 1000;
 const CHUNK = 100;
-const RECENT_GAMES = 40;
+// How many of each type's newest published games each game's own page reads (RECENT in dailyNewsQuiz.js, knowYourCity.js,
+// factFictionSatire.js and whatHappensNext.js), so the dashboard looks at exactly the games the pages do.
+const READ_PER_TYPE = [["quiz", 30], ["satire", 30], ["predict", 40]];
 export const RECENT_ANSWERS = 5;
 export const WAITING_SHOWN = 10;
 
@@ -39,13 +41,14 @@ const dayBefore = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - 86400000).t
 /**
  * The player's streak from their streak days ("YYYY-MM-DD", Mountain time, repeats allowed): { current, longest }.
  * A streak is alive while it reaches today or yesterday (today's round is still to play); a whole missed day makes it 0.
+ * `playedToday` is true when the streak's last day is today itself (so "play today to keep it going" is only said otherwise).
  */
 export function streakSummary(runs, today) {
   const list = Array.isArray(runs) ? runs : [];
   const longest = list.reduce((max, run) => Math.max(max, run.length), 0);
   const last = list[list.length - 1];
   const alive = last && last.length > 0 && last[last.length - 1] >= dayBefore(today);
-  return { current: alive ? last.length : 0, longest };
+  return { current: alive ? last.length : 0, longest, playedToday: !!alive && last[last.length - 1] >= today };
 }
 
 /**
@@ -97,7 +100,7 @@ export function waitingPredictions({ games, answers, today }) {
   for (const a of [...(answers ?? [])].sort(newestFirst)) {
     const game = byId.get(a.game_id);
     if (!game || game.type !== "predict" || seen.has(game.id) || outcomeOf(game) !== null) continue;
-    if (game.status !== "published" && !(game.status === "retired" && game.published_at)) continue; // a draft will never pay
+    if (game.status !== "published") continue; // staff cannot record a result on a retired game or a draft, so it would wait forever
     const q = questionList(game, today)[0];
     if (!q || q.key !== a.question) continue;
     seen.add(game.id);
@@ -112,8 +115,8 @@ function newestFirst(a, b) {
 }
 
 /**
- * The last few answers, newest first: [{ game, question, choice, result }] where `result` is "right", "wrong" or "waiting"
- * (a prediction with no result yet), or null when the question has since been edited and can no longer be marked.
+ * The last few answers, newest first: [{ game, question, choice, result }] where `result` is "right", "wrong", "waiting"
+ * (a prediction with no result yet), "closed" (one retired before it had a result) or null when the question has since been edited and can no longer be marked.
  */
 export function recentAnswers({ games, answers, today, limit = RECENT_ANSWERS }) {
   const byId = new Map((games ?? []).map((g) => [g.id, g]));
@@ -126,7 +129,7 @@ export function recentAnswers({ games, answers, today, limit = RECENT_ANSWERS })
     const q = questionList(game, today).find((x) => x.key === a.question);
     const label = LABELS[kind] ?? "A game";
     if (!q) { out.push({ game: label, question: "A question that has since been rewritten", choice: "", result: null }); continue; }
-    const result = q.answer === null ? "waiting" : q.answer === a.choice ? "right" : "wrong";
+    const result = q.answer === null ? (game.status === "published" ? "waiting" : "closed") : q.answer === a.choice ? "right" : "wrong";
     out.push({ game: label, question: q.text, choice: q.options[a.choice] ?? "", result });
   }
   return out;
@@ -141,6 +144,19 @@ async function readAll(build) {
     rows.push(...(data ?? []));
     if (!data || data.length < PAGE) return { rows };
   }
+}
+
+/**
+ * The newest published games, each type read on its own with the limit its game page uses (one mixed list of the newest
+ * 40 would let many newer games of one kind hide a live game of another). Returns { data } or { error }.
+ */
+async function readCurrentGames(supabase) {
+  const lists = await Promise.all(READ_PER_TYPE.map(([type, limit]) =>
+    supabase.from("games").select("id,type,status,payload,published_at").eq("type", type).eq("status", "published")
+      .order("published_at", { ascending: false }).limit(limit)));
+  const failed = lists.find((l) => l.error);
+  if (failed) return { error: failed.error };
+  return { data: lists.flatMap((l) => l.data ?? []) };
 }
 
 /**
@@ -160,13 +176,13 @@ export async function loadProgress(supabase, playerId, { today = todayMountain()
       readAll(() => supabase.from("game_answers").select("id,game_id,question,choice,created_at").eq("player_id", playerId).order("id")),
       supabase.from("game_levels").select("id,name,min_points"),
       loadRules(supabase),
-      supabase.from("games").select("id,type,status,payload,published_at").eq("status", "published").in("type", ["quiz", "satire", "predict"]).order("published_at", { ascending: false }).limit(RECENT_GAMES),
+      readCurrentGames(supabase),
     ]);
     if (ledger.error) return { error: ledger.error };
     if (answers.error) return { error: answers.error };
     if (levels.error) return { error: levels.error.message };
     if (loaded.error) return { error: loaded.error };
-    if (current.error) return { error: current.error.message };
+    if (current.error) return { error: current.error.message || String(current.error) };
 
     const total = ledger.rows.reduce((sum, r) => sum + r.points, 0);
 

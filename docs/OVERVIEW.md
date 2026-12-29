@@ -696,8 +696,8 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   tables, and points that exist only in a browser are not copied to an account.
 - **The player dashboard (`/dashboard`, PP-128).** A registered player clicks their name in the header and
   sees their points, level (with a bar to the next one), current and longest streak, today's four games marked
-  played or not, the predictions still waiting for a result, and their last five answers. A player with no answers
-  sees a welcome that says what to play first. Signed out, it goes to sign-in and comes back. An account with no
+  played or not, the predictions still waiting for a result, and their last five answers. A player with no answers and no
+  points sees only a welcome that says what to play first (no cards of zeros). Signed out, it goes to sign-in and comes back. An account with no
   player profile (staff) gets a plain message, not an error. A failed read shows an error with a Retry button, never
   zeros. The page reads on the server (`loadProgress`, `src/lib/playerProgress.js`) for the signed-in player's own
   id only and takes no address or form input, so nobody can ask for another player's numbers; it is never cached and
@@ -707,9 +707,12 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   `src/lib/pointsEarned.js` returns them as `runs`): one that ended yesterday is still alive today, one that missed a
   whole Mountain-time day shows 0. **The highest level reached is saved** (`src/lib/playerLevel.js`): whenever points
   are added (live play and the daily catch-up through `awardPlayer`, a recorded or corrected prediction result through
-  `payPrediction`) the player's `top_level` is raised if their total has reached a higher level, and opening the
+  `payPrediction`) the player's `top_level` is raised if their total has reached a higher level. This is checked on
+  every run, also when a payment fails part way and when a re-run pays nobody new, and opening the
   dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
-  ladder or two writes at once can never lower it. No leaderboard, settings, badges or points history yet. The
+  ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
+  limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
+  be given a result). No leaderboard, settings, badges or points history yet. The
   addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.

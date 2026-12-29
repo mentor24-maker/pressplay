@@ -268,35 +268,39 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
       }
       if (dryRun) return { ok: true, added: awards.length, errors, byRule };
     }
+    // A player's highest level is kept once their total has reached it (PP-128). It is checked on every run, not only when
+    // this one added points, and also when saving fails part way: points saved before the failure (or by an earlier run
+    // that failed, which this run then skips) must still raise the level, since a later correction could lower the total.
+    // A failure here never undoes the points: the dashboard shows the higher of the saved level and the earned one.
+    const raiseLevel = async () => {
+      const raised = await raiseTopLevels(supabase, [playerId]);
+      if (raised.error) console.error(`A player's highest level was not saved: ${raised.error}`);
+    };
+    const stop = async (result) => { await raiseLevel(); return result; };
     let added = 0;
     for (let i = 0; i < awards.length; i += 500) {
       const saved = await saveAwards(supabase, awards.slice(i, i + 500));
-      if (saved.error) return { error: saved.error };
+      if (saved.error) return stop({ error: saved.error });
       added += saved.added;
     }
     // Staff may correct a result while this runs: read the results again and settle once more for any that changed, so
     // a player never keeps points for the old option (the last result recorded always ends up the one paid).
     for (let again = 0; again < 3 && used.size > 0; again += 1) {
       const latest = await supabase.from("games").select("id,type,status,payload,published_at").in("id", [...used.keys()]);
-      if (latest.error) return { error: `points were saved, but the results could not be read again to check them: ${latest.error.message}` };
+      if (latest.error) return stop({ error: `points were saved, but the results could not be read again to check them: ${latest.error.message}` });
       const changed = (latest.data ?? []).filter((g) => paysPrediction(g) && outcomeOf(g) !== used.get(g.id));
       if (changed.length === 0) break;
       for (const g of changed) used.set(g.id, outcomeOf(g));
       const more = await owedFor(changed);
-      if (more.error) return { error: more.error };
+      if (more.error) return stop({ error: more.error });
       errors.push(...more.errors);
       for (let i = 0; i < more.awards.length; i += 500) {
         const saved = await saveAwards(supabase, more.awards.slice(i, i + 500));
-        if (saved.error) return { error: saved.error };
+        if (saved.error) return stop({ error: saved.error });
         added += saved.added;
       }
     }
-    // A player's highest level is kept once their total has reached it (PP-128). A failure here never undoes the points
-    // saved above: the dashboard shows the higher of the saved level and the earned one, and the next award tries again.
-    if (added > 0) {
-      const raised = await raiseTopLevels(supabase, [playerId]);
-      if (raised.error) console.error(`A player's highest level was not saved: ${raised.error}`);
-    }
+    await raiseLevel();
     return { ok: true, added, errors, ...(byRule ? { byRule } : {}) };
   } catch (e) {
     return { error: e?.message || String(e) };

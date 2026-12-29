@@ -191,3 +191,4 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .dash-played,.dash-right{color:var(--teal-dark)}
 .dash-todo{color:var(--blue-deep)}
 .dash-wrong{color:#8A2B2B}
+.dash-closed{color:#5b6670}
