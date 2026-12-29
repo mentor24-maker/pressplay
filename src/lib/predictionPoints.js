@@ -22,11 +22,14 @@
  */
 import { loadRules, makeAward, saveAwards } from "./points.js";
 import { raiseTopLevels } from "./playerLevel.js";
+import { checkBadgesQuietly } from "./badges.js";
 import { outcomeOf, predictionKey, todayMountain } from "./whatHappensNext.js";
 
 const PAGE = 1000;
 const CHUNK = 500;
 const RULE = "correct_prediction";
+/** Most players whose badges are checked when a result is recorded; the daily catch-up covers the rest. */
+const BADGE_CHECKS_MAX = 200;
 
 /** Every row of a query, a page at a time (the database returns at most 1,000 at once). `build()` returns a fresh query each call. */
 async function readAll(build) {
@@ -129,6 +132,10 @@ export async function payPrediction(supabase, game, { staffId = null, now = Date
     const saved = await saveInChunks(supabase, awards);
     await raiseLevels();
     if (saved.error) return { error: saved.error };
+    // Players just paid may have reached a badge (PP-133). A failed check is logged and never changes the payment; the daily
+    // catch-up gives what was missed. A very long list is left to the catch-up too, so recording a result stays quick.
+    const paidPlayers = [...new Set(awards.filter((a) => a.points > 0).map((a) => a.player_id))].slice(0, BADGE_CHECKS_MAX);
+    for (const id of paidPlayers) await checkBadgesQuietly(supabase, id);
     return { ok: true, paid, takenBack };
   } catch (e) {
     return { error: e?.message || String(e) };

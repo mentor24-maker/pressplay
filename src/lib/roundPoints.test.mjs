@@ -172,6 +172,24 @@ test("a failed look never hides what an earlier look showed, and is tried again 
   assert.equal(calls, 3);
 });
 
+test("points paid first and a badge arriving on a later look is still seen, and the looking always ends (PP-133 review)", async () => {
+  const paid = { ok: true, registered: true, items: [{ rule: "finish_round", points: 5, paid: true }], badges: [] };
+  const late = { ...paid, badges: [{ key: "first_round", name: "First Round" }] };
+  const replies = [paid, paid, late];
+  const out = await lookUntil({ look: async () => replies.shift() ?? late, waiting: () => false, linger: (d) => !!d.registered, sleep: async () => {} });
+  assert.equal(out.data, late, "the badge saved after the points is picked up");
+  assert.equal(out.done, true);
+  // nothing ever arrives: it still stops after the limit (one look plus three more)
+  let calls = 0;
+  const none = await lookUntil({ look: async () => { calls += 1; return paid; }, waiting: () => false, linger: () => true, sleep: async () => {} });
+  assert.equal(none.done, true);
+  assert.equal(calls, 4);
+  // a visitor (nothing to linger for) is looked at once
+  calls = 0;
+  await lookUntil({ look: async () => { calls += 1; return paid; }, waiting: () => false, sleep: async () => {} });
+  assert.equal(calls, 1);
+});
+
 test("a level is announced only when this round's points took the player over it (review 4 and the earlier 5)", () => {
   const level = { id: 2, name: "Headline Reader", min_points: 50 };
   // 45 points, then a round paying 30: crossed 50 during the round, even when the page was reloaded partway (nothing was stored on arrival)

@@ -21,9 +21,10 @@ const answersFor = (n, rights = 5) => Array.from({ length: 5 }, (_, i) => ({
 
 /** An in-memory database: filters, ordering, paging, the add_point_events function and the run records. */
 function memDb({ answers = [], failRead = null, failRecord = false } = {}) {
-  const t = { game_answers: answers.map((a, i) => ({ id: i + 1, ...a })), games: [game], game_rules: RULES, point_events: [], drafter_runs: [] };
+  const t = { game_answers: answers.map((a, i) => ({ id: i + 1, ...a })), games: [game], game_rules: RULES, point_events: [], drafter_runs: [],
+    game_badges: [{ key: "first_round", name: "First Round", description: "", picture: "first-round", measure: "rounds_finished", target: 1, game: null, status: "active" }], player_badges: [] };
   const from = (table) => {
-    let rows = t[table]; let cols = "*"; let lim = Infinity; let range = null; let del = false; let ins = null;
+    let rows = t[table]; let cols = "*"; let lim = Infinity; let range = null; let del = false; let ins = null; let ups = null;
     const q = {
       select: (c) => { cols = String(c); return q; },
       eq: (k, v) => { rows = rows.filter((r) => r[k] === v); return q; },
@@ -37,8 +38,14 @@ function memDb({ answers = [], failRead = null, failRecord = false } = {}) {
       range: (a, b) => { range = [a, b]; return q; },
       insert: (row) => { ins = row; return q; },
       delete: () => { del = true; return q; },
+      upsert: (list) => { ups = list; return q; },
       then: (resolve) => {
         if (failRead && table === failRead) return resolve({ data: null, error: { message: `${table} is unreadable` } });
+        if (ups) {
+          const added = ups.filter((u) => !t[table].some((r) => r.player_id === u.player_id && r.badge_key === u.badge_key));
+          for (const u of added) t[table].push({ ...u, earned_at: "2026-12-29T00:00:00Z" });
+          return resolve({ data: added, error: null });
+        }
         if (ins) { if (failRecord) return resolve({ error: { message: "no insert" } }); t[table].push(ins); return resolve({ error: null }); }
         if (del) { t[table] = t[table].filter((r) => !rows.includes(r)); return resolve({ error: null }); }
         let out = range ? rows.slice(range[0], range[1] + 1) : rows.slice(0, lim);
@@ -310,4 +317,36 @@ test("readLastRun reads the newest record and reports a read failure", async () 
   db.t.drafter_runs.push({ drafter: CATCH_UP_NAME, ran_at: "2026-12-26T07:30:00Z", outcome: "ok", summary: "old" }, { drafter: CATCH_UP_NAME, ran_at: "2026-12-27T07:30:00Z", outcome: "ok", summary: "new" }, { drafter: "local-quiz", ran_at: "2026-12-28T07:30:00Z", outcome: "ok", summary: "other" });
   assert.equal((await readLastRun(db)).row.summary, "new");
   assert.ok((await readLastRun(memDb({ failRead: "drafter_runs" }))).error);
+});
+
+test("the catch-up gives missed badges, reports how many, and gives none on a second run", async () => {
+  const db = memDb({ answers: answersFor(1) });
+  const first = await runCatchUp(db);
+  assert.equal(first.badges, 1);
+  assert.equal(db.t.player_badges.length, 1);
+  assert.match(reportLine(first), /, gave 1 badge\b/);
+  const second = await runCatchUp(db);
+  assert.equal(second.badges, 0);
+  assert.match(reportLine(second), /, gave 0 badges/);
+});
+
+test("report-only catch-up writes no badge and says how many it would give", async () => {
+  const db = memDb({ answers: answersFor(1) });
+  const r = await runCatchUp(db, { report: true });
+  assert.equal(r.badges, 1);
+  assert.equal(db.t.player_badges.length, 0);
+  assert.equal(db.t.point_events.length, 0);
+  assert.match(reportLine(r, { report: true }), /, would give 1 badge\b/);
+});
+
+test("a failed badge check never fails the run or the points, and the run says so", async () => {
+  const db = memDb({ answers: answersFor(1) });
+  db.t.game_badges = null; // the badge table cannot be read
+  const quiet = console.error; console.error = () => {};
+  let r;
+  try { r = await runCatchUp(db); } finally { console.error = quiet; }
+  assert.equal(r.ok, true);
+  assert.equal(points(db), 75, "50 for five right answers, 5 for finishing, 20 for a perfect round");
+  assert.equal(r.badgeFailures, 1);
+  assert.match(reportLine(r), /1 badge check failed/);
 });

@@ -20,6 +20,7 @@ export const dynamic = "force-dynamic";
 const RESULT_WORDS = { right: "Right", wrong: "Not this time", waiting: "Waiting for the result", closed: "Closed without a result" };
 const STATE_WORDS = { played: "Played", todo: "Not played yet", none: "Nothing to play right now" };
 const points = (n) => `${n.toLocaleString("en-US")} ${Math.abs(n) === 1 ? "point" : "points"}`;
+const earnedOn = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: "America/Denver", month: "long", day: "numeric", year: "numeric" }); };
 const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 
 function Trouble({ children }) {
@@ -151,6 +152,51 @@ export default async function Dashboard() {
           </>
         )}
       </section>}
+
+      <section className="dash-section" aria-labelledby="dash-badges">
+        <h2 id="dash-badges">Badges</h2>
+        {p.badges.error ? (
+          <p className="dash-note" role="alert">Your badges could not be read just now. Reload the page to try again. Badges you have earned are kept.</p>
+        ) : (
+          <>
+            {p.badges.earned.length === 0 ? (
+              <p className="dash-note">No badges yet. Finish a round to earn your first.</p>
+            ) : (
+              <ul className="badge-grid" aria-label="Badges you have earned">
+                {p.badges.earned.map((b) => (
+                  <li key={b.key}>
+                    {b.picture && <img src={`/badges/${b.picture}.svg`} alt={`${b.name} badge`} width="56" height="56" />}
+                    <span><strong>{b.name}</strong><br /><span className="dash-note">{b.description}</span><br /><span className="dash-note">Earned {earnedOn(b.earnedAt)}</span></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {p.badges.toGo.length > 0 && (
+              <>
+                <h3 className="dash-note" style={{ marginTop: 16 }}>Still to earn</h3>
+                <ul className="badge-grid" aria-label="Badges still to earn">
+                  {p.badges.toGo.map((b) => (
+                    <li key={b.key} className="badge-locked">
+                      {b.picture && <img src={`/badges/${b.picture}.svg`} alt={`${b.name} badge, not earned yet`} width="56" height="56" />}
+                      <span>
+                        <strong>{b.name}</strong><br /><span className="dash-note">{b.description}</span>
+                        {b.value !== null && (
+                          <>
+                            <span className="dash-bar" role="progressbar" aria-valuemin={0} aria-valuemax={b.target} aria-valuenow={b.value} aria-label={`${b.name}: ${b.value} of ${b.target}`}>
+                              <span style={{ width: `${Math.round((b.value / b.target) * 100)}%` }} />
+                            </span>
+                            <span className="dash-note">{b.value.toLocaleString("en-US")} of {b.target.toLocaleString("en-US")}</span>
+                          </>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </section>
 
       <section className="dash-section" aria-labelledby="dash-today">
         <h2 id="dash-today">Today’s games</h2>

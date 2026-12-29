@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
-import { chipFor, endOfRound, levelMoment, lookUntil, readToldLevel, saveToldLevel } from "@/lib/roundView";
+import { badgeMoment, chipFor, endOfRound, levelMoment, lookUntil, readToldBadges, readToldLevel, saveToldBadges, saveToldLevel } from "@/lib/roundView";
 
 /** One look at the round: the reply, or null when it could not be had (nothing is shown then, never a guess). */
 export async function lookAtRound(gameId) {
@@ -24,7 +24,7 @@ export async function lookAtRound(gameId) {
 const SOON = "We could not show your points just now. If you are signed in, they will show on your dashboard shortly.";
 
 /** Looks, and looks again while `waiting(data)` says an award has not arrived (or a look failed), up to a few times; looks afresh when the sign-in changes. */
-function useLooks(gameId, waiting, enabled) {
+function useLooks(gameId, waiting, enabled, linger) {
   const [state, setState] = useState({ data: null, done: !enabled });
   const [signIn, setSignIn] = useState(0);
   useEffect(() => {
@@ -37,7 +37,7 @@ function useLooks(gameId, waiting, enabled) {
     let live = true;
     setState((s) => ({ data: s.data, done: false }));
     lookUntil({
-      look: () => lookAtRound(gameId), waiting, alive: () => live,
+      look: () => lookAtRound(gameId), waiting, linger, alive: () => live,
       onLook: ({ data, done }) => setState((s) => ({ data: data ?? s.data, done })),
     });
     return () => { live = false; };
@@ -64,13 +64,19 @@ export function QuestionPoints({ gameId, question, status }) {
 
 /** Under the score at the end of a round: what it earned (or would have), and a new level. `outcomes` is what each answer's reply said, [{ key, status }]. */
 export function RoundPoints({ gameId, outcomes }) {
-  const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"));
+  const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"), (d) => !!d?.registered);
   const [level, setLevel] = useState(null);
+  const [badges, setBadges] = useState([]);
   const end = endOfRound(data, outcomes);
   useEffect(() => {
     if (end.kind !== "earned" || !data?.player) return;
     const { announce, store } = levelMoment(readToldLevel(window.localStorage, data.player), data.level, data.points, data.paid);
     if (announce) { setLevel(announce); saveToldLevel(window.localStorage, data.player, store); }
+  }, [data, end.kind]);
+  useEffect(() => {
+    if (end.kind !== "earned" || !data?.player) return;
+    const { announce, store } = badgeMoment(readToldBadges(window.localStorage, data.player), data.badges);
+    if (announce.length) { setBadges((now) => [...now, ...announce.filter((b) => !now.some((n) => n.key === b.key))]); saveToldBadges(window.localStorage, data.player, store); }
   }, [data, end.kind]);
   return (
     <div className="points-end" role="status" aria-live="polite">
@@ -91,6 +97,17 @@ export function RoundPoints({ gameId, outcomes }) {
           <ul>{end.lines.map((l) => <li key={l.label}>{l.label}: {l.points.toLocaleString("en-US")}</li>)}</ul>
           <p><Link className="btn" href="/register">Register free to keep your points</Link></p>
         </>
+      )}
+      {badges.length > 0 && (
+        <div className="badge-new">
+          {badges.map((b) => (
+            <p key={b.key} className="levelup">
+              {b.picture && <img className="badge-pic" src={`/badges/${b.picture}.svg`} alt={`${b.name} badge`} width="48" height="48" />}
+              <strong>New badge: {b.name}!</strong> {b.description}
+            </p>
+          ))}
+          <p><Link href="/dashboard">See all your badges</Link></p>
+        </div>
       )}
       {level && <p className="levelup"><strong>New level: {level.name}!</strong> You reached it with this round.</p>}
     </div>
