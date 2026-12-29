@@ -7,17 +7,20 @@
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { lessonClient } from "../src/lib/gameLessons.js";
-import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
+import { newsroomFromArgs } from "../src/lib/newsrooms.js";
 import { draftDailyNewsQuiz, quizReportLine } from "../src/lib/dailyNewsQuiz.js";
 
+let newsroomId;
+try { newsroomId = newsroomFromArgs(process.argv); } catch (e) { console.error(e.message); process.exit(2); }
+console.log(`Newsroom ${newsroomId}${process.argv.some((a) => a.startsWith("--newsroom")) ? "" : " (the first newsroom, since --newsroom was left out)"}`);
 const supabase = supabaseAdmin();
 if (!supabase) {
   console.log("No Supabase env vars found: nothing to read. Copy .env.example to .env.local.");
   process.exit(0);
 }
 
-const { client } = await lessonClient(supabase, FIRST_NEWSROOM, "daily-news-quiz"); // follows the first newsroom's lessons: every drafted game is its own until PP-127
-const r = await draftDailyNewsQuiz(supabase, { client });
+const { client } = await lessonClient(supabase, newsroomId, "daily-news-quiz");
+const r = await draftDailyNewsQuiz(supabase, { client, newsroomId });
 console.log(quizReportLine(r));
 r.errors.forEach((e) => console.log("  ×", e));
 process.exit(r.failed ? 1 : 0);

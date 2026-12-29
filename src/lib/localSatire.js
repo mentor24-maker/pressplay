@@ -43,7 +43,7 @@
  */
 import { MODEL, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
-import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
+import { needNewsroom } from "./newsrooms.js"; // each newsroom drafts its own games and pays from its own budget (PP-137)
 import { LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
 import { TONE_RULE } from "./gameTone.js";
 
@@ -148,11 +148,12 @@ export function readSatire(answer, stories) {
 }
 
 /** The local satire round already created today (Mountain time), or null. */
-export async function todaysLocalSatire(supabase, now = Date.now()) {
+export async function todaysLocalSatire(supabase, newsroomId, now = Date.now()) {
   // A Mountain-time day is at most 25 hours long, so 48 hours back covers it.
   const since = new Date(now - 48 * 36e5).toISOString();
   const { data, error } = await supabase.from("games")
     .select("id,payload,created_at")
+    .eq("newsroom_id", needNewsroom(newsroomId))
     .eq("type", GAME_TYPE)
     .gte("created_at", since)
     .order("id", { ascending: false });
@@ -179,11 +180,12 @@ function askModel(client, stories, signal) {
  * - capped: null, or { month, spent, cap } when the cap stopped it
  * - failed: the name of the step that did not work, else null
  */
-export async function draftLocalSatire(supabase, { client = aiClient(), now = Date.now(), dryRun = false, callLimitMs = CALL_LIMIT_MS } = {}) {
+export async function draftLocalSatire(supabase, { client = aiClient(), newsroomId, now = Date.now(), dryRun = false, callLimitMs = CALL_LIMIT_MS } = {}) {
   const res = { off: null, dryRun, already: null, stories: 0, drafted: null, proposed: null, notDrafted: null, dropped: 0, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local satire (${step}): ${message}`); res.failed = res.failed || step; return res; };
+  try { needNewsroom(newsroomId); } catch (err) { return fail("name the newsroom", err.message); }
   const readSpend = async () => {
-    try { res.spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now); } catch (err) { fail("read spend", err.message); }
+    try { res.spent = await spentThisMonth(supabase, newsroomId, now); } catch (err) { fail("read spend", err.message); }
     return res;
   };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
@@ -191,7 +193,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
 
   // 1. One a day.
   try {
-    const today = await todaysLocalSatire(supabase, now);
+    const today = await todaysLocalSatire(supabase, newsroomId, now);
     if (today) { res.already = today.id; return readSpend(); }
   } catch (err) {
     return fail("read today's round", err.message);
@@ -213,7 +215,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
   // 3. Book the worst case, then read the month back with the booking in it.
   const sent = stories.map((s) => s.guid);
   const booking = { month: monthOf(now), purpose: SPEND_PURPOSE, event_key: null, story_set: storySet(sent), story_guids: [...sent].sort(), model: MODEL, reserved_usd: satireWorstCaseCost(stories), outcome: "booked" };
-  const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
+  const booked = await bookSpend(supabase, newsroomId, booking);
   if (booked.error) return fail("book spend", booked.error);
   const settle = async (patch) => {
     const problem = await settleSpend(supabase, booked.id, patch);
@@ -222,7 +224,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
 
   let spent;
   try {
-    spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
+    spent = await spentThisMonth(supabase, newsroomId, now);
   } catch (err) {
     return fail("read spend", err.message);
   }
@@ -281,7 +283,7 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
 
   // 7. Save the draft, then read it back.
   const storyId = stories.find((s) => s.guid === round.headlines[0].story_guid).id;
-  const row = { story_id: storyId, type: GAME_TYPE, status: "draft", created_by: "ai", payload: { local: true, title: SATIRE_TITLE, headlines: round.headlines, model: MODEL } };
+  const row = { story_id: storyId, type: GAME_TYPE, status: "draft", created_by: "ai", newsroom_id: newsroomId, payload: { local: true, title: SATIRE_TITLE, headlines: round.headlines, model: MODEL } };
   const saved = await supabase.from("games").insert([row]).select("id");
   if (saved.error || !saved.data || saved.data.length !== 1) {
     await settle({ ...usage, outcome: "write_failed" });

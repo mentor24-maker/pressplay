@@ -9,13 +9,16 @@
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { lessonClient } from "../src/lib/gameLessons.js";
-import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
+import { newsroomFromArgs } from "../src/lib/newsrooms.js";
 import { draftPredictions, report } from "../src/lib/localPredict.js";
 
+let newsroomId;
+try { newsroomId = newsroomFromArgs(process.argv); } catch (e) { console.error(e.message); process.exit(2); }
+console.log(`Newsroom ${newsroomId}${process.argv.some((a) => a.startsWith("--newsroom")) ? "" : " (the first newsroom, since --newsroom was left out)"}`);
 const dryRun = process.argv.includes("--dry");
 const db = supabaseAdmin();
-const { client } = await lessonClient(db, FIRST_NEWSROOM, "local-predict"); // follows the first newsroom's lessons: every drafted game is its own until PP-127
-const r = await draftPredictions(db, { client, dryRun });
+const { client } = await lessonClient(db, newsroomId, "local-predict");
+const r = await draftPredictions(db, { client, newsroomId, dryRun });
 report(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));
 process.exit(r.off || r.failed ? 1 : 0);

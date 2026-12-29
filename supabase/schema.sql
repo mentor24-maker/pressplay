@@ -577,6 +577,17 @@ alter table ai_spend alter column newsroom_id set default 1;
 alter table ai_spend alter column newsroom_id set not null;
 create index if not exists ai_spend_newsroom_month_idx on ai_spend (newsroom_id, month);
 
+-- Each newsroom drafts its own daily games (PP-137), so each run record names
+-- the newsroom it was for. Records from before belong to the first newsroom. The
+-- default of 1 keeps the live code recording between running this and the
+-- merge; the code itself always names one (the points catch-up, which works
+-- for the whole site, names the first newsroom on purpose).
+alter table drafter_runs add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update drafter_runs set newsroom_id = 1 where newsroom_id is null;
+alter table drafter_runs alter column newsroom_id set default 1;
+alter table drafter_runs alter column newsroom_id set not null;
+create index if not exists drafter_runs_newsroom_ran_at_idx on drafter_runs (newsroom_id, ran_at);
+
 -- PP-106: the points ledger and the rules, levels and badges it runs on. All
 -- five tables are private: row security on, no policy, no access for the public
 -- or signed-in keys; only the server (service role) reads and writes them
@@ -957,4 +968,4 @@ alter table schema_mark enable row level security;
 revoke all on schema_mark from anon, authenticated;
 
 -- Service-role key (used by the ingester and editorial tools) bypasses RLS.
-insert into schema_mark (id, code, saved_at) values (true, 'ee8459c6b246c5f1273085cb7708b5c4', now()) on conflict (id) do update set code = excluded.code, saved_at = now();
+insert into schema_mark (id, code, saved_at) values (true, 'c38fc0787c220d33a200d4c956c4c3de', now()) on conflict (id) do update set code = excluded.code, saved_at = now();

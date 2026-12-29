@@ -9,13 +9,16 @@
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { lessonClient } from "../src/lib/gameLessons.js";
-import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
+import { newsroomFromArgs } from "../src/lib/newsrooms.js";
 import { draftLocalNeighborhood, neighborhoodReportLine, neighborhoodQuestionLines } from "../src/lib/localNeighborhood.js";
 
+let newsroomId;
+try { newsroomId = newsroomFromArgs(process.argv); } catch (e) { console.error(e.message); process.exit(2); }
+console.log(`Newsroom ${newsroomId}${process.argv.some((a) => a.startsWith("--newsroom")) ? "" : " (the first newsroom, since --newsroom was left out)"}`);
 const dryRun = process.argv.includes("--dry");
 const db = supabaseAdmin();
-const { client } = await lessonClient(db, FIRST_NEWSROOM, "local-neighborhood"); // follows the first newsroom's lessons: every drafted game is its own until PP-127
-const r = await draftLocalNeighborhood(db, { client, dryRun });
+const { client } = await lessonClient(db, newsroomId, "local-neighborhood");
+const r = await draftLocalNeighborhood(db, { client, newsroomId, dryRun });
 console.log(neighborhoodReportLine(r));
 if (dryRun) neighborhoodQuestionLines(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));

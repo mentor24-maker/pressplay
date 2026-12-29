@@ -86,7 +86,7 @@ function fakeAI(answer = GOOD, { usage = { input_tokens: 1200, output_tokens: 90
 test("a run saves one draft Daily News Quiz from national stories, with links from the database", async () => {
   const db = fakeDb({ stories: [...seed(), story("l1", { category: "loc", attention: 100 }), story("s1", { category: "str", attention: 100 })] });
   const ai = fakeAI({ questions: [q("n1", { source: "Fake", url: "https://evil.example/" }), ...["n2", "n3", "n4", "n5"].map((g) => q(g))] });
-  const r = await draftDailyNewsQuiz(db, { client: ai, now: NOW });
+  const r = await draftDailyNewsQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   const [g] = db.t.games;
   assert.equal(db.t.games.length, 1);
@@ -109,12 +109,12 @@ test("a run saves one draft Daily News Quiz from national stories, with links fr
 test("at most seven questions are kept, and fewer than five good ones saves nothing", async () => {
   const many = Array.from({ length: 9 }, (_, i) => story(`m${i}`, { attention: 80 - i }));
   const db = fakeDb({ stories: many });
-  const r = await draftDailyNewsQuiz(db, { client: fakeAI({ questions: many.map((s) => q(s.guid)) }), now: NOW });
+  const r = await draftDailyNewsQuiz(db, { newsroomId: 1, client: fakeAI({ questions: many.map((s) => q(s.guid)) }), now: NOW });
   assert.equal(r.drafted.questions, 7);
   assert.equal(r.dropped, 2);
 
   const db2 = fakeDb({ stories: seed() });
-  const r2 = await draftDailyNewsQuiz(db2, { client: fakeAI({ questions: [q("n1"), q("n2"), q("n3"), q("n4"), q("nope"), q("n5", { answer: 9 })] }), now: NOW });
+  const r2 = await draftDailyNewsQuiz(db2, { newsroomId: 1, client: fakeAI({ questions: [q("n1"), q("n2"), q("n3"), q("n4"), q("nope"), q("n5", { answer: 9 })] }), now: NOW });
   assert.equal(db2.t.games.length, 0);
   assert.equal(r2.drafted, null);
   assert.match(r2.notDrafted, /only 4 good question/);
@@ -123,10 +123,10 @@ test("at most seven questions are kept, and fewer than five good ones saves noth
 test("fewer than five national stories, or one already drafted today, never asks Claude", async () => {
   const ai = fakeAI();
   const few = fakeDb({ stories: seed().slice(0, 4) });
-  const r = await draftDailyNewsQuiz(few, { client: ai, now: NOW });
+  const r = await draftDailyNewsQuiz(few, { newsroomId: 1, client: ai, now: NOW });
   assert.match(r.notDrafted, /only 4 national/);
-  const done = fakeDb({ stories: seed(), games: [{ id: 5, type: "quiz", status: "draft", created_at: new Date(NOW - 36e5).toISOString(), payload: { format: FORMAT, questions: [] } }] });
-  const r2 = await draftDailyNewsQuiz(done, { client: ai, now: NOW });
+  const done = fakeDb({ stories: seed(), games: [{ id: 5, newsroom_id: 1, type: "quiz", status: "draft", created_at: new Date(NOW - 36e5).toISOString(), payload: { format: FORMAT, questions: [] } }] });
+  const r2 = await draftDailyNewsQuiz(done, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r2.already, 5);
   assert.equal(ai.requests.length, 0);
 });
@@ -134,15 +134,15 @@ test("fewer than five national stories, or one already drafted today, never asks
 test("the monthly cap stops the call and releases the booking", async () => {
   const db = fakeDb({ stories: seed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", outcome: "written", cost_usd: 10.5, reserved_usd: 10.5 }] });
   const ai = fakeAI();
-  const r = await draftDailyNewsQuiz(db, { client: ai, now: NOW });
+  const r = await draftDailyNewsQuiz(db, { newsroomId: 1, client: ai, now: NOW });
   assert.ok(r.capped);
   assert.equal(ai.requests.length, 0);
   assert.equal(db.t.games.length, 0);
 });
 
 test("no key or no database turns the step off", async () => {
-  assert.match((await draftDailyNewsQuiz(fakeDb(), { client: null, now: NOW })).off, /ANTHROPIC_API_KEY/);
-  assert.match((await draftDailyNewsQuiz(null, { client: fakeAI(), now: NOW })).off, /no database/);
+  assert.match((await draftDailyNewsQuiz(fakeDb(), { newsroomId: 1, client: null, now: NOW })).off, /ANTHROPIC_API_KEY/);
+  assert.match((await draftDailyNewsQuiz(null, { newsroomId: 1, client: fakeAI(), now: NOW })).off, /no database/);
 });
 
 test("nationalStories keeps ranking order and the story limit", async () => {
@@ -177,4 +177,32 @@ test("readQuiz drops duplicate options and unknown stories", () => {
 test("nationalStories never returns a hidden story (PP-56)", async () => {
   const db = fakeDb({ stories: [story("shown", { attention: 10 }), story("gone", { attention: 99 })].map((s) => (s.guid === "gone" ? { ...s, hidden_at: "2026-12-08T09:00:00Z" } : s)) });
   assert.deepEqual((await nationalStories(db, NOW)).map((s) => s.guid), ["shown"]);
+});
+
+test("two newsrooms: each gets its own draft, a second run the same day adds none, and each pays from its own budget (PP-137)", async () => {
+  const db = fakeDb({ stories: seed() });
+  const ai = fakeAI();
+  const one = await draftDailyNewsQuiz(db, { newsroomId: 1, client: ai, now: NOW });
+  const two = await draftDailyNewsQuiz(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.equal(one.failed, null, one.errors.join("; "));
+  assert.equal(two.failed, null, two.errors.join("; "));
+  assert.ok(one.drafted && two.drafted, "both newsrooms drafted");
+  assert.notEqual(one.drafted.id, two.drafted.id);
+  assert.deepEqual(db.t.games.map((g) => g.newsroom_id).sort(), [1, 2], "each draft names its own newsroom");
+  const calls = ai.requests.length;
+  const again = await draftDailyNewsQuiz(db, { newsroomId: 2, client: ai, now: NOW });
+  assert.ok(again.already, "newsroom 2 already has today's");
+  assert.equal(ai.requests.length, calls, "no new call");
+  assert.equal(db.t.games.length, 2, "a second run adds none");
+  assert.deepEqual([...new Set(db.t.ai_spend.map((r) => r.newsroom_id))].sort(), [1, 2], "each newsroom's call is booked to its own budget");
+});
+
+test("a run that names no newsroom fails and saves nothing (PP-137)", async () => {
+  const db = fakeDb({ stories: seed() });
+  const ai = fakeAI();
+  const r = await draftDailyNewsQuiz(db, { client: ai, now: NOW });
+  assert.ok(r.failed);
+  assert.match(r.errors.join(" "), /no newsroom was named/);
+  assert.equal(ai.requests.length, 0);
+  assert.equal(db.t.games.length + db.t.ai_spend.length, 0);
 });

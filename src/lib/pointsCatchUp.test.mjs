@@ -302,7 +302,7 @@ test("awards the rules could not make fail the run, and are shown", async () => 
 });
 
 test("the record: partial outcome, wording, and a marker that survives the 300-character cut", () => {
-  assert.equal(runRow(CATCH_UP_NAME, { ok: true, partial: true, report: "r", errors: [] }).outcome, "partial");
+  assert.equal(runRow(CATCH_UP_NAME, { ok: true, partial: true, report: "r", errors: [] }, { newsroomId: 1 }).outcome, "partial");
   assert.equal(outcomeLabel("partial"), "ran, more to do next run");
   const line = `${"x".repeat(400)} next:${pid(7)}`;
   const fit = fitReport(line);

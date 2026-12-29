@@ -22,8 +22,9 @@
  */
 import { awardPlayer } from "./pointsEarned.js";
 import { recordRun } from "./drafterRuns.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js";
 
-/** The name its run records are filed under in `drafter_runs` (not one of the game drafters). */
+/** The name its run records are filed under in `drafter_runs` (not one of the game drafters). It works for the whole site, so its records stay on the first newsroom (PP-137). */
 export const CATCH_UP_NAME = "points-catch-up";
 /** Stops starting new players after this long. Must stay below maxDuration (300 s) in the route. */
 export const RUN_BUDGET_MS = 240_000;
@@ -171,7 +172,7 @@ export async function catchUp(supabase, { report = false, budgetMs = RUN_BUDGET_
     if (last.error) {
       // Say so on the dashboard. This record carries no marker and is skipped when the next run looks for one.
       const failure = { ok: false, failed: true, partial: false, report: UNREADABLE_PREFIX, errors: [last.error] };
-      const rec = await recordRun(supabase, CATCH_UP_NAME, failure);
+      const rec = await recordRun(supabase, CATCH_UP_NAME, failure, { newsroomId: FIRST_NEWSROOM });
       return rec.error ? { ...failure, recordError: rec.error } : failure;
     }
     after = cursorFromRows(last.rows);
@@ -181,7 +182,7 @@ export async function catchUp(supabase, { report = false, budgetMs = RUN_BUDGET_
   const result = { ...r, report: line, errors: r.errors };
   if (report) return result;
   // The record is the only place the carry-on marker lives: fitReport trims the counts to fit, never the marker.
-  const rec = await recordRun(supabase, CATCH_UP_NAME, { ok: r.ok, partial: r.partial, report: fitReport(line), errors: r.errors });
+  const rec = await recordRun(supabase, CATCH_UP_NAME, { ok: r.ok, partial: r.partial, report: fitReport(line), errors: r.errors }, { newsroomId: FIRST_NEWSROOM });
   if (rec.error) return { ...result, ok: false, failed: true, recordError: rec.error };
   return result;
 }

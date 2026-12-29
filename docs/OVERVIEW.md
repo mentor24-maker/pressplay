@@ -237,7 +237,7 @@ left out, so nothing is written until an outlet's full copy is switched on.
 
 **Spending stops at $10 a month for each newsroom** (PP-135). Every call is booked in the private
 `ai_spend` table before it is made, against one newsroom (its `newsroom_id`; leaving it out is an error, never a quiet newsroom 1), at the most it could cost, and the step
-stops, saying so, when that newsroom's month (UTC) would pass $10. One newsroom at its cap never stops another. The daily drafts and the shared fact sheets count toward the first newsroom until each newsroom has its own daily games (PP-137), so with one newsroom the most is still $10. The dashboard's AI Spend This Month shows the signed-in admin's own newsroom only. One file,
+stops, saying so, when that newsroom's month (UTC) would pass $10. One newsroom at its cap never stops another. Each newsroom's daily drafts are booked to that newsroom (PP-137); only the shared fact sheets count toward the first newsroom, so with one newsroom the most is still $10. The dashboard's AI Spend This Month shows the signed-in admin's own newsroom only. One file,
 `src/lib/aiSpend.js`, holds the cap and does the booking, the month's total and
 the settling for every caller; no other file writes to `ai_spend`. A typical sheet costs
 roughly a quarter of a cent (around 10,000 tokens in and 3,000 out, at $0.10
@@ -299,6 +299,7 @@ columns).
 | `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Read and given by `src/lib/badges.js` (PP-133). |
 | `player_badges` | **Private.** Which badge a player earned and when, once each. | Written by `src/lib/badges.js`; never deleted (PP-133). |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap of each newsroom (`newsroom_id`) is counted from it. | Same as `fact_sheets`. |
+| `drafter_runs` | **Private.** One row per run of a daily game drafter (PP-69): its name, the newsroom it ran for (`newsroom_id`, PP-137), when, an outcome word, a one-line report and the first error line. Records older than 30 days are deleted. The points catch-up files its records here too, under the first newsroom, as it works for the whole site. | Written by `/api/cron/drafters/<name>` (`src/lib/drafterRuns.js`); Game Drafters Today on the dashboard shows the signed-in admin's newsroom. |
 | `schema_mark` | **Private.** One row: a short code for the version of `supabase/schema.sql` last run to the end, and when (PP-124). | The last statement of `supabase/schema.sql` writes it; the hourly `npm run db-schema:check` reads it. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -947,6 +948,21 @@ rating and each game's score; `/admin/train/<drafter>` shows its lessons, where
 staff can turn one off, reword it, delete it, write their own (for one game or
 all) or press **Update Lessons Now**. An update replaces only suggestions nobody
 has reworded or turned off.
+**Each newsroom drafts its own games** (PP-137). Every drafter works for one named
+newsroom (`newsroomId` is required; leaving it out fails the run, never newsroom 1):
+its lessons, its own "already drafted today" check (and, for What Happens Next?, its
+own "already drafted" and "no decision" memory), the `newsroom_id` on every game it
+saves, and its own $10 budget. A newsroom that fails or reaches its cap never stops
+another. The timer's address `/api/cron/drafters/<name>` runs the first newsroom itself
+and sends one request to the same address, `?newsroom=<id>`, for each other newsroom
+(`src/lib/drafterNewsrooms.js`), so each run has its own 300-second limit; with one
+newsroom no extra request is sent. The request goes to the site's own address from the
+server's environment, never from the incoming request, and `CRON_SECRET` goes nowhere
+else. A newsroom whose run could not be started is recorded as failed in `drafter_runs`.
+Draft Now drafts for the signed-in person's newsroom. The seven scripts take
+`--newsroom <id>` (the first newsroom when left out) and print which one they used.
+All newsrooms still draft from the same stories PressPlay collects, which for local
+games are Denver-area outlets; a paper in another city needs its own sources first.
 Every drafter, on its timer, by Draft Now or by its script, follows the lessons
 that are on (20 at most, staff's own first). The rules on accuracy, neutrality
 and tone always outrank them. If the lessons cannot be read, nothing is drafted
@@ -971,8 +987,7 @@ newsroom keeps the bare game name (`local-quiz`), any other has its number in
 front (`2:local-quiz`). A game of another newsroom shows no ratings and no
 lessons used, a rating of it is refused, and an edit to it is not kept as
 feedback for either newsroom. A draft follows the lessons of the newsroom its
-game belongs to; until each newsroom has its own daily games, that is always the
-first newsroom, for the timer, Draft Now and the seven scripts. Every function
+game belongs to (see "Each newsroom drafts its own games" below). Every function
 that reads or saves feedback or lessons takes the newsroom as a required
 argument (`needNewsroom` in `src/lib/newsrooms.js`); leaving it out is an error,
 never newsroom 1. Still open: an invited person lands in the first newsroom, so
