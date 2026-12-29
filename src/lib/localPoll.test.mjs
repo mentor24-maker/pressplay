@@ -201,7 +201,7 @@ test("the prompt carries every neutrality rule", () => {
 });
 
 test("over the $10 cap (fact sheets included): no call is made, the booking is cancelled, and it says so", async () => {
-  const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }] });
+  const db = fakeDb({ stories: localSeed(), ai_spend: [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }] });
   const ai = fakeAI();
   const r = await draftLocalPoll(db, { client: ai, now: NOW });
   assert.equal(ai.requests.length, 0);

@@ -45,6 +45,7 @@ import {
   MODEL, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet,
 } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
 import { LOCAL_CATEGORY, LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
 import { TONE_RULE } from "./gameTone.js";
 
@@ -204,7 +205,7 @@ export async function draftLocalNeighborhood(supabase, { client = aiClient(), no
   const res = { off: null, dryRun, already: null, stories: 0, kept: 0, questions: [], drafted: null, notDrafted: null, dropped: 0, reasons: {}, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local neighborhood (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
-    try { res.spent = await spentThisMonth(supabase, now); } catch (err) { fail("read spend", err.message); }
+    try { res.spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now); } catch (err) { fail("read spend", err.message); }
     return res;
   };
   if (!supabase) { res.off = "no database (no Supabase keys are set)"; return res; }
@@ -234,7 +235,7 @@ export async function draftLocalNeighborhood(supabase, { client = aiClient(), no
   // 3. Book the worst case, then read the month back with the booking in it.
   const sent = stories.map((s) => s.guid);
   const booking = { month: monthOf(now), purpose: SPEND_PURPOSE, event_key: null, story_set: storySet(sent), story_guids: [...sent].sort(), model: MODEL, reserved_usd: neighborhoodWorstCaseCost(stories), outcome: "booked" };
-  const booked = await bookSpend(supabase, booking);
+  const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
   if (booked.error) return fail("book spend", booked.error);
   const settle = async (patch) => {
     const problem = await settleSpend(supabase, booked.id, patch);
@@ -243,7 +244,7 @@ export async function draftLocalNeighborhood(supabase, { client = aiClient(), no
 
   let spent;
   try {
-    spent = await spentThisMonth(supabase, now);
+    spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
   } catch (err) {
     return fail("read spend", err.message);
   }

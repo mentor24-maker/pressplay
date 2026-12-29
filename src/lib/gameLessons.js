@@ -277,13 +277,13 @@ export async function refreshLessons(supabase, newsroomId, kind, { client = aiCl
       month: monthOf(now), purpose: SPEND_PURPOSE, event_key: spendKey(newsroomId, kind), story_set: storySet([]), story_guids: [],
       model: MODEL, reserved_usd: priced(input, MAX_OUTPUT_TOKENS, input), outcome: "booked",
     };
-    const booked = await bookSpend(supabase, booking);
+    const booked = await bookSpend(supabase, newsroomId, booking);
     if (booked.error) return no(`The cost could not be booked, so the AI was not asked: ${booked.error}`);
     const settle = async (patch) => {
       const problem = await settleSpend(supabase, booked.id, patch);
       if (problem) console.error(`Game lessons: a booking did not settle: ${problem}`); // its worst case still counts, so the cap holds
     };
-    if ((await spentThisMonth(supabase, now)) > MONTHLY_CAP_USD) {
+    if ((await spentThisMonth(supabase, newsroomId, now)) > MONTHLY_CAP_USD) {
       await settle({ cost_usd: 0, outcome: "over_cap" });
       return no(`This month's $${MONTHLY_CAP_USD} AI budget is used up, so the lessons did not update. Lessons you write yourself still work.`);
     }

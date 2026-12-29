@@ -568,6 +568,15 @@ alter table game_lessons alter column newsroom_id set default 1;
 alter table game_lessons alter column newsroom_id set not null;
 create index if not exists game_lessons_newsroom_idx on game_lessons (newsroom_id);
 
+-- Each newsroom has its own $10 a month (PP-135). Everything booked before this
+-- belongs to the first newsroom. The default of 1 keeps code that does not name
+-- a newsroom yet booking correctly; the code itself always names one.
+alter table ai_spend add column if not exists newsroom_id bigint references newsrooms(id) on delete restrict;
+update ai_spend set newsroom_id = 1 where newsroom_id is null;
+alter table ai_spend alter column newsroom_id set default 1;
+alter table ai_spend alter column newsroom_id set not null;
+create index if not exists ai_spend_newsroom_month_idx on ai_spend (newsroom_id, month);
+
 -- PP-106: the points ledger and the rules, levels and badges it runs on. All
 -- five tables are private: row security on, no policy, no access for the public
 -- or signed-in keys; only the server (service role) reads and writes them
@@ -948,4 +957,4 @@ alter table schema_mark enable row level security;
 revoke all on schema_mark from anon, authenticated;
 
 -- Service-role key (used by the ingester and editorial tools) bypasses RLS.
-insert into schema_mark (id, code, saved_at) values (true, '0043e18fc39f415b3d1df83ed14c3fec', now()) on conflict (id) do update set code = excluded.code, saved_at = now();
+insert into schema_mark (id, code, saved_at) values (true, 'ee8459c6b246c5f1273085cb7708b5c4', now()) on conflict (id) do update set code = excluded.code, saved_at = now();

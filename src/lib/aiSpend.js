@@ -7,6 +7,8 @@
  * neighborhood and predictions drafters, the daily news quiz and the lesson
  * update) does the same three steps, in this order:
  *
+ * Every step names the newsroom whose $10 it counts toward (PP-135).
+ *
  * 1. `bookSpend`: book the call at the most it could cost, BEFORE it is made.
  * 2. `spentThisMonth`: read the month's total back, with the booking in it.
  *    Booking first is on purpose: two runs at the same moment cannot both
@@ -20,7 +22,9 @@
  * stays in the caller.
  */
 
-/** The most the AI may cost in one calendar month, in dollars. */
+import { needNewsroom } from "./newsrooms.js";
+
+/** The most the AI may cost in one calendar month, in dollars, FOR EACH NEWSROOM (PP-135): one paper never uses up another's. */
 export const MONTHLY_CAP_USD = 10;
 
 /** The month a booking counts against: "YYYY-MM", UTC. */
@@ -29,11 +33,12 @@ export const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
 /** Rows read per request (Supabase returns at most 1,000). */
 const SPEND_PAGE_ROWS = 1000;
 
-/** Dollars booked this month: a settled call's real cost, else its worst-case booking. */
-export async function spentThisMonth(supabase, now = Date.now()) {
+/** Dollars this newsroom has booked this month: a settled call's real cost, else its worst-case booking. The newsroom is required. */
+export async function spentThisMonth(supabase, newsroomId, now = Date.now()) {
+  needNewsroom(newsroomId);
   let total = 0;
   for (let from = 0; ; from += SPEND_PAGE_ROWS) {
-    const { data, error } = await supabase.from("ai_spend").select("id,reserved_usd,cost_usd").eq("month", monthOf(now)).order("id", { ascending: true }).range(from, from + SPEND_PAGE_ROWS - 1);
+    const { data, error } = await supabase.from("ai_spend").select("id,reserved_usd,cost_usd").eq("month", monthOf(now)).eq("newsroom_id", newsroomId).order("id", { ascending: true }).range(from, from + SPEND_PAGE_ROWS - 1);
     if (error) throw new Error(error.message);
     for (const r of data || []) total += Number(r.cost_usd ?? r.reserved_usd ?? 0);
     if (!data || data.length < SPEND_PAGE_ROWS) return total;
@@ -43,10 +48,12 @@ export async function spentThisMonth(supabase, now = Date.now()) {
 /**
  * Book a call before it is made. `booking` is the whole row (month, purpose,
  * event_key, story_set, story_guids, model, reserved_usd, outcome "booked").
+ * `newsroomId` is the newsroom whose budget pays; it is required and is written onto the row.
  * Returns `{ id }`, or `{ error }` when the booking did not come back.
  */
-export async function bookSpend(supabase, booking) {
-  const ins = await supabase.from("ai_spend").insert([booking]).select("id");
+export async function bookSpend(supabase, newsroomId, booking) {
+  needNewsroom(newsroomId);
+  const ins = await supabase.from("ai_spend").insert([{ ...booking, newsroom_id: newsroomId }]).select("id");
   if (ins.error || !ins.data || ins.data.length !== 1) return { error: (ins.error && ins.error.message) || "the booking did not come back" };
   return { id: ins.data[0].id };
 }

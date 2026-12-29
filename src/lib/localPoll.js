@@ -34,6 +34,7 @@ import {
   aiClient, askAI, isApiError, readReply, usageRow, storySet,
 } from "./factSheets.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
 import { gameStories, TONE_RULE } from "./gameTone.js";
 
 export const LOCAL_CATEGORY = "loc";
@@ -162,7 +163,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
   const res = { off: null, story: null, noStory: false, already: null, drafted: null, refused: null, spent: null, capped: null, errors: [], failed: null };
   const fail = (step, message) => { res.errors.push(`local poll (${step}): ${message}`); res.failed = res.failed || step; return res; };
   const readSpend = async () => {
-    try { res.spent = await spentThisMonth(supabase, now); } catch (err) { fail("read spend", err.message); }
+    try { res.spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now); } catch (err) { fail("read spend", err.message); }
     return res;
   };
   if (!supabase) { res.off = "no database (dry run)"; return res; }
@@ -188,7 +189,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
 
   // 3. Book the worst case, then read the month back with the booking in it.
   const booking = { month: monthOf(now), purpose: SPEND_PURPOSE, event_key: null, story_set: storySet([story.guid]), story_guids: [story.guid], model: MODEL, reserved_usd: pollWorstCaseCost(story), outcome: "booked" };
-  const booked = await bookSpend(supabase, booking);
+  const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
   if (booked.error) return fail("book spend", booked.error);
   const settle = async (patch) => {
     const problem = await settleSpend(supabase, booked.id, patch);
@@ -197,7 +198,7 @@ export async function draftLocalPoll(supabase, { client = aiClient(), now = Date
 
   let spent;
   try {
-    spent = await spentThisMonth(supabase, now);
+    spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
   } catch (err) {
     return fail("read spend", err.message);
   }

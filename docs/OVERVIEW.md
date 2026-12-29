@@ -235,9 +235,9 @@ outlets that report it, plus every point where the outlets disagree. The
 sheet goes in the private `fact_sheets` table. Stories with no full copy are
 left out, so nothing is written until an outlet's full copy is switched on.
 
-**Spending stops at $10 a month.** Every call is booked in the private
-`ai_spend` table before it is made, at the most it could cost, and the step
-stops, saying so, when the month (UTC) would pass $10. One file,
+**Spending stops at $10 a month for each newsroom** (PP-135). Every call is booked in the private
+`ai_spend` table before it is made, against one newsroom (its `newsroom_id`; leaving it out is an error, never a quiet newsroom 1), at the most it could cost, and the step
+stops, saying so, when that newsroom's month (UTC) would pass $10. One newsroom at its cap never stops another. The daily drafts and the shared fact sheets count toward the first newsroom until each newsroom has its own daily games (PP-137), so with one newsroom the most is still $10. The dashboard's AI Spend This Month shows the signed-in admin's own newsroom only. One file,
 `src/lib/aiSpend.js`, holds the cap and does the booking, the month's total and
 the settling for every caller; no other file writes to `ai_spend`. A typical sheet costs
 roughly a quarter of a cent (around 10,000 tokens in and 3,000 out, at $0.10
@@ -298,7 +298,7 @@ columns).
 | `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Read for the dashboard's level (PP-128). |
 | `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Read and given by `src/lib/badges.js` (PP-133). |
 | `player_badges` | **Private.** Which badge a player earned and when, once each. | Written by `src/lib/badges.js`; never deleted (PP-133). |
-| `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
+| `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap of each newsroom (`newsroom_id`) is counted from it. | Same as `fact_sheets`. |
 | `schema_mark` | **Private.** One row: a short code for the version of `supabase/schema.sql` last run to the end, and when (PP-124). | The last statement of `supabase/schema.sql` writes it; the hourly `npm run db-schema:check` reads it. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -936,8 +936,8 @@ Every drafter, on its timer, by Draft Now or by its script, follows the lessons
 that are on (20 at most, staff's own first). The rules on accuracy, neutrality
 and tone always outrank them. If the lessons cannot be read, nothing is drafted
 and the run says why. A lesson update is booked in `ai_spend` like any other
-call (purpose `game_lessons`) and counts toward the $10 monthly cap, the one
-cap for every newsroom.
+call (purpose `game_lessons`) and counts toward the $10 monthly cap of the newsroom whose lessons they are
+(PP-135: each newsroom has its own).
 
 **Each newsroom's feedback and lessons are its own** (PP-126). The server finds
 the signed-in person's newsroom from their `staff` row (`staffOf` in

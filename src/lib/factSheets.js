@@ -53,6 +53,7 @@ import { moveStory } from "./events.js";
 import { GUID_BATCH } from "./ingest.js";
 import { loadAiAllowedSources } from "./fullCopy.js";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js"; // daily drafts and fact sheets count toward the first newsroom until PP-137
 
 /** The cheapest current Claude model; it answers in a fixed JSON shape (structured outputs). Checked 2026-12-27 (PP-87). */
 export const MODEL = "claude-haiku-5-5";
@@ -446,7 +447,7 @@ export async function writeFactSheets(supabase, {
 
     // 1. Book the worst case, then read the month back with the booking in it.
     const booking = { month: monthOf(now), purpose: "fact_sheet", event_key: ev.key, story_set: ev.set, story_guids: sent, model: MODEL, reserved_usd: worstCaseCost(ev.chars), outcome: "booked" };
-    const booked = await bookSpend(supabase, booking);
+    const booked = await bookSpend(supabase, FIRST_NEWSROOM, booking);
     if (booked.error) {
       res.errors.push(`${label} (book spend): ${booked.error}`);
       res.failed = "book spend";
@@ -462,7 +463,7 @@ export async function writeFactSheets(supabase, {
 
     let spent;
     try {
-      spent = await spentThisMonth(supabase, now);
+      spent = await spentThisMonth(supabase, FIRST_NEWSROOM, now);
     } catch (err) {
       res.errors.push(`${label} (read spend): ${err.message}`);
       res.failed = "read spend";
