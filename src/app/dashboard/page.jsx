@@ -108,6 +108,12 @@ export default async function Dashboard() {
       </div>
       )}
 
+      <p className="dash-links">
+        <Link href="/dashboard/points">Where my points came from</Link>
+        <Link href="/dashboard/answers">My answers</Link>
+        <Link href="/how-points-work">How points work</Link>
+      </p>
+
       <section className="dash-section" aria-labelledby="dash-today">
         <h2 id="dash-today">Today’s games</h2>
         <ul className="dash-list">

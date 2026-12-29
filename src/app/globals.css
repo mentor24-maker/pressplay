@@ -192,3 +192,7 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .dash-todo{color:var(--blue-deep)}
 .dash-wrong{color:#8A2B2B}
 .dash-closed{color:#5b6670}
+.dash-links{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px;font-weight:700}
+.dash-day{margin-top:18px}
+.dash-day h3{font-size:17px;color:var(--navy);margin-bottom:8px}
+.dash-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}

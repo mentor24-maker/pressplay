@@ -712,8 +712,21 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
   ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
   limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
-  be given a result). No leaderboard, settings, badges or points history yet. The
+  be given a result). No leaderboard, settings or badges yet. The
   addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
+- **Points, answers and How Points Work (PP-129).** The dashboard links to three more pages.
+  `/dashboard/points` splits the total by kind of award and by game (each split adds up to the dashboard's total), then
+  lists awards day by day, newest first (the newest 200; the totals count all). A correction is a minus with its
+  reason. Awards whose game was deleted still count and sit under "A game that has since been deleted".
+  `/dashboard/answers` lists the player's own saved answers, 20 to a page, newest first, each with their answer, the
+  right one and the story link. The right answer comes only from rows the player has saved, so an unanswered question's
+  answer is never in the page; an open What Happens Next? pick says the result is not in yet, and a rewritten question or
+  deleted game is shown plainly as no longer markable. Both read on the server for the signed-in player's id only
+  (`loadPoints`, `loadAnswers` in `src/lib/playerProgress.js`), are never cached or indexed, and a failed read is an
+  error with Retry, never zeros. `/how-points-work` is open to everyone: it lists the switched-on rules and the level
+  ladder as `game_rules` and `game_levels` hold them now (refreshed within five minutes, no code change), says that the
+  first answer counts, that only the current round pays and that points have no cash value and win no prizes. If the
+  rules cannot be read it says so and shows no numbers. The site footer links to it.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 
