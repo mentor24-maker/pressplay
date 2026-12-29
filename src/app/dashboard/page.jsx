@@ -111,6 +111,7 @@ export default async function Dashboard() {
       <p className="dash-links">
         <Link href="/dashboard/points">Where my points came from</Link>
         <Link href="/dashboard/answers">My answers</Link>
+        <Link href="/dashboard/settings">Settings</Link>
         <Link href="/how-points-work">How points work</Link>
       </p>
 

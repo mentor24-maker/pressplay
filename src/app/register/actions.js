@@ -3,7 +3,8 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { headers } from "next/headers";
-import { checkRegistration, isEmailTaken, isStaffEmail, signupBrake, EMAIL_TAKEN_MESSAGE, STAFF_EMAIL_MESSAGE } from "@/lib/playerAuth";
+import { checkRegistration, isEmailTaken, isNameTaken, isStaffEmail, signupBrake, EMAIL_TAKEN_MESSAGE, NAME_TAKEN_MESSAGE, STAFF_EMAIL_MESSAGE } from "@/lib/playerAuth";
+import { nameInUse } from "@/lib/profileSettings";
 
 // Sign-ups per address in the last 10 minutes, kept in this server instance's memory (a best-effort brake; the site-wide hourly count below is exact).
 const recentByIp = new Map();
@@ -40,6 +41,11 @@ export async function registerPlayer(_previous, formData) {
   if (braked) return { error: braked };
   recent.push(Date.now());
 
+  // Is the name free? Asked before the account is made; the database's own unique rule settles two registrations at the same moment (below).
+  const used = await nameInUse(admin, checked.displayName);
+  if (used.error) return { error: "Registration is not available right now (the name could not be checked). Please try again soon." };
+  if (used.taken) return { error: NAME_TAKEN_MESSAGE };
+
   const { data: made, error: makeError } = await admin.auth.admin.createUser({
     email: checked.email,
     password: String(formData.get("password")),
@@ -63,6 +69,7 @@ export async function registerPlayer(_previous, formData) {
   if (saveError || !saved || saved.display_name !== checked.displayName) {
     const { error: undoError } = await admin.auth.admin.deleteUser(id);
     const why = saveError ? saveError.message : "it could not be read back";
+    if (!undoError && isNameTaken(saveError)) return { error: NAME_TAKEN_MESSAGE }; // someone saved the same name a moment earlier; the account was removed
     if (undoError) {
       return { error: `Your account was made but your profile did not save (${why}). Sign in from the Sign in page and it will be finished.` };
     }

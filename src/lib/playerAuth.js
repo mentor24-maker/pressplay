@@ -23,18 +23,41 @@ export function normalizeEmail(email) {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
 }
 
-/** The registration form's values: { ok: true, email, displayName } or { ok: false, error }. */
-export function checkRegistration({ displayName, email, password, again }) {
-  const name = typeof displayName === "string" ? displayName.trim().replace(/\s+/g, " ") : "";
+export const NAME_TAKEN_MESSAGE = "That name is taken. Please choose another.";
+export const NAME_EMAIL_MESSAGE = "A display name cannot look like an email address, because everyone can see it. Please choose another.";
+
+/** A display name as typed: { ok: true, name } with spaces tidied, or { ok: false, error }. One check for registering and for settings. */
+export function checkDisplayName(raw) {
+  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
   if (!name) return { ok: false, error: "Enter a display name." };
   if (name.length > 40) return { ok: false, error: "Use a display name of 40 characters or fewer." };
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(name)) return { ok: false, error: NAME_EMAIL_MESSAGE };
+  return { ok: true, name };
+}
+
+/** Did the database refuse a name because another player already has it (its unique rule on the lower-cased, trimmed name)? */
+export function isNameTaken(error) {
+  if (!error) return false;
+  const text = `${error.message || ""} ${error.details || ""}`.toLowerCase();
+  return String(error.code) === "23505" && text.includes("display_name");
+}
+
+/** A name for a player who has none, "Player 4821", made from numbers only so no part of an email is ever shown. `random` returns 0 up to 1. */
+export function neutralName(random = Math.random) {
+  return `Player ${1000 + Math.floor(random() * 9000)}`;
+}
+
+/** The registration form's values: { ok: true, email, displayName } or { ok: false, error }. */
+export function checkRegistration({ displayName, email, password, again }) {
+  const named = checkDisplayName(displayName);
+  if (!named.ok) return { ok: false, error: named.error };
   const mail = normalizeEmail(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { ok: false, error: "Enter a valid email address." };
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
     return { ok: false, error: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` };
   }
   if (password !== again) return { ok: false, error: "The two passwords do not match." };
-  return { ok: true, email: mail, displayName: name };
+  return { ok: true, email: mail, displayName: named.name };
 }
 
 /** Where sign-in may send a player back to (PP-61): only a path on this site ("/daily-news-quiz"), never another site. Anything else gives the default. */
@@ -58,12 +81,17 @@ export function isEmailTaken(error) {
   return text.includes("email_exists") || text.includes("already") || text.includes("registered");
 }
 
-/** The name to show in the header: the display name saved in `profiles` (the player cannot edit that with the public key's account metadata), else the start of their email. */
+/**
+ * The name to show in the header: the display name saved in `profiles` (the player cannot edit the account's metadata and have it
+ * show), else "Player" and four digits taken from the account id, so the same account always sees the same one. Never any part of an email.
+ */
 export function playerName(user, profileName) {
   if (!user) return "";
   const saved = typeof profileName === "string" ? profileName.trim() : "";
   if (saved) return saved;
-  return typeof user.email === "string" ? user.email.split("@")[0] : "";
+  let n = 0;
+  for (const ch of String(user.id || user.email || "")) n = (n * 31 + ch.charCodeAt(0)) % 9000;
+  return `Player ${1000 + n}`;
 }
 
 /** Was this account made through public registration? app_metadata can only be written with the master key, so a player cannot clear or fake it. */
