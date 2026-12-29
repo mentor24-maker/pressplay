@@ -14,7 +14,7 @@ function fakeDb({ rows = [], insertError = null, updateError = null, dropInsert 
     return {
       insert: (batch) => ({
         select: async () => {
-          if (insertError) return { data: null, error: { message: insertError } };
+          if (insertError !== null) return { data: null, error: { message: insertError } };
           if (dropInsert) return { data: [], error: null };
           const made = batch.map((b) => ({ ...b, id: nextId++ }));
           t.push(...made);
@@ -24,7 +24,7 @@ function fakeDb({ rows = [], insertError = null, updateError = null, dropInsert 
       update: (patch) => ({
         eq: (_col, id) => ({
           select: async () => {
-            if (updateError) return { data: null, error: { message: updateError } };
+            if (updateError !== null) return { data: null, error: { message: updateError } };
             if (dropUpdate) return { data: [], error: null };
             const row = t.find((r) => r.id === id);
             Object.assign(row, patch);
@@ -81,6 +81,19 @@ test("a booking comes back with its id and is in the month's total at once", asy
 test("a booking that errors or does not come back says so", async () => {
   assert.deepEqual(await bookSpend(fakeDb({ insertError: "boom" }), {}), { error: "boom" });
   assert.deepEqual(await bookSpend(fakeDb({ dropInsert: true }), {}), { error: "the booking did not come back" });
+});
+
+test("a booking that errors with an empty or missing message still says it failed", async () => {
+  const empty = await bookSpend(fakeDb({ insertError: "" }), {});
+  assert.ok(empty.error && !("id" in empty));
+  const noMsg = { from: () => ({ insert: () => ({ select: async () => ({ data: null, error: {} }) }) }) };
+  const r = await bookSpend(noMsg, {});
+  assert.ok(r.error && !("id" in r));
+});
+
+test("a settle that errors with an empty message still reports a problem", async () => {
+  const bad = fakeDb({ rows: [{ id: 1, month: "2026-12", reserved_usd: 5, cost_usd: null, outcome: "booked" }], updateError: "" });
+  assert.ok(await settleSpend(bad, 1, { cost_usd: 0, outcome: "over_cap" }));
 });
 
 test("settling replaces the booking with the real cost", async () => {

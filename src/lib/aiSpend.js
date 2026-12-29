@@ -47,7 +47,7 @@ export async function spentThisMonth(supabase, now = Date.now()) {
  */
 export async function bookSpend(supabase, booking) {
   const ins = await supabase.from("ai_spend").insert([booking]).select("id");
-  if (ins.error || !ins.data || ins.data.length !== 1) return { error: ins.error ? ins.error.message : "the booking did not come back" };
+  if (ins.error || !ins.data || ins.data.length !== 1) return { error: (ins.error && ins.error.message) || "the booking did not come back" };
   return { id: ins.data[0].id };
 }
 
@@ -59,7 +59,7 @@ export async function bookSpend(supabase, booking) {
 export async function settleSpend(supabase, id, patch) {
   const up = await supabase.from("ai_spend").update(patch).eq("id", id).select("id,outcome");
   if (up.error || !up.data || up.data.length !== 1 || up.data[0].outcome !== patch.outcome) {
-    return `${up.error ? up.error.message : "the change did not stick"}; its worst-case booking still counts`;
+    return `${(up.error && up.error.message) || "the change did not stick"}; its worst-case booking still counts`;
   }
   return null;
 }

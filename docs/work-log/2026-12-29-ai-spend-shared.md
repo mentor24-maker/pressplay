@@ -19,3 +19,9 @@ A new test reads every file under `src/` and fails if any file other than
 `aiSpend.js` writes to `ai_spend`, so a tenth copy cannot creep in. The reason
 for doing this now: the next ticket gives each newsroom its own cap, and that
 is much safer to get right in one place than in nine.
+
+**Review fix:** review found that when the database refused a booking but sent
+back an empty error message, the callers read that as "no error" and still
+asked the AI, so that call was never counted toward the cap. The shared file
+now always gives a reason when a booking or a settle fails, and new tests
+cover an empty and a missing message, including one through the poll drafter.

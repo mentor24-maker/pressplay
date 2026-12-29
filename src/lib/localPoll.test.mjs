@@ -22,7 +22,8 @@ function fakeDb(seed = {}, { fail = {}, now = NOW } = {}) {
     const match = (r) => q.filters.every(([kind, c, v]) => (kind === "is" ? (r[c] ?? null) === v : kind === "eq" ? r[c] === v : kind === "gte" ? r[c] >= v : r[c] <= v));
     const run = () => {
       calls.push({ table, op: q.op });
-      if (fail[`${table}:${q.op}`]) return { data: null, error: { message: "boom" } };
+      const failKey = `${table}:${q.op}`;
+      if (Object.hasOwn(fail, failKey) && fail[failKey] !== false) return { data: null, error: { message: typeof fail[failKey] === "string" ? fail[failKey] : "boom" } };
       const rows = t[table];
       if (q.op === "select") {
         let out = rows.filter(match);
@@ -290,4 +291,18 @@ test("nothing returned or reported carries story text or the AI's poll", async (
 test("topLocalStory skips a hidden story even when it scores highest (PP-56)", async () => {
   const db = fakeDb({ stories: [story("shown", { attention: 10 }), story("gone", { attention: 99 })].map((s) => (s.guid === "gone" ? { ...s, hidden_at: "2026-12-08T09:00:00Z" } : s)) });
   assert.equal((await topLocalStory(db, NOW)).guid, "shown");
+});
+
+test("a booking that fails with an empty or missing message still stops the call, so the AI is never asked", async () => {
+  for (const message of ["", undefined]) {
+    const db = fakeDb({ stories: localSeed() }, { fail: { "ai_spend:insert": message === undefined ? true : message } });
+    if (message === undefined) {
+      const run = db.from;
+      db.from = (table) => { const b = run(table); if (table !== "ai_spend") return b; const ins = b.insert; b.insert = (rows) => { const q = ins(rows); const sel = q.select.bind(q); q.select = (...a) => { const p = sel(...a); return { then: (ok, no) => p.then((r) => ok(r.error ? { data: null, error: {} } : r), no) }; }; return q; }; return b; };
+    }
+    const ai = fakeAI();
+    const r = await draftLocalPoll(db, { client: ai, now: NOW });
+    assert.equal(ai.requests.length, 0);
+    assert.match(r.failed, /book spend/);
+  }
 });
