@@ -34,7 +34,7 @@ export function newsroomFor(row) {
 }
 
 /**
- * The `event_key` a newsroom's lesson update is booked under in `ai_spend`, which has no newsroom column.
+ * The `event_key` a newsroom's lesson update is booked under in `ai_spend`, which also has its own newsroom column.
  * The first newsroom keeps the bare kind, so its history still reads; any other puts its number in front ("2:local-quiz").
  */
 export function spendKey(newsroomId, kind) {

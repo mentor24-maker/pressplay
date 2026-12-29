@@ -51,7 +51,7 @@ async function readAiSpend(supabase, newsroomId) {
     for (let from = 0; ; from += PAGE_ROWS) {
       const { data, error } = await supabase.from("ai_spend").select("outcome").eq("month", monthOf(now)).eq("newsroom_id", newsroomId)
         .order("id", { ascending: true }).range(from, from + PAGE_ROWS - 1);
-      if (error) return { error: error.message };
+      if (error) return { error: schemaHint(error) || error.message };
       rows.push(...(data || []));
       if (!data || data.length < PAGE_ROWS) break;
     }

@@ -8,6 +8,7 @@
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { writeFactSheets, eventsDue, reportLine } from "../src/lib/factSheets.js";
 import { MONTHLY_CAP_USD, spentThisMonth } from "../src/lib/aiSpend.js";
+import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
 
 const supabase = supabaseAdmin();
 if (!supabase) {
@@ -18,7 +19,7 @@ if (!supabase) {
 if (process.argv.includes("--due")) {
   try {
     const due = await eventsDue(supabase);
-    const spent = await spentThisMonth(supabase);
+    const spent = await spentThisMonth(supabase, FIRST_NEWSROOM);
     console.log(`${due.length} event(s) due a fact sheet; $${spent.toFixed(2)} of $${MONTHLY_CAP_USD.toFixed(2)} spent this month.`);
     for (const e of due) console.log(`  ${e.key}  (${e.stories.length} stories from ${new Set(e.stories.map((s) => s.source)).size} outlets)`);
     process.exit(0);

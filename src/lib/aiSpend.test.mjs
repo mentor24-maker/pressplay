@@ -172,3 +172,28 @@ test("no file in src/ but aiSpend.js writes to ai_spend", () => {
     .filter((rel) => writes.test(readFileSync(join(src, rel), "utf8")));
   assert.deepEqual(offenders, []);
 });
+
+test("every spentThisMonth and bookSpend call in src/ and scripts/ names a newsroom", () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const files = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) { if (name !== "node_modules") walk(p); }
+      else if (/\.(js|jsx|mjs|cjs|ts|tsx)$/.test(name) && !/\.test\./.test(name)) files.push(p);
+    }
+  };
+  walk(join(root, "src"));
+  walk(join(root, "scripts"));
+  const call = /\b(spentThisMonth|bookSpend)\(\s*([^,)]*)(?:,\s*([^,)]*))?/g;
+  const offenders = [];
+  for (const p of files) {
+    const text = readFileSync(p, "utf8");
+    for (const m of text.matchAll(call)) {
+      // Skip the function definitions themselves.
+      if (/export\s+async\s+function\s+$/.test(text.slice(Math.max(0, m.index - 30), m.index))) continue;
+      if (!/newsroom/i.test(m[3] || "")) offenders.push(`${relative(root, p)}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
