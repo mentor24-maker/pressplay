@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseSchema } from "./schemaCheck.js";
-import { FIRST_NEWSROOM, needNewsroom, newsroomFor, spendKey } from "./newsrooms.js";
+import { FIRST_NEWSROOM, needNewsroom, newsroomFor, spendKey, newsroomFromArgs } from "./newsrooms.js";
 
 const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
 const TABLES = ["staff", "games", "game_feedback", "game_lessons"];
@@ -75,4 +75,43 @@ test("the first newsroom's update history keeps its old key; any other newsroom'
   assert.equal(spendKey(FIRST_NEWSROOM, "local-quiz"), "local-quiz");
   assert.equal(spendKey(2, "local-quiz"), "2:local-quiz");
   assert.throws(() => spendKey(undefined, "local-quiz"), /no newsroom/);
+});
+
+test("drafter_runs names its newsroom: old records move to the first, and the live code keeps recording (PP-137)", () => {
+  assert.match(sql, /alter table drafter_runs add column if not exists newsroom_id bigint references newsrooms\(id\) on delete restrict;/);
+  assert.match(sql, /update drafter_runs set newsroom_id = 1 where newsroom_id is null;/);
+  assert.match(sql, /alter table drafter_runs alter column newsroom_id set default 1;/);
+  assert.match(sql, /alter table drafter_runs alter column newsroom_id set not null;/);
+  assert.match(sql, /create index if not exists drafter_runs_newsroom_ran_at_idx on drafter_runs \(newsroom_id, ran_at\);/);
+  assert.ok(sql.indexOf("create table if not exists newsrooms (") < sql.indexOf("alter table drafter_runs add column if not exists newsroom_id"));
+});
+
+test("the drafting scripts take --newsroom, and use the first newsroom when it is left out (PP-137)", () => {
+  assert.equal(newsroomFromArgs(["node", "x.mjs"]), FIRST_NEWSROOM);
+  assert.equal(newsroomFromArgs(["node", "x.mjs", "--dry", "--newsroom", "2"]), 2);
+  assert.equal(newsroomFromArgs(["node", "x.mjs", "--newsroom=3"]), 3);
+  for (const bad of [["--newsroom"], ["--newsroom", "abc"], ["--newsroom", "0"], ["--newsroom", "-1"], ["--newsroom="], ["--newsroom", "1.5"]]) {
+    assert.throws(() => newsroomFromArgs(["node", "x.mjs", ...bad]), /needs a newsroom number/, bad.join(" "));
+  }
+});
+
+test("every drafter, script and staff action names its newsroom; none falls back to the first one (PP-137)", () => {
+  const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+  const drafters = ["localQuiz", "localPoll", "localSatire", "localHeadline", "localNeighborhood", "localPredict", "dailyNewsQuiz"];
+  for (const d of drafters) {
+    const src = read(`src/lib/${d}.js`);
+    assert.doesNotMatch(src, /FIRST_NEWSROOM/, `${d} must not fall back to the first newsroom`);
+    const inserts = [...src.matchAll(/const row = \{[^\n]*\};/g)].map((m) => m[0]);
+    assert.ok(inserts.length >= 1, `${d} saves a row`);
+    for (const row of inserts) assert.match(row, /newsroom_id: newsroomId/, `${d}: the saved game must name its newsroom`);
+    assert.match(src, /from\("games"\)\s*\.insert\(\[row\]\)|from\("games"\)\.insert\(\[row\]\)/, `${d} saves through that row`);
+  }
+  for (const s of ["local-quiz", "local-predict", "local-poll", "local-satire", "local-headline", "local-neighborhood", "daily-news-quiz"]) {
+    const src = read(`scripts/${s}.mjs`);
+    assert.match(src, /newsroomFromArgs\(process\.argv\)/, `${s} reads --newsroom`);
+    assert.match(src, /newsroomId/, `${s} passes it on`);
+    assert.doesNotMatch(src, /FIRST_NEWSROOM/);
+  }
+  const actions = read("src/app/admin/games/actions.js");
+  assert.doesNotMatch(actions, /FIRST_NEWSROOM/, "Draft Now drafts for the signed-in person's newsroom");
 });

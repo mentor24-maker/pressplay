@@ -105,17 +105,17 @@ function fakeAI(answerFor = (p) => (p.includes("rent cap") ? DRAFT : NONE), { us
 // ── picking the stories ──────────────────────────────────────────────────
 
 test("picking: only today's Local stories (Mountain day), none from yesterday, other categories or the future", async () => {
-  const { stories } = await storiesToAsk(fakeDb(seed()), NOW);
+  const { stories } = await storiesToAsk(fakeDb(seed()), NOW, { newsroomId: 1 });
   assert.deepEqual(stories.map((s) => s.guid).sort(), ["parade", "vote"]);
   assert.ok(stories.every((s) => s.body.includes(BODY_SECRET)), "full copy is attached when stored");
 });
 
 test("picking: stored text from an outlet not marked sendToAI never reaches Claude (PP-79)", async () => {
   const db = seed();
-  const none = await storiesToAskReal(fakeDb(db), NOW, { aiOk: new Set() });
+  const none = await storiesToAskReal(fakeDb(db), NOW, { newsroomId: 1, aiOk: new Set() });
   assert.ok(none.stories.length > 0);
   assert.ok(none.stories.every((s) => s.body === ""), "no stored text is attached");
-  const only = await storiesToAskReal(fakeDb(db), NOW, { aiOk: new Set([db.stories[0].source]) });
+  const only = await storiesToAskReal(fakeDb(db), NOW, { newsroomId: 1, aiOk: new Set([db.stories[0].source]) });
   assert.ok(only.stories.every((s) => s.body.includes(BODY_SECRET)));
 });
 
@@ -130,7 +130,7 @@ test("picking: a story with no full copy is sent with its snippet", async () => 
   const s = seed();
   s.story_bodies = [];
   const ai = fakeAI();
-  await draftPredictions(fakeDb(s), { client: ai, now: NOW, dryRun: true });
+  await draftPredictions(fakeDb(s), { newsroomId: 1, client: ai, now: NOW, dryRun: true });
   assert.ok(ai.requests.some((r) => r.messages[0].content.includes("snippet vote")));
 });
 
@@ -172,7 +172,7 @@ test("check: real dates", () => {
 test("a real run saves one predict draft per story with an upcoming decision, with link and source", async () => {
   const db = fakeDb(seed());
   const ai = fakeAI();
-  const r = await draftPredictions(db, { client: ai, now: NOW });
+  const r = await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(r.failed, null, r.errors.join("; "));
   assert.equal(r.saved, 1);
   assert.equal(r.noDecision, 1);
@@ -197,7 +197,7 @@ test("a real run saves one predict draft per story with an upcoming decision, wi
 
 test("a story with no clear upcoming decision produces no row", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeAI(() => NONE), now: NOW });
+  const r = await draftPredictions(db, { newsroomId: 1, client: fakeAI(() => NONE), now: NOW });
   assert.equal(r.noDecision, 2);
   assert.equal(r.saved, 0);
   assert.equal(db.t.games.length, 0);
@@ -205,7 +205,7 @@ test("a story with no clear upcoming decision produces no row", async () => {
 
 test("a draft that fails the check is skipped and counted, not saved", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeAI((p) => (p.includes("rent cap") ? { ...DRAFT, options: ["Yes"] } : NONE)), now: NOW });
+  const r = await draftPredictions(db, { newsroomId: 1, client: fakeAI((p) => (p.includes("rent cap") ? { ...DRAFT, options: ["Yes"] } : NONE)), now: NOW });
   assert.equal(r.invalid, 1);
   assert.equal(r.failed, null);
   assert.equal(db.t.games.length, 0);
@@ -213,15 +213,15 @@ test("a draft that fails the check is skipped and counted, not saved", async () 
 });
 
 test("an unreadable or cut-off reply is invalid, not a decision", async () => {
-  const r1 = await draftPredictions(fakeDb(seed()), { client: fakeAI(() => "not json"), now: NOW });
+  const r1 = await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: fakeAI(() => "not json"), now: NOW });
   assert.equal(r1.invalid, 2);
-  const r2 = await draftPredictions(fakeDb(seed()), { client: fakeAI(undefined, { stop: "max_tokens" }), now: NOW });
+  const r2 = await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: fakeAI(undefined, { stop: "max_tokens" }), now: NOW });
   assert.equal(r2.invalid, 2);
 });
 
 test("a dry run lists the drafts and saves nothing to games", async () => {
   const db = fakeDb(seed());
-  const r = await draftPredictions(db, { client: fakeAI(), now: NOW, dryRun: true });
+  const r = await draftPredictions(db, { newsroomId: 1, client: fakeAI(), now: NOW, dryRun: true });
   assert.equal(db.t.games.length, 0);
   assert.equal(r.drafts.length, 1);
   assert.equal(r.saved, 0);
@@ -238,10 +238,10 @@ test("a dry run lists the drafts and saves nothing to games", async () => {
 test("running twice adds no second draft, and makes no second call for the drafted story or the no-decision one", async () => {
   const db = fakeDb(seed());
   const ai = fakeAI();
-  const first = await draftPredictions(db, { client: ai, now: NOW });
+  const first = await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(first.saved, 1);
   const callsBefore = ai.requests.length;
-  const again = await draftPredictions(db, { client: ai, now: NOW });
+  const again = await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(ai.requests.length, callsBefore, "no Claude call on the second run");
   assert.equal(again.saved, 0);
   assert.equal(again.alreadyDrafted, 1);
@@ -253,8 +253,8 @@ test("running twice adds no second draft, and makes no second call for the draft
 test("a dry run's drafts are asked again on the real run, which saves them", async () => {
   const db = fakeDb(seed());
   const ai = fakeAI();
-  await draftPredictions(db, { client: ai, now: NOW, dryRun: true });
-  const real = await draftPredictions(db, { client: ai, now: NOW });
+  await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW, dryRun: true });
+  const real = await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(real.saved, 1);
   assert.equal(real.alreadyNoDecision, 1, "the no-decision answer is not paid for again");
 });
@@ -266,7 +266,7 @@ test("the cap: with $10 already spent this month, no call is made and the run sa
   s.ai_spend = [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 10, cost_usd: 10, outcome: "written" }];
   const db = fakeDb(s);
   const ai = fakeAI();
-  const r = await draftPredictions(db, { client: ai, now: NOW });
+  const r = await draftPredictions(db, { newsroomId: 1, client: ai, now: NOW });
   assert.equal(ai.requests.length, 0);
   assert.ok(r.capped);
   assert.equal(db.t.games.length, 0);
@@ -281,7 +281,7 @@ test("the cap is shared with fact sheets and checked before every call", async (
   s.ai_spend = [{ id: 1, newsroom_id: 1, month: "2026-12", purpose: "fact_sheet", reserved_usd: 0, cost_usd: MONTHLY_CAP_USD - worstCaseCost(first) * 1.5, outcome: "written" }];
   s.story_bodies = [];
   const ai = fakeAI(() => DRAFT, { usage: { input_tokens: 400000, output_tokens: 2000 } }); // first call costs a lot
-  const r = await draftPredictions(fakeDb(s), { client: ai, now: NOW });
+  const r = await draftPredictions(fakeDb(s), { newsroomId: 1, client: ai, now: NOW });
   assert.equal(ai.requests.length, 1);
   assert.ok(r.capped);
 });
@@ -289,10 +289,10 @@ test("the cap is shared with fact sheets and checked before every call", async (
 // ── failures and privacy ─────────────────────────────────────────────────
 
 test("a failed database step says so", async () => {
-  const r = await draftPredictions(fakeDb(seed(), { fail: { "stories:select": true } }), { client: fakeAI(), now: NOW });
+  const r = await draftPredictions(fakeDb(seed(), { fail: { "stories:select": true } }), { newsroomId: 1, client: fakeAI(), now: NOW });
   assert.equal(r.failed, "read stories");
   assert.match(report(r).at(-1), /A step FAILED \(read stories\)/);
-  const w = await draftPredictions(fakeDb(seed(), { fail: { "games:insert": true } }), { client: fakeAI(), now: NOW });
+  const w = await draftPredictions(fakeDb(seed(), { fail: { "games:insert": true } }), { newsroomId: 1, client: fakeAI(), now: NOW });
   assert.equal(w.failed, "save draft");
   assert.equal(w.saved, 0);
 });
@@ -300,21 +300,21 @@ test("a failed database step says so", async () => {
 test("an API error is not charged; a lost connection keeps its worst-case booking", async () => {
   const db = fakeDb(seed());
   const err = new Anthropic.APIError(500, { message: "server" }, "server", new Headers());
-  const r = await draftPredictions(db, { client: fakeAI(undefined, { throws: err }), now: NOW });
+  const r = await draftPredictions(db, { newsroomId: 1, client: fakeAI(undefined, { throws: err }), now: NOW });
   assert.equal(r.failed, "ask Claude");
   assert.ok(db.t.ai_spend.every((x) => x.outcome === "api_error" && x.cost_usd === 0));
   const db2 = fakeDb(seed());
-  await draftPredictions(db2, { client: fakeAI(undefined, { throws: new Error("socket") }), now: NOW });
+  await draftPredictions(db2, { newsroomId: 1, client: fakeAI(undefined, { throws: new Error("socket") }), now: NOW });
   assert.ok(db2.t.ai_spend.every((x) => x.outcome === "no_answer" && x.cost_usd === undefined && x.reserved_usd > 0));
 });
 
 test("without an API key or a database, the step does not run and says why", async () => {
-  assert.match((await draftPredictions(null, { client: fakeAI() })).off, /no database/);
-  assert.match((await draftPredictions(fakeDb(seed()), { client: null })).off, /ANTHROPIC_API_KEY/);
+  assert.match((await draftPredictions(null, { newsroomId: 1, client: fakeAI() })).off, /no database/);
+  assert.match((await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: null })).off, /ANTHROPIC_API_KEY/);
 });
 
 test("article text never appears in the result, the report or the errors", async () => {
-  const r = await draftPredictions(fakeDb(seed()), { client: fakeAI(), now: NOW, dryRun: true });
+  const r = await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: fakeAI(), now: NOW, dryRun: true });
   const all = JSON.stringify(r) + report(r).join("\n");
   assert.ok(!all.includes(BODY_SECRET));
 });
@@ -327,7 +327,7 @@ test("the prompt sends at most MAX_BODY_CHARS of article text", () => {
 test("storiesToAsk skips a hidden story (PP-56)", async () => {
   const s = seed();
   s.stories = s.stories.map((r) => (r.guid === "parade" ? { ...r, hidden_at: "2026-12-08T09:00:00Z" } : r));
-  const { stories } = await storiesToAsk(fakeDb(s), NOW);
+  const { stories } = await storiesToAsk(fakeDb(s), NOW, { newsroomId: 1 });
   assert.ok(stories.length > 0 && stories.every((r) => r.guid !== "parade"));
 });
 
@@ -338,7 +338,7 @@ test("budget: stops starting calls once a whole one no longer fits, and reports 
   let t = 0;
   // Each reading of the clock moves 40 s on; a 60 s call needs 60 s still in hand.
   const clock = () => (t += 40_000);
-  const r = await draftPredictions(fakeDb(seed()), { client: ai, now: NOW, dryRun: true, clock, budgetMs: 120_000, callLimitMs: 60_000 });
+  const r = await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: ai, now: NOW, dryRun: true, clock, budgetMs: 120_000, callLimitMs: 60_000 });
   // started at 40 s; first check reads 80 s (80 s left: fits), second reads 120 s (40 s left: stops).
   assert.equal(ai.requests.length, 1);
   assert.equal(r.outOfTime, 1);
@@ -348,7 +348,7 @@ test("budget: stops starting calls once a whole one no longer fits, and reports 
 
 test("budget: with no budget given every story is asked", async () => {
   const ai = fakeAI();
-  const r = await draftPredictions(fakeDb(seed()), { client: ai, now: NOW, dryRun: true });
+  const r = await draftPredictions(fakeDb(seed()), { newsroomId: 1, client: ai, now: NOW, dryRun: true });
   assert.equal(ai.requests.length, 2);
   assert.equal(r.outOfTime, 0);
 });
@@ -357,8 +357,34 @@ test("picking: a 5:05 AM timer run asks a story published 9 AM yesterday Mountai
   const run = Date.parse("2026-12-08T12:05:00Z"); // 5:05 AM Mountain
   const s = { ...story("late", { hoursAgo: 0 }), published_at: "2026-12-07T16:00:00Z" }; // 9 AM Dec 7 Mountain
   const db = { stories: [s], story_bodies: [], games: [], ai_spend: [] };
-  assert.equal((await storiesToAsk(fakeDb(db), run)).stories.length, 0, "today's window alone misses it");
+  assert.equal((await storiesToAsk(fakeDb(db), run, { newsroomId: 1 })).stories.length, 0, "today's window alone misses it");
   const since = dayStartIn(run - 24 * 36e5);
   assert.equal(new Date(since).toISOString(), "2026-12-07T07:00:00.000Z");
-  assert.deepEqual((await storiesToAsk(fakeDb(db), run, { sinceMs: since })).stories.map((x) => x.guid), ["late"]);
+  assert.deepEqual((await storiesToAsk(fakeDb(db), run, { newsroomId: 1, sinceMs: since })).stories.map((x) => x.guid), ["late"]);
+});
+
+test("two newsrooms: each drafts the same story once, and one's no decision never hides it from the other (PP-137)", async () => {
+  const db = fakeDb(seed());
+  const none = await draftPredictions(db, { newsroomId: 1, client: fakeAI(() => NONE), now: NOW });
+  assert.ok(none.noDecision > 0 && none.saved === 0);
+  const again = await draftPredictions(db, { newsroomId: 1, client: fakeAI(), now: NOW });
+  assert.equal(again.saved, 0, "newsroom 1 remembers its own no decision");
+  assert.ok(again.alreadyNoDecision > 0);
+  const two = await draftPredictions(db, { newsroomId: 2, client: fakeAI(), now: NOW });
+  assert.equal(two.failed, null, two.errors.join("; "));
+  assert.equal(two.saved, 1, "newsroom 2 still asks the story newsroom 1 passed on");
+  const again2 = await draftPredictions(db, { newsroomId: 2, client: fakeAI(), now: NOW });
+  assert.equal(again2.saved, 0);
+  assert.equal(db.t.games.filter((g) => g.newsroom_id === 2).length, 1);
+  assert.ok(db.t.games.every((g) => [1, 2].includes(g.newsroom_id)));
+  assert.deepEqual([...new Set(db.t.ai_spend.map((r) => r.newsroom_id))].sort(), [1, 2]);
+});
+
+test("a prediction run that names no newsroom fails and asks nothing (PP-137)", async () => {
+  const db = fakeDb(seed());
+  const ai = fakeAI();
+  const r = await draftPredictions(db, { client: ai, now: NOW });
+  assert.ok(r.failed);
+  assert.equal(ai.requests.length, 0);
+  assert.equal(db.t.games.length, 0);
 });

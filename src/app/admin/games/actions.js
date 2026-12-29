@@ -6,8 +6,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resultMessage } from "@/lib/adminMessages";
 import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
-import { staffRoleOf, staffOf } from "@/lib/staffServer";
-import { FIRST_NEWSROOM } from "@/lib/newsrooms";
+import { staffOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame, recordOutcome, editGame, createGame } from "@/lib/adminGames";
 import { recordEdits } from "@/lib/gameFeedback";
@@ -92,12 +91,18 @@ export async function draftNowAction(_prev, formData) {
   if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
   const supabase = supabaseAdmin();
   if (!supabase) return { error: "Supabase is not connected." };
-  const role = await staffRoleOf(user, supabase);
+  let role;
+  let newsroomId;
+  try {
+    ({ role, newsroomId } = await staffOf(user, supabase)); // the signed-in person's newsroom, never from the form (PP-137)
+  } catch (e) {
+    return { error: `Your account could not be checked: ${e.message}` };
+  }
   if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
   const name = formData.get("drafter");
   if (typeof name !== "string" || !STAFF_DRAFTERS.some((d) => d.name === name)) return { error: "That is not one of the four game drafters." };
-  // Every drafted game is the first newsroom's, and follows its lessons, until each newsroom has its own daily games (PP-127).
-  const res = await runDrafter(name, supabase, { newsroomId: FIRST_NEWSROOM });
+  // Drafts for the signed-in person's newsroom only: its lessons, its once-a-day check, its budget (PP-137).
+  const res = await runDrafter(name, supabase, { newsroomId });
   revalidatePath("/admin/games");
   revalidatePath("/admin");
   const detail = res.errors?.length ? ` (${res.errors.join("; ")})` : "";

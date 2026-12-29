@@ -8,6 +8,7 @@
  * first error line. Plain relative imports only, so `node --test` can load it.
  */
 import { mountainMidnight } from "./mountainMidnight.js";
+import { needNewsroom } from "./newsrooms.js";
 
 /** The seven drafters, in the order the dashboard lists them (a test keeps this equal to DRAFTERS in drafterCron.js). */
 export const DRAFTER_NAMES = ["local-quiz", "local-predict", "local-poll", "local-satire", "local-headline", "local-neighborhood", "daily-news-quiz"];
@@ -23,16 +24,18 @@ export function firstErrorLine(errors) {
 }
 
 /**
- * The row for one finished run, from runDrafter's answer ({ ok, capped, report, errors }).
+ * The row for one finished run of ONE newsroom's drafter, from runDrafter's answer ({ ok, capped, report, errors }).
+ * `newsroomId` is required: a record that names no newsroom would land in the first one (PP-137).
  * Outcome: "ok" (ran, including "already drafted today" or "nothing to draft": the report says which),
  * "partial" (the points catch-up ran out of time and carries on next run, PP-109),
  * "capped" (stopped by the $10 monthly cap, no call made) or "failed".
  */
-export function runRow(drafter, result, now = Date.now()) {
+export function runRow(drafter, result, { newsroomId, now = Date.now() } = {}) {
   const r = result || {};
   const outcome = r.ok ? (r.partial ? "partial" : "ok") : r.capped ? "capped" : "failed";
   return {
     drafter,
+    newsroom_id: needNewsroom(newsroomId),
     ran_at: new Date(now).toISOString(),
     outcome,
     summary: String(r.report ?? "").slice(0, MAX_TEXT),
@@ -44,11 +47,11 @@ export function runRow(drafter, result, now = Date.now()) {
 /** The instant before which records are deleted. */
 export const retentionCutoff = (now = Date.now()) => new Date(now - RETENTION_DAYS * DAY_MS).toISOString();
 
-/** Write one record, then delete the ones older than 30 days. Never throws; returns { error } only when something failed. */
-export async function recordRun(supabase, drafter, result, now = Date.now()) {
+/** Write one newsroom's record, then delete the ones older than 30 days (all newsrooms'). Never throws; returns { error } only when something failed. */
+export async function recordRun(supabase, drafter, result, { newsroomId, now = Date.now() } = {}) {
   const errors = [];
   try {
-    const ins = await supabase.from("drafter_runs").insert(runRow(drafter, result, now));
+    const ins = await supabase.from("drafter_runs").insert(runRow(drafter, result, { newsroomId, now }));
     if (ins.error) errors.push(`could not record this run: ${ins.error.message}`);
   } catch (err) {
     errors.push(`could not record this run: ${err.message}`);
@@ -90,11 +93,12 @@ export function outcomeLabel(outcome, capUsd = 10) {
   return String(outcome);
 }
 
-/** Read today's records (since midnight Mountain) into dashboard lines. Never throws. */
-export async function readDrafterRuns(supabase, now = new Date()) {
+/** Read today's records (since midnight Mountain) of ONE newsroom into dashboard lines. Never throws. */
+export async function readDrafterRuns(supabase, newsroomId, now = new Date()) {
   try {
+    needNewsroom(newsroomId);
     const { data, error } = await supabase.from("drafter_runs").select("drafter,ran_at,outcome,summary,error")
-      .gte("ran_at", mountainMidnight(now)).order("ran_at", { ascending: false }).limit(200);
+      .eq("newsroom_id", newsroomId).gte("ran_at", mountainMidnight(now)).order("ran_at", { ascending: false }).limit(200);
     if (error) return { error };
     return { lines: latestPerDrafter(data) };
   } catch (err) {
