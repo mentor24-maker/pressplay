@@ -292,7 +292,7 @@ columns).
 | `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. Each row belongs to one newsroom (PP-126), which only that newsroom's staff see. | **Yes.** `/admin/games/<id>` writes it. |
 | `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. Each belongs to one newsroom (PP-126), and only its games follow it. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
 | `game_lesson_uses` | **Private.** The lessons each game was written with (PP-111). | Written by `runDrafter` in `src/lib/drafterCron.js`; shown on the game's page. |
-| `newsrooms` | **Private.** The newsrooms PressPlay serves (PP-113). One exists, "First newsroom" (id 1). `staff`, `games`, `game_feedback` and `game_lessons` each carry a `newsroom_id`; everything saved before it, and any row added without naming one, belongs to newsroom 1. Since PP-126 the feedback and lessons screens, the lesson updates and the drafters' lessons read it, so each newsroom's are its own. Games, the Games list and publishing are not split yet, and daily games and the AI budget per newsroom come in a later ticket (PP-127). | **Yes**: `src/lib/newsrooms.js` and `staffOf` in `src/lib/staffServer.js`. |
+| `newsrooms` | **Private.** The newsrooms PressPlay serves (PP-113). One exists, "First newsroom" (id 1). `staff`, `games`, `game_feedback` and `game_lessons` each carry a `newsroom_id`; everything saved before it, and any row added without naming one, belongs to newsroom 1. Since PP-126 the feedback and lessons screens, the lesson updates and the drafters' lessons read it, so each newsroom's are its own. The Games list, game pages, edits and publishing are split by newsroom since PP-136; daily drafts per newsroom come in a later ticket (PP-137). | **Yes**: `src/lib/newsrooms.js` and `staffOf` in `src/lib/staffServer.js`. |
 | `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | **Yes**, since PP-107: every signed-in answer to a quiz, Know Your City or Fact, Fiction, or Satire round adds its rows (`correct_answer`, `finish_round`, `perfect_round`, `streak_week`). Nothing shows points to players yet. |
 | `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js` every time points are worked out. |
 | `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Read for the dashboard's level (PP-128). |
@@ -899,8 +899,23 @@ or approved to published; sets `published_at` and `approved_by`), **Unpublish**
 status but retired); Unpublish and Retire ask "Are you sure?". A button only
 applies if the game is still in the status it was shown in; otherwise a plain
 error shows and nothing changes. This is the one publish path
-(`src/lib/adminGames.js`); the dashboard's "Drafts waiting" counts every draft
-game.
+(`src/lib/adminGames.js`); the dashboard's "Drafts waiting" counts the
+signed-in person's newsroom's drafts.
+
+**Each newsroom's games** (PP-136). Staff see, edit, publish, unpublish, retire
+and record results for only their own newsroom's games, and the dashboard's
+Drafts Waiting, Results Due and Games Published Today count only those. The
+newsroom is worked out on the server from the person's staff record, never from
+the page or a form; every function in `src/lib/adminGames.js` takes it as a
+required argument and throws when it is missing, and every write names it in the
+update itself. Another newsroom's game, opened by its address or changed by
+force, answers "does not exist". A hand-written quiz is saved to its writer's
+newsroom. **Publishing is held for any newsroom but the first:** the public
+pages show the newest published game whoever made it, so a second newsroom's
+quiz would replace the first's; Publish answers "Your newsroom has no page for
+readers yet, so its games cannot be published." until readers have a way to
+reach each newsroom's games (no ticket covers that yet). The page builder's game
+picker lists the first newsroom's published games, on purpose.
 
 **Editing a drafted game** (PP-50). A game's title in the list opens
 `/admin/games/<id>`, a form for fixing the AI's draft before publishing: a

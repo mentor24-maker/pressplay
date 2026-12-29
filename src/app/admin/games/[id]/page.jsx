@@ -43,7 +43,7 @@ export default async function AdminGame({ params }) {
   const { refused, supabase, userId, newsroomId } = await adminGate({ page: "games", what: "see the games" });
   if (refused) return refused;
   const { id } = await params;
-  const res = await getGame(supabase, id);
+  const res = await getGame(supabase, id, newsroomId);
   const back = <TitleRow title="Game" trail={[["Games", "/admin/games"], ["Game"]]} />;
   if (res.error) return <>{back}<p><strong>Could not read the game:</strong> {res.error}</p></>;
   if (res.missing) return <TitleRow title="No Such Game" trail={[["Games", "/admin/games"], ["No Such Game"]]} />;

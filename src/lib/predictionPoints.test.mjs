@@ -13,7 +13,7 @@ const KEY = questionKey("Will it pass?", ["Yes", "No"]);
 const pid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const RULES = { correct_prediction: { label: "c", points: 20, enabled: true }, correct_answer: { label: "a", points: 10, enabled: true } };
 const rulesRows = (over = {}) => Object.entries({ ...RULES, ...over }).map(([key, r]) => ({ key, label: r.label, points: r.points, enabled: r.enabled }));
-const gameRow = (over = {}) => ({ id: 5, type: "predict", status: "published", published_at: "2026-12-20T00:00:00Z", payload: { question: "Will it pass?", options: ["Yes", "No"], answer_date: "2027-01-30", ...over } });
+const gameRow = (over = {}) => ({ id: 5, type: "predict", status: "published", newsroom_id: 1, published_at: "2026-12-20T00:00:00Z", payload: { question: "Will it pass?", options: ["Yes", "No"], answer_date: "2027-01-30", ...over } });
 
 /** A small in-memory database: select/eq/not/in/order/range over tables, update on games, and the add_point_events function. */
 function memory({ games = [gameRow()], answers = [], events = [], rules = rulesRows(), failRpc = false, failTable = null, onRead = null, levels = [], profiles = [] } = {}) {
@@ -65,7 +65,7 @@ function memory({ games = [gameRow()], answers = [], events = [], rules = rulesR
 const pick = (player, choice, game = 5) => ({ id: player * 100 + game, game_id: game, question: KEY, player_id: pid(player), visitor: null, choice });
 const visitorPick = (choice) => ({ id: 999, game_id: 5, question: KEY, player_id: null, visitor: "11111111-1111-4111-8111-111111111111", choice });
 const totalOf = (m, player) => m.db.point_events.filter((e) => e.player_id === pid(player)).reduce((s, e) => s + e.points, 0);
-const rec = (m, outcome) => recordOutcome(m, 5, { outcome: String(outcome), note: "", now: Date.parse("2026-12-28T20:00:00Z"), staffId: pid(900) });
+const rec = (m, outcome) => recordOutcome(m, 5, { newsroomId: 1, outcome: String(outcome), note: "", now: Date.parse("2026-12-28T20:00:00Z"), staffId: pid(900) });
 
 test("recording a result pays each player who picked it right, once, and nobody else", async () => {
   const m = memory({ answers: [pick(1, 0), pick(2, 1), pick(3, 0), visitorPick(0)] });
@@ -303,7 +303,7 @@ test("two results recorded at nearly the same moment end with the last one paid"
     if (name === "point_events" && !flipped) { flipped = true; m.db.games[0].payload.outcome = 1; }
     return m.from(name);
   } };
-  const r = await recordOutcome(racing, 5, { outcome: "0", note: "", now: Date.parse("2026-12-28T20:00:00Z") });
+  const r = await recordOutcome(racing, 5, { newsroomId: 1, outcome: "0", note: "", now: Date.parse("2026-12-28T20:00:00Z") });
   assert.equal(r.payment.ok, true);
   assert.deepEqual([totalOf(m, 1), totalOf(m, 2)], [0, 20], "the players of the result that stands are the ones paid");
 });
