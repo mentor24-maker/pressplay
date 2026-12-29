@@ -121,3 +121,15 @@ export function newestCopy(names) {
 export function loadFinished(code) {
   return code === 0;
 }
+
+/**
+ * Is a leftover temporary folder from an earlier run one to clear away?
+ * `pid` is the process id that run saved in the folder (null when it saved none
+ * yet), `alive` says whether that process still runs, and `ageMs` is how old the
+ * folder is. A run still in progress is never touched; a folder with no saved id
+ * is left alone for ten minutes, because a run may have only just created it.
+ */
+export function isStaleRestoreDir({ pid, alive, ageMs }) {
+  if (Number.isInteger(pid) && pid > 0) return !alive;
+  return ageMs > 10 * 60 * 1000;
+}

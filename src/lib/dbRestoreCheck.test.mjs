@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countCopyRows, compareCounts, resultLine, failureLine, newestCopy, loadFinished } from "./dbRestoreCheck.js";
+import { countCopyRows, compareCounts, resultLine, failureLine, newestCopy, loadFinished, isStaleRestoreDir } from "./dbRestoreCheck.js";
 
 const COPY = [
   "CREATE TABLE public.stories (",
@@ -107,4 +107,11 @@ test("loadFinished accepts only a clean psql exit", () => {
   assert.equal(loadFinished(null), false); // killed
   assert.equal(loadFinished(1), false);
   assert.equal(loadFinished(3), false);
+});
+
+test("isStaleRestoreDir clears only folders whose run is gone", () => {
+  assert.equal(isStaleRestoreDir({ pid: 123, alive: true, ageMs: 99999999 }), false); // still running
+  assert.equal(isStaleRestoreDir({ pid: 123, alive: false, ageMs: 1000 }), true); // died
+  assert.equal(isStaleRestoreDir({ pid: null, alive: false, ageMs: 1000 }), false); // just created
+  assert.equal(isStaleRestoreDir({ pid: null, alive: false, ageMs: 11 * 60 * 1000 }), true); // abandoned
 });

@@ -367,7 +367,11 @@ and counts the rows:
   Supabase's own roles, loads the copy, and counts the rows of every `public`
   table and of `auth.users`. Each count is compared with the number of rows the
   copy itself holds. Then it stops the temporary database and deletes its
-  folder, whether the run went well, failed or was interrupted.
+  folder, whether the run went well, failed or was interrupted. If a run is
+  killed outright (the relay's force-kill after its time limit, a crash, a
+  power cut) it cannot clean up, so the next run first stops and removes any
+  `pp-restore-*` folder in `/tmp` that belongs to this user and whose run
+  (the process id saved in the folder) is no longer alive.
 - It prints one line: `Database restore ok:` with the file, tables and rows, or
   `Database restore FAILED:` naming the tables that are absent or differ, or the
   step that went wrong (a cut-off or empty copy, no Postgres installed). It

@@ -17,12 +17,12 @@
 //   PRESSPLAY_PG_BIN      the folder holding initdb, pg_ctl and psql
 //                         (default: /opt/homebrew/bin, /usr/local/bin, the path)
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createGunzip } from 'node:zlib';
-import { compareCounts, createCopyCounter, failureLine, loadFinished, newestCopy, resultLine } from '../src/lib/dbRestoreCheck.js';
+import { compareCounts, createCopyCounter, failureLine, isStaleRestoreDir, loadFinished, newestCopy, resultLine } from '../src/lib/dbRestoreCheck.js';
 
 // Postgres refuses to start under an unusable locale ("became multithreaded"); every program
 // this script starts inherits a valid one.
@@ -67,6 +67,45 @@ function finish(line, code) {
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(sig, () => finish(failureLine('the check was interrupted.'), 1));
+}
+
+// Clears away what an earlier run left behind when it was killed before it could
+// clean up (the relay's force-kill, a crash, a power cut): its temporary database
+// is stopped and its folder removed. A run still in progress is left alone.
+function sweepStale() {
+  let names = [];
+  try {
+    names = readdirSync(PRIVATE_BASE).filter((n) => n.startsWith('pp-restore-'));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const dir = join(PRIVATE_BASE, name);
+    try {
+      const st = statSync(dir);
+      if (!st.isDirectory() || st.uid !== process.getuid()) continue;
+      let pid = null;
+      try {
+        pid = Number.parseInt(readFileSync(join(dir, 'runner.pid'), 'utf8'), 10);
+      } catch {}
+      let alive = false;
+      if (Number.isInteger(pid) && pid > 0) {
+        try {
+          process.kill(pid, 0);
+          alive = true;
+        } catch (err) {
+          alive = err.code === 'EPERM';
+        }
+      }
+      if (!isStaleRestoreDir({ pid, alive, ageMs: Date.now() - st.mtimeMs })) continue;
+      if (existsSync(join(dir, 'data', 'postmaster.pid'))) {
+        spawnSync(join(pgBin, 'pg_ctl'), ['-D', join(dir, 'data'), '-m', 'immediate', '-w', '-s', 'stop'], { stdio: 'ignore', timeout: 30000 });
+      }
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // one folder that cannot be cleared must not stop today's check
+    }
+  }
 }
 
 function findTools() {
@@ -127,7 +166,13 @@ function load(file) {
     const gunzip = createGunzip();
     gunzip.on('error', () => child.stdin.destroy());
     child.stdin.on('error', () => {});
-    createReadStream(file).pipe(gunzip).pipe(child.stdin);
+    const src = createReadStream(file);
+    src.on('error', (err) => {
+      clearTimeout(timer);
+      child.kill('SIGKILL');
+      reject(new Step(`cannot read ${file.split('/').pop()} (${err.code || err.message}).`));
+    });
+    src.pipe(gunzip).pipe(child.stdin);
   });
 }
 
@@ -156,12 +201,15 @@ async function main() {
   pgBin = findTools();
   if (!pgBin) bail('Postgres is not installed on this machine (run: brew install postgresql@16).');
 
+  sweepStale();
+
   // What the copy says it holds (and whether it is whole), before any database exists.
   const copy = await readCopy(file);
   if (copy.cutOff) bail(`${shortName} is cut off: it does not end with the dump's closing line.`);
 
   // A private folder (mode 0700): only this user can open the socket inside it.
   workDir = mkdtempSync(join(PRIVATE_BASE, 'pp-restore-'));
+  writeFileSync(join(workDir, 'runner.pid'), String(process.pid)); // lets a later run tell this one is alive
   const init = run(join(pgBin, 'initdb'), ['-D', join(workDir, 'data'), '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-sync']);
   if (init.status !== 0) bail('the temporary database could not be created (initdb failed).');
   // The socket lives in workDir itself; listen_addresses is empty, so no network port is opened.
