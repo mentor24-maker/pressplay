@@ -22,7 +22,7 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
-  const [again, setAgain] = useState(false); // playing it again: the first answer counts, so no points are shown (PP-132)
+  const [fresh, setFresh] = useState([]); // the questions whose answer this time was the first saved: only those can show points (PP-132)
   const saves = questions[0]?.answer === undefined; // the admin preview and the sample page carry their own answers and save nothing
   const done = index >= questions.length;
 
@@ -33,10 +33,9 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
         {closingLine === undefined
           ? <p className="snippet">A new {name} comes out each day.</p>
           : closingLine ? <p className="snippet">{closingLine}</p> : null}
-        {saves && !again && <RoundPoints gameId={gameId} />}
-        {saves && again && <p className="points-end" role="status">You played this round before, so your first answer counts and there are no points this time.</p>}
+        {saves && <RoundPoints gameId={gameId} freshKeys={fresh} />}
         <p style={{ marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); setAgain(true); }}>Play again</button>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); setFresh([]); }}>Play again</button>
         </p>
       </div>
     );
@@ -55,6 +54,7 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
     if (got?.gone) { setGone(true); return; }
     if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
     setReveal(got);
+    if (got.fresh === true) setFresh((f) => [...f, questionKey(q.question, q.options)]);
     if (i === got.answer) setScore((s) => s + 1);
   };
   const choose = (i) => {
@@ -89,7 +89,7 @@ export default function KnowYourCityGame({ gameId: pageGameId, questions: pageQu
       {reveal && (
         <div className="reveal">
           <p><strong>{picked === reveal.answer ? "Correct." : "Not quite."}</strong> {reveal.explanation}
-            {saves && !again && picked === reveal.answer && <> <QuestionPoints key={index} gameId={gameId} question={questionKey(q.question, q.options)} picked={picked} /></>}
+            {saves && picked === reveal.answer && <> <QuestionPoints key={index} gameId={gameId} question={questionKey(q.question, q.options)} fresh={reveal.fresh} /></>}
           </p>
           {/* A link into the same page (the sample newspaper, PP-89) stays in this tab. */}
           {reveal.url?.startsWith("#") && <p><a href={reveal.url} onClick={() => record("story")}>See it in the story</a></p>}

@@ -74,7 +74,7 @@ export default function PlayBoard({ path, children }) {
     setRevealed(null);
     return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true }
       : typeof entry.expect === "string" ? (data ? (data.full ? { full: true } : { ok: true, reveal: data.reveal ?? null }) : null) // What Happens Next?: `full`, or `ok` when the server answered, so the game can tell a closed question from a failed save
-        : data?.reveal ?? null)); // the quizzes keep their reply
+        : data?.reveal ? { ...data.reveal, fresh: data.fresh === true } : null)); // the quizzes keep their reply, and whether it was a first answer (PP-132)
   }, [send]);
 
   const reportWithForget = useMemo(() => Object.assign((entry) => report(entry), { forget }), [report, forget]);

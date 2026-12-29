@@ -4,11 +4,18 @@ import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { registerPlayer } from "./actions";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
+import { afterRegistering } from "@/lib/afterRegistering";
 
 export default function RegisterForm({ signInHref = "/login" }) {
   const [state, action, pending] = useActionState(registerPlayer, null);
   const done = !!state?.done;
-  useEffect(() => { if (done) window.dispatchEvent(new Event(PLAYER_CHANGED)); }, [done]);
+  useEffect(() => {
+    if (!done) return;
+    afterRegistering({
+      post: () => fetch("/api/my-picks", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000) }),
+      announce: () => window.dispatchEvent(new Event(PLAYER_CHANGED)),
+    });
+  }, [done]);
   if (done) {
     return (
       <div className="playbox" role="status">

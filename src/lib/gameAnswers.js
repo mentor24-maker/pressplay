@@ -71,7 +71,7 @@ export function countList(rows, options) {
 
 /**
  * Save an answer (unless `save` is false or the question has closed) and count
- * everyone's. Returns { ok, full, mine, counts, reveal, paid }, { missing: true } for a
+ * everyone's. Returns { ok, full, mine, counts, reveal, paid, fresh } (`fresh`: this was the first answer saved for the question), { missing: true } for a
  * question that is not being played, or { error }. `paid` is the games a signed-in
  * player's points should be worked out for (src/lib/pointsEarned.js), or null for all.
  */
@@ -92,13 +92,23 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
       if ((moving.data ?? []).length < 1000) break;
     }
   }
+  // Is this the first answer to this question from this player? Only a first answer can earn points (PP-132): the page
+  // is told so here, because its own memory is lost when the page reloads. An answer under the player's visitor id counts as theirs.
+  let existed = false;
+  if (save && q.open && (playerId || visitor)) {
+    let probe = supabase.from("game_answers").select("id").eq("game_id", gameId).eq("question", question).limit(1);
+    probe = playerId && visitor ? probe.or(`player_id.eq.${playerId},visitor.eq.${visitor}`) : playerId ? probe.eq("player_id", playerId) : probe.eq("visitor", visitor);
+    const seen = await probe;
+    if (seen.error) return { error: seen.error.message };
+    existed = (seen.data ?? []).length > 0;
+  }
   const { data, error } = await supabase.rpc("save_game_answer", {
     p_game: gameId, p_question: question, p_choice: choice, p_player: playerId, p_visitor: visitor,
     p_save: save && q.open, p_max: MAX_VISITOR_ANSWERS_PER_DAY,
   });
   if (error) return { error: error.message };
   if (!data || !Array.isArray(data.counts)) return { error: "the database gave no clear answer" };
-  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal, paid };
+  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal, paid, fresh: save && q.open && data.full !== true && !existed };
 }
 
 /**
@@ -110,5 +120,6 @@ export function publicReply(result, registered) {
   const reveal = result.reveal ?? null;
   // `full`: a visitor's answer was not saved because this question reached the day's limit of answers without an account.
   const full = result.full === true && !registered ? { full: true } : {};
-  return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal } : { registered: false, reveal, ...full };
+  const fresh = { fresh: result.fresh === true }; // PP-132: only a first answer shows points
+  return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal, ...fresh } : { registered: false, reveal, ...fresh, ...full };
 }

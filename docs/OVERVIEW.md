@@ -629,11 +629,17 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   the page calls them what the round "would have earned" and invites them to register. `/api/answers` still pays after its
   reply (`after()`), so the page looks at the ledger up to five times (`src/components/RoundPoints.jsx`) and, if an award has
   not arrived, says the points will show on the dashboard shortly; it never guesses a number. Nothing is shown for a switched-off
-  rule, a round that no longer pays, a question first answered earlier or differently (the first answer counts), or the
-  admin preview and sample newspaper page (their questions carry their own answers and save nothing). Playing again shows
-  "no points this time". A new level is announced once on the round's end screen: the browser keeps the starting points of the
+  rule, a round that no longer pays, a question answered before (the first answer counts), or the
+  admin preview and sample newspaper page (their questions carry their own answers and save nothing). Whether an answer is a
+  first answer is decided by the server, not by the page's memory or the clock: `/api/answers` looks for an earlier answer to the
+  question (under the player or the visitor cookie) before saving and replies `fresh: true` only for the first. So playing again,
+  even after a reload, shows "no points this time", for players and visitors. Registering from `/register` moves the visitor's
+  answers to the account and pays them (`src/lib/afterRegistering.js`, a POST to `/api/my-picks`) before the page is told the sign-in
+  changed; the end screen then looks again and shows the points as paid. A failed look at the ledger is tried again like a slow
+  one and never hides what an earlier look showed. A new level is announced once on the round's end screen: the browser keeps the starting points of the
   highest level it has been told about, per player, in `localStorage` (`pressplay.level.<player id>`), noted silently
-  when the page learns who is signed in, so only a rise during a visit is announced. Movement is only added under
+  when the page learns who is signed in (the first time, or when it is higher than the one stored, so a level reached some other
+  way is not credited to the next round), so only a rise during a round is announced. Movement is only added under
   `prefers-reduced-motion: no-preference`, and the text sits in polite live regions. What Happens Next? says on locking what a
   right pick pays (the rule's points, when it is on); its points still arrive when staff record the result.
 - **What Happens Next? picks earn points on the account (PP-108).** When staff

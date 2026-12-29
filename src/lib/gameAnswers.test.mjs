@@ -43,28 +43,41 @@ test("questionsOf reads every kind of public game, and only published ones", () 
   assert.deepEqual(questionsOf(null, TODAY), []);
 });
 
-function fakeDb(game, answer = { data: { full: false, mine: 1, counts: [{ choice: 1, n: 3 }] }, error: null }) {
+/** The question's earlier saved answers: `existing` rows come back when the answer is looked up before it is saved (PP-132). */
+const withProbe = (chain, existing = []) => Object.assign(chain, { limit: () => chain, or: () => chain, then: (ok, bad) => Promise.resolve({ data: existing, error: null }).then(ok, bad) });
+function fakeDb(game, answer = { data: { full: false, mine: 1, counts: [{ choice: 1, n: 3 }] }, error: null }, existing = []) {
   const calls = [];
-  const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: game, error: null }) };
+  const chain = withProbe({ select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: game, error: null }) }, existing);
   return { calls, from: () => chain, rpc: async (name, args) => { calls.push([name, args]); return answer; } };
 }
 const ask = { gameId: 7, question: questionKey(q.question, q.options), choice: 1 };
 
 test("answerQuestion saves under who it was given and returns a count per option", async () => {
   const db = fakeDb(city);
-  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" }, paid: [7] });
+  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" }, paid: [7], fresh: true });
   const [name, args] = db.calls[0];
   assert.equal(name, "save_game_answer");
   assert.deepEqual([args.p_player, args.p_visitor, args.p_save], [null, "v", true]);
 });
 
+test("only the first answer to a question is fresh, and a reply says so (PP-132)", async () => {
+  assert.equal((await answerQuestion(fakeDb(city), ask, { playerId: "p", today: TODAY })).fresh, true);
+  assert.equal((await answerQuestion(fakeDb(city, undefined, [{ id: 1 }]), ask, { playerId: "p", today: TODAY })).fresh, false, "an earlier answer: play again after a reload");
+  assert.equal((await answerQuestion(fakeDb(city, undefined, [{ id: 1 }]), ask, { visitor: "v", today: TODAY })).fresh, false, "the same for a visitor");
+  assert.equal((await answerQuestion(fakeDb(city), ask, { visitor: "v", save: false, today: TODAY })).fresh, false, "nothing saved, nothing earned");
+  assert.equal(publicReply({ reveal: null, fresh: false }, true).fresh, false);
+  assert.equal(publicReply({ reveal: null, fresh: true }, false).fresh, true);
+  assert.equal(publicReply({ reveal: null }, true).fresh, false, "when in doubt, no points are shown");
+});
+
 test("a signed-in player's earlier answers as a visitor are paid too, game by game (PP-107)", async () => {
   const db = fakeDb(city);
   const moved = [{ game_id: 3 }, { game_id: 7 }, { game_id: 3 }];
-  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const chain = withProbe({ select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) });
   const both = { ...db, from: (table) => (table === "game_answers" ? chain : db.from()) };
   assert.deepEqual((await answerQuestion(both, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, [7, 3]);
-  const broken = { ...db, from: (table) => (table === "game_answers" ? { select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: "boom" } }) }) }) }) } : db.from()) };
+  const brokenChain = withProbe({ select: () => brokenChain, eq: () => brokenChain, order: () => brokenChain, range: async () => ({ data: null, error: { message: "boom" } }) });
+  const broken = { ...db, from: (table) => (table === "game_answers" ? brokenChain : db.from()) };
   assert.equal((await answerQuestion(broken, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, null, "when the move cannot be read, every game is paid");
   assert.deepEqual((await answerQuestion(db, ask, { playerId: "p", visitor: null, today: TODAY })).paid, [7]);
 });
@@ -72,7 +85,7 @@ test("a signed-in player's earlier answers as a visitor are paid too, game by ga
 test("a visitor with more than 1,000 earlier answers has every game paid, read a page at a time (PP-107)", async () => {
   const db = fakeDb(city);
   const all = Array.from({ length: 2100 }, (_, i) => ({ game_id: 100 + Math.floor(i / 5) })); // 420 games, the database hands back 1,000 at a time
-  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async (a, b) => ({ data: all.slice(a, Math.min(b, a + 999) + 1), error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const chain = withProbe({ select: () => chain, eq: () => chain, order: () => chain, range: async (a, b) => ({ data: all.slice(a, Math.min(b, a + 999) + 1), error: null }), maybeSingle: async () => ({ data: city, error: null }) });
   const paid = (await answerQuestion({ ...db, from: (table) => (table === "game_answers" ? chain : db.from()) }, ask, { playerId: "p", visitor: "v", today: TODAY })).paid;
   assert.equal(paid.length, 421);
   assert.ok(paid.includes(7) && paid.includes(519));
@@ -110,15 +123,15 @@ test("a database error, or an answer that makes no sense, is an error", async ()
 
 test("someone without an account is never sent the figures", () => {
   const result = { ok: true, mine: 1, counts: [0, 3, 0] };
-  assert.deepEqual(publicReply(result, false), { registered: false, reveal: null });
-  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal: null });
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal: null, fresh: false });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal: null, fresh: false });
 });
 
 test("everyone is told the right answer, and only registered players get the figures (PP-105)", () => {
   const reveal = { answer: 1, explanation: "why", source: "X", url: "https://x.test/s" };
   const result = { ok: true, mine: 1, counts: [0, 3, 0], reveal };
-  assert.deepEqual(publicReply(result, false), { registered: false, reveal });
-  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal });
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal, fresh: false });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal, fresh: false });
 });
 
 test("the shares and the comparison line", () => {
