@@ -11,6 +11,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
 import { loadProgress } from "@/lib/playerProgress";
+import { loadStandings, pointsWord, TOP_ON_DASHBOARD } from "@/lib/leaderboard";
+import { parseAdminEmails } from "@/lib/staffRole";
 import RetryButton from "./RetryButton";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +60,10 @@ export default async function Dashboard() {
       </main>
     );
   }
+
+  // The top five this week. A failed read here must not take the dashboard down: it shows a short note instead.
+  const board = await loadStandings(admin, { period: "week", playerId: user.id, adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS), limit: TOP_ON_DASHBOARD });
+  if (board.error) console.error(`The dashboard's leaderboard could not be read: ${board.error}`);
 
   const p = result.progress;
   const level = p.level;
@@ -111,9 +117,35 @@ export default async function Dashboard() {
       <p className="dash-links">
         <Link href="/dashboard/points">Where my points came from</Link>
         <Link href="/dashboard/answers">My answers</Link>
+        <Link href="/leaderboard">Leaderboard</Link>
         <Link href="/dashboard/settings">Settings</Link>
         <Link href="/how-points-work">How points work</Link>
       </p>
+
+      <section className="dash-section" aria-labelledby="dash-board">
+        <h2 id="dash-board">Leaderboard: top five this week</h2>
+        {board.error ? (
+          <p className="dash-note" role="alert">The leaderboard could not be read just now. Reload the page to try again, or <Link href="/leaderboard">open the full leaderboard</Link>.</p>
+        ) : (
+          <>
+            {board.rows.length === 0 ? (
+              <p className="dash-note">Nobody has points this week yet. <Link href="/daily-news-quiz">Play a round</Link> to be first.</p>
+            ) : (
+              <ol className="dash-list lb-list">
+                {board.rows.map((r) => (
+                  <li key={r.place} className={r.me ? "lb-me" : undefined}>
+                    <span><span className="lb-place">{r.place}.</span> {r.name}{r.me ? " (you)" : ""}</span>
+                    <strong>{pointsWord(r.points)}</strong>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {board.mine && <p className="dash-note">You are number {board.mine.place} this week with {pointsWord(board.mine.points)}.</p>}
+            {board.hidden && <p className="dash-note">You left the leaderboard, so nobody else sees you. <Link href="/dashboard/settings">Rejoin in settings</Link>.</p>}
+            <p className="dash-note"><Link href="/leaderboard">See the full leaderboard</Link></p>
+          </>
+        )}
+      </section>
 
       <section className="dash-section" aria-labelledby="dash-today">
         <h2 id="dash-today">Today’s games</h2>

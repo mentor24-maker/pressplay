@@ -195,4 +195,6 @@ a.gamecard:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
 .dash-links{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px;font-weight:700}
 .dash-day{margin-top:18px}
 .dash-day h3{font-size:17px;color:var(--navy);margin-bottom:8px}
+.lb-place{display:inline-block;min-width:2.2em;font-weight:700;color:var(--muted)}
+.lb-me{background:var(--teal-soft)!important;border-color:var(--line)!important}
 .dash-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}

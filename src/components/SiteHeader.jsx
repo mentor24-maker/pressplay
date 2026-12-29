@@ -11,6 +11,7 @@ export const MENU = [
   { href: "/fact-fiction-satire", label: "Fact, Fiction, or Satire" },
   { href: "/what-happens-next", label: "What Happens Next?" },
   { href: "/events", label: "Events" },
+  { href: "/leaderboard", label: "Leaderboard" },
 ];
 
 export default function SiteHeader() {
