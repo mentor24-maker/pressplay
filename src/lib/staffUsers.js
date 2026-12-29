@@ -93,6 +93,19 @@ export function retryAllowed(cookieUserId, sessionUserId) {
   return typeof cookieUserId === "string" && cookieUserId.length > 0 && cookieUserId === sessionUserId;
 }
 
+/** What accepting an offer sends to Supabase to clear it. Supabase MERGES app_metadata: a field left out stays, only a field sent as null is deleted. */
+export const OFFER_CLEARED = { pending_staff_role: null, pending_staff_at: null, player: false };
+
+const LINK_METHODS = ["otp", "recovery", "magiclink"];
+
+/** Was this session opened by an emailed link a few minutes ago (and not by typing a password)? `claims` are the session's verified claims; `nowSeconds` is the time in seconds. */
+export function sessionOpenedByLink(claims, nowSeconds, windowSeconds = 600) {
+  const amr = Array.isArray(claims?.amr) ? claims.amr.filter((a) => a && typeof a.timestamp === "number") : [];
+  if (!amr.length) return false;
+  const newest = amr.reduce((a, b) => (b.timestamp > a.timestamp ? b : a));
+  return LINK_METHODS.includes(newest.method) && nowSeconds - newest.timestamp >= 0 && nowSeconds - newest.timestamp <= windowSeconds;
+}
+
 /** Reads one Auth account. { account } (null when the account no longer exists) or { error } in plain words. `supabase` is the admin client. */
 export async function readAccount(supabase, userId) {
   const { data, error } = await supabase.auth.admin.getUserById(userId);
@@ -145,4 +158,16 @@ export async function removeStaffAccess({ supabase, targetId, adminEmailsSetting
     return { error: `Access was probably removed, but that could not be confirmed (${readError.message}).${offer} Reload the page and check the list.` };
   }
   return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
+}
+
+/**
+ * PP-123: which path an invite takes. `existing` is the Auth account for the email (or null); `onStaff` is whether it has a staff row.
+ * "new" (no account: invite email, staff row now), "already-staff", "resend" (on staff but never finished: invite email again),
+ * "invite-again" (account never confirmed, no staff row: invite email, staff row now), or
+ * "emailed-link" (any confirmed account with no staff row, however it was made: save the offer, email a link, write the row only when the link is followed).
+ */
+export function invitePath({ existing, onStaff }) {
+  if (!existing) return "new";
+  if (onStaff) return needsInviteAgain(existing) ? "resend" : "already-staff";
+  return needsInviteAgain(existing) ? "invite-again" : "emailed-link";
 }
