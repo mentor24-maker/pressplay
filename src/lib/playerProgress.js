@@ -12,8 +12,8 @@
  */
 import { questionKey } from "./questionKey.js";
 import { earnedAwards, kindOf } from "./pointsEarned.js";
-import { loadRules } from "./points.js";
-import { levelProgress, levelFor, saveTopLevel } from "./playerLevel.js";
+import { loadRules, RULE_KEYS } from "./points.js";
+import { levelProgress, levelFor, saveTopLevel, sortLevels } from "./playerLevel.js";
 import { isKnowYourCity, fullQuiz as fullKnowYourCity } from "./knowYourCity.js";
 import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound, CHOICES } from "./factFictionSatire.js";
@@ -26,6 +26,8 @@ const CHUNK = 100;
 const READ_PER_TYPE = [["quiz", 30], ["satire", 30], ["predict", 40]];
 export const RECENT_ANSWERS = 5;
 export const WAITING_SHOWN = 10;
+export const ANSWERS_PER_PAGE = 20;
+export const AWARDS_SHOWN = 200;
 
 /** The games, in the order the dashboard lists them, with the page each lives on. */
 export const GAME_KINDS = Object.freeze([
@@ -54,15 +56,16 @@ export function streakSummary(runs, today) {
 /**
  * A game's questions as the dashboard needs them: [{ key, text, options, answer }] where `answer` is the right option's
  * index, or null while not known (a prediction before its result). The key is the one a saved answer carries.
+ * `source` and `url` are the story it came from ("" when it has none).
  */
 export function questionList(game, today = todayMountain()) {
   if (!game) return [];
   const round = fullRound(game);
-  if (round) return round.headlines.map((h) => ({ key: questionKey(h.headline, CHOICES), text: h.headline, options: [...CHOICES], answer: CHOICES.indexOf(h.answer) }));
+  if (round) return round.headlines.map((h) => ({ key: questionKey(h.headline, CHOICES), text: h.headline, options: [...CHOICES], answer: CHOICES.indexOf(h.answer), source: h.source, url: h.url }));
   const prediction = publicPrediction(game, today);
-  if (prediction) return [{ key: questionKey(prediction.question, prediction.options), text: prediction.question, options: prediction.options, answer: prediction.outcome }];
+  if (prediction) return [{ key: questionKey(prediction.question, prediction.options), text: prediction.question, options: prediction.options, answer: prediction.outcome, source: prediction.source, url: prediction.url }];
   const quiz = isKnowYourCity(game) ? fullKnowYourCity(game) : isDailyNewsQuiz(game) ? fullDailyNews(game) : null;
-  return quiz ? quiz.questions.map((q) => ({ key: questionKey(q.question, q.options), text: q.question, options: q.options, answer: q.answer })) : [];
+  return quiz ? quiz.questions.map((q) => ({ key: questionKey(q.question, q.options), text: q.question, options: q.options, answer: q.answer, source: q.source, url: q.url })) : [];
 }
 
 /** Which dashboard game a games row belongs to ("daily_news", "know_your_city", "satire", "predict"), or null. */
@@ -140,9 +143,11 @@ async function readAll(build) {
   const rows = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await build().range(from, from + PAGE - 1);
-    if (error) return { error: error.message };
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) return { rows };
+    if (error) return { error: error.message || "a read failed" };
+    // An empty-bodied reply (a 404, say) comes back as no data and no error: that is a failed read, not an empty list.
+    if (!Array.isArray(data)) return { error: "a read failed" };
+    rows.push(...data);
+    if (data.length < PAGE) return { rows };
   }
 }
 
@@ -227,6 +232,176 @@ export async function loadProgress(supabase, playerId, { today = todayMountain()
         hasAnswers: answers.rows.length > 0,
       },
     };
+  } catch (e) {
+    return { error: e?.message || String(e) };
+  }
+}
+
+// ---- The points and answers pages, and How Points Work (PP-129) ----
+
+const DELETED_GAME = "A game that has since been deleted";
+
+/** Which game an award is filed under: the game's name, or a plain label when no game row is left to name. */
+function awardGame(event, game) {
+  if (game) return LABELS[gameKind(game)] ?? "A game";
+  if (event.game_id != null) return DELETED_GAME;
+  // Staff record every What Happens Next? result, so a win carries a staff id too: it is still a game's award.
+  if (event.rule_key === "correct_prediction") return DELETED_GAME;
+  if (event.rule_key === "streak_week") return "Streak bonuses";
+  if (event.staff_id) return "Staff corrections";
+  return DELETED_GAME; // a game's awards lose their game when it is deleted
+}
+
+/**
+ * The points page's numbers from one player's ledger rows (negative ones too):
+ * { total, byRule, byGame, days, count, shown }. `byRule` and `byGame` are [{ label, points, count }] and each adds up to
+ * `total`; `days` is the newest `AWARDS_SHOWN` awards by day, newest first: [{ day, points, awards: [{ id, rule, game, points, reason }] }],
+ * where a day's `points` counts every award of that day, shown or not.
+ * - `events`: { id, rule_key, points, game_id, day, reason, staff_id }.  - `rules`: loadRules(...).rules.
+ */
+export function pointsBreakdown({ events, games, rules }) {
+  const byId = new Map((games ?? []).map((g) => [g.id, g]));
+  const rows = (events ?? []).map((e) => ({
+    id: e.id ?? 0, day: e.day, points: e.points,
+    rule: rules?.[e.rule_key]?.label ?? e.rule_key, ruleKey: e.rule_key,
+    game: awardGame(e, byId.get(e.game_id)), reason: typeof e.reason === "string" ? e.reason : "",
+  }));
+  const add = (map, label, points) => { const x = map.get(label) ?? { label, points: 0, count: 0 }; x.points += points; x.count += points < 0 ? -1 : 1; map.set(label, x); }; // a take-back (negative points) cancels one award; it is not one
+  const rule = new Map(), game = new Map(), dayTotal = new Map();
+  for (const r of rows) { add(rule, r.rule, r.points); add(game, r.game, r.points); dayTotal.set(r.day, (dayTotal.get(r.day) ?? 0) + r.points); }
+  const order = (list, first) => [...list.values()].sort((a, b) => {
+    const x = first.indexOf(a.label), y = first.indexOf(b.label);
+    return x === y ? (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) : x === -1 ? 1 : y === -1 ? -1 : x - y;
+  });
+  const shown = rows.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id)).slice(0, AWARDS_SHOWN);
+  const days = [];
+  for (const r of shown) {
+    if (days.length === 0 || days[days.length - 1].day !== r.day) days.push({ day: r.day, points: dayTotal.get(r.day), awards: [] });
+    days[days.length - 1].awards.push({ id: r.id, rule: r.rule, game: r.game, points: r.points, reason: r.reason });
+  }
+  return {
+    total: rows.reduce((sum, r) => sum + r.points, 0),
+    byRule: order(rule, RULE_KEYS.map((k) => rules?.[k]?.label)),
+    byGame: order(game, GAME_KINDS.map((g) => g.label)),
+    days, count: rows.length, shown: shown.length,
+  };
+}
+
+/**
+ * The answers page's rows, one per saved answer, in the order given. Each has the player's own answer and, only because they
+ * have answered it, the right one. A prediction with no result yet has no right answer (`right` is null).
+ * `result` is "right", "wrong", "waiting", "closed", or null when the question was rewritten or its game deleted
+ * (`state` then says which: "changed" or "gone"; otherwise "ok").
+ */
+export function answerRows({ answers, games, today = todayMountain() }) {
+  const byId = new Map((games ?? []).map((g) => [g.id, g]));
+  return (answers ?? []).map((a) => {
+    const when = Number.isNaN(Date.parse(a.created_at)) ? "" : todayMountain(Date.parse(a.created_at));
+    const base = { id: a.id, when, game: DELETED_GAME, question: "", choice: "", right: null, result: null, source: "", url: "", state: "gone" };
+    const game = byId.get(a.game_id);
+    if (!game) return base;
+    const kind = gameKind(game);
+    const label = LABELS[kind] ?? "A game";
+    const q = questionList(game, today).find((x) => x.key === a.question);
+    if (!q) return { ...base, game: label, state: "changed" };
+    const result = q.answer === null ? (game.status === "published" ? "waiting" : "closed") : q.answer === a.choice ? "right" : "wrong";
+    return {
+      ...base, game: label, state: "ok", question: q.text, choice: q.options[a.choice] ?? "", result,
+      right: q.answer === null ? null : q.options[q.answer] ?? null, source: q.source, url: q.url,
+    };
+  });
+}
+
+/** A read's error as text that is never empty (a reply with no body has an empty message, and "" reads as no error). */
+const errorText = (error, fallback) => (error && typeof error.message === "string" && error.message) || fallback;
+
+/** The games with these ids, any status, a few at a time. Returns { games } or { error }. */
+async function readGames(supabase, ids) {
+  const games = [];
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const { data, error } = await supabase.from("games").select("id,type,status,payload,published_at").in("id", unique.slice(i, i + CHUNK));
+    if (error) return { error: errorText(error, "the games could not be read") };
+    if (!Array.isArray(data)) return { error: "the games could not be read" };
+    games.push(...data);
+  }
+  return { games };
+}
+
+/** The player's points page: { points } (see pointsBreakdown), { noProfile: true } or { error }. Never throws. */
+export async function loadPoints(supabase, playerId) {
+  try {
+    const profile = await supabase.from("profiles").select("id").eq("id", playerId).maybeSingle();
+    if (profile.error) return { error: errorText(profile.error, "the profile could not be read") };
+    if (!profile.data) return { noProfile: true };
+    const [ledger, loaded] = await Promise.all([
+      readAll(() => supabase.from("point_events").select("id,rule_key,points,game_id,day,reason,staff_id").eq("player_id", playerId).order("id")),
+      loadRules(supabase),
+    ]);
+    if (ledger.error) return { error: ledger.error || "the points could not be read" };
+    if (loaded.error) return { error: loaded.error || "the rules could not be read" };
+    const read = await readGames(supabase, ledger.rows.map((r) => r.game_id).filter((id) => id != null));
+    if (read.error) return { error: read.error };
+    return { points: pointsBreakdown({ events: ledger.rows, games: read.games, rules: loaded.rules }) };
+  } catch (e) {
+    return { error: e?.message || String(e) };
+  }
+}
+
+/** One page of the player's answers, newest first: { answers: { rows, page, pages, total } }, { noProfile: true } or { error }. Never throws. */
+export async function loadAnswers(supabase, playerId, page = 1, { today = todayMountain() } = {}) {
+  try {
+    const at = Number.isSafeInteger(page) && page >= 1 ? page : 1;
+    const profile = await supabase.from("profiles").select("id").eq("id", playerId).maybeSingle();
+    if (profile.error) return { error: errorText(profile.error, "the profile could not be read") };
+    if (!profile.data) return { noProfile: true };
+    const from = (at - 1) * ANSWERS_PER_PAGE;
+    const { data, error, count } = await supabase.from("game_answers")
+      .select("id,game_id,question,choice,created_at", { count: "exact" })
+      .eq("player_id", playerId).order("created_at", { ascending: false }).order("id", { ascending: false })
+      .range(from, from + ANSWERS_PER_PAGE - 1);
+    if (error && error.code === "PGRST103") {
+      // A start point past the last row is an error (416) from the database's web layer, not an empty list: read the real total.
+      const all = await supabase.from("game_answers").select("id", { count: "exact", head: true }).eq("player_id", playerId);
+      if (all.error) return { error: errorText(all.error, "the answers could not be counted") };
+      if (!Number.isInteger(all.count)) return { error: "the answers could not be counted" };
+      const pages = Math.max(1, Math.ceil(all.count / ANSWERS_PER_PAGE));
+      return { answers: { rows: [], page: at, pages, total: all.count, past: true } };
+    }
+    if (error) return { error: errorText(error, "the answers could not be read") };
+    if (!Array.isArray(data) || !Number.isInteger(count)) return { error: "the answers could not be read" };
+    const total = count;
+    const read = await readGames(supabase, data.map((a) => a.game_id));
+    if (read.error) return { error: read.error };
+    return { answers: { rows: answerRows({ answers: data, games: read.games, today }), page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
+  } catch (e) {
+    return { error: e?.message || String(e) || "the answers could not be read" };
+  }
+}
+
+const RULE_TEXT = {
+  correct_answer: "Every question you get right.",
+  finish_round: "Answering every question in a round.",
+  perfect_round: "Getting every question in a round right.",
+  correct_prediction: "A What Happens Next? pick that matches the result once it is in.",
+  streak_week: "Seven days in a row, each with a finished round or a What Happens Next? pick. Answering only part of a round does not count the day. It pays again on every seventh day of a streak.",
+};
+
+/** The ways to earn points for How Points Work: the switched-on rules, in the usual order, each { key, label, points, text }. */
+export function earnableRules(rules) {
+  const keys = Object.keys(rules ?? {});
+  const ordered = [...RULE_KEYS.filter((k) => keys.includes(k)), ...keys.filter((k) => !RULE_KEYS.includes(k)).sort()];
+  return ordered
+    .filter((k) => rules[k].enabled === true && Number.isSafeInteger(rules[k].points))
+    .map((k) => ({ key: k, label: rules[k].label, points: rules[k].points, text: RULE_TEXT[k] ?? "" }));
+}
+
+/** What How Points Work shows, read fresh: { rules, levels, levelsError? } or { error } when the rules cannot be read (no built-in numbers). Never throws. */
+export async function loadRuleSheet(supabase) {
+  try {
+    const [loaded, levels] = await Promise.all([loadRules(supabase), supabase.from("game_levels").select("id,name,min_points")]);
+    if (loaded.error) return { error: loaded.error };
+    return { rules: earnableRules(loaded.rules), levels: levels.error ? [] : sortLevels(levels.data), ...(levels.error ? { levelsError: true } : {}) };
   } catch (e) {
     return { error: e?.message || String(e) };
   }
