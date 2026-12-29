@@ -92,3 +92,21 @@ export function readToldLevel(storage, player) {
 export function saveToldLevel(storage, player, value) {
   try { if (Number.isFinite(value)) storage?.setItem(`pressplay.level.${player}`, String(value)); } catch { /* the level is announced again at worst */ }
 }
+
+/**
+ * The badges to announce at the end of a round (PP-133): those /api/points-earned names that this browser has not been told about
+ * (`told` is the list of badge keys it has been told, for this player). Returns { announce: [badge], store: [keys] }, so a badge is
+ * announced once and a reload does not say it again. Only an end screen that shows earned points announces anything.
+ */
+export function badgeMoment(told, badges) {
+  const known = new Set(Array.isArray(told) ? told : []);
+  const fresh = (Array.isArray(badges) ? badges : []).filter((b) => b && typeof b.key === "string" && !known.has(b.key));
+  return { announce: fresh, store: [...known, ...fresh.map((b) => b.key)].slice(-100) };
+}
+
+export function readToldBadges(storage, player) {
+  try { const v = JSON.parse(storage?.getItem(`pressplay.badges.${player}`) ?? "[]"); return Array.isArray(v) ? v.filter((k) => typeof k === "string") : []; } catch { return []; }
+}
+export function saveToldBadges(storage, player, keys) {
+  try { storage?.setItem(`pressplay.badges.${player}`, JSON.stringify(keys)); } catch { /* announced again at worst */ }
+}

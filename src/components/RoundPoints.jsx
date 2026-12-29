@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
-import { chipFor, endOfRound, levelMoment, lookUntil, readToldLevel, saveToldLevel } from "@/lib/roundView";
+import { badgeMoment, chipFor, endOfRound, levelMoment, lookUntil, readToldBadges, readToldLevel, saveToldBadges, saveToldLevel } from "@/lib/roundView";
 
 /** One look at the round: the reply, or null when it could not be had (nothing is shown then, never a guess). */
 export async function lookAtRound(gameId) {
@@ -66,11 +66,17 @@ export function QuestionPoints({ gameId, question, status }) {
 export function RoundPoints({ gameId, outcomes }) {
   const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"));
   const [level, setLevel] = useState(null);
+  const [badges, setBadges] = useState([]);
   const end = endOfRound(data, outcomes);
   useEffect(() => {
     if (end.kind !== "earned" || !data?.player) return;
     const { announce, store } = levelMoment(readToldLevel(window.localStorage, data.player), data.level, data.points, data.paid);
     if (announce) { setLevel(announce); saveToldLevel(window.localStorage, data.player, store); }
+  }, [data, end.kind]);
+  useEffect(() => {
+    if (end.kind !== "earned" || !data?.player) return;
+    const { announce, store } = badgeMoment(readToldBadges(window.localStorage, data.player), data.badges);
+    if (announce.length) { setBadges((now) => [...now, ...announce.filter((b) => !now.some((n) => n.key === b.key))]); saveToldBadges(window.localStorage, data.player, store); }
   }, [data, end.kind]);
   return (
     <div className="points-end" role="status" aria-live="polite">
@@ -91,6 +97,17 @@ export function RoundPoints({ gameId, outcomes }) {
           <ul>{end.lines.map((l) => <li key={l.label}>{l.label}: {l.points.toLocaleString("en-US")}</li>)}</ul>
           <p><Link className="btn" href="/register">Register free to keep your points</Link></p>
         </>
+      )}
+      {badges.length > 0 && (
+        <div className="badge-new">
+          {badges.map((b) => (
+            <p key={b.key} className="levelup">
+              {b.picture && <img className="badge-pic" src={`/badges/${b.picture}.svg`} alt={`${b.name} badge`} width="48" height="48" />}
+              <strong>New badge: {b.name}!</strong> {b.description}
+            </p>
+          ))}
+          <p><Link href="/dashboard">See all your badges</Link></p>
+        </div>
       )}
       {level && <p className="levelup"><strong>New level: {level.name}!</strong> You reached it with this round.</p>}
     </div>

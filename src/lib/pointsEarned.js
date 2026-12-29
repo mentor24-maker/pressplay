@@ -32,6 +32,7 @@ import { fullRound } from "./factFictionSatire.js";
 import { todayMountain, outcomeOf } from "./whatHappensNext.js";
 import { playerPredictionAwards } from "./predictionPoints.js";
 import { raiseTopLevels } from "./playerLevel.js";
+import { checkBadgesQuietly } from "./badges.js";
 
 /** How long after a newer round is published the older one still pays. */
 export const GRACE_MS = 24 * 3600 * 1000;
@@ -235,7 +236,7 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
     const events = await readAll(() => supabase.from("point_events").select("rule_key,day").eq("player_id", playerId).in("rule_key", ["finish_round", "streak_week"]).order("id"));
     if (events.error) return { error: events.error };
 
-    const { awards, errors } = earnedAwards({ playerId, rules: loaded.rules, answers: answers.rows, games, published, ledger: events.rows, payGames: gameIds });
+    const { awards, errors, runs } = earnedAwards({ playerId, rules: loaded.rules, answers: answers.rows, games, published, ledger: events.rows, payGames: gameIds });
 
     // A prediction whose result is already recorded pays too (a visitor's pick that has just joined the account).
     const paysPrediction = (g) => g.type === "predict" && outcomeOf(g) !== null
@@ -266,7 +267,11 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
         const t = (byRule[a.rule_key] ||= { count: 0, points: 0 });
         t.count += 1; t.points += a.points;
       }
-      if (dryRun) return { ok: true, added: awards.length, errors, byRule };
+      if (dryRun) {
+        // What the badge check would give, counting the awards a real run would add first. Nothing is written.
+        const would = await checkBadgesQuietly(supabase, playerId, { streakRuns: runs, pending: awards, dryRun: true });
+        return { ok: true, added: awards.length, errors, byRule, badges: would.given?.length ?? 0, ...(would.error ? { badgeFailed: true } : {}) };
+      }
     }
     // A player's highest level is kept once their total has reached it (PP-128). It is checked on every run, not only when
     // this one added points, and also when saving fails part way: points saved before the failure (or by an earlier run
@@ -301,7 +306,10 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
       }
     }
     await raiseLevel();
-    return { ok: true, added, errors, ...(byRule ? { byRule } : {}) };
+    // Badges are checked once the points are saved. A failed check is logged and never touches the answer or the points: the
+    // daily catch-up gives the badge (PP-133).
+    const badged = await checkBadgesQuietly(supabase, playerId, { streakRuns: runs });
+    return { ok: true, added, errors, ...(byRule ? { byRule, badges: badged.given?.length ?? 0, ...(badged.error ? { badgeFailed: true } : {}) } : {}) };
   } catch (e) {
     return { error: e?.message || String(e) };
   }

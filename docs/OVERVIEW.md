@@ -294,8 +294,8 @@ columns).
 | `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | **Yes**, since PP-107: every signed-in answer to a quiz, Know Your City or Fact, Fiction, or Satire round adds its rows (`correct_answer`, `finish_round`, `perfect_round`, `streak_week`). Nothing shows points to players yet. |
 | `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js` every time points are worked out. |
 | `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Read for the dashboard's level (PP-128). |
-| `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Not yet. |
-| `player_badges` | **Private.** Which badge a player earned and when, once each. | Not yet. |
+| `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Read and given by `src/lib/badges.js` (PP-133). |
+| `player_badges` | **Private.** Which badge a player earned and when, once each. | Written by `src/lib/badges.js`; never deleted (PP-133). |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
 
 (The ticket for this overview listed five tables; the schema had six, with
@@ -620,8 +620,8 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   rule change affects future awards only; the Game Manager ticket must settle that. **Report-only** mode (`npm run points:report`, or `/api/cron/points?report=1`
   with the secret) counts what a run would pay by rule and writes nothing. `npm run points`
   runs it by hand without the time limit. It refuses without a matching `CRON_SECRET`.
-  The admin dashboard shows its last run under Game Drafters Today. No levels or badges
-  yet, and nothing for answers without an account.
+  The admin dashboard shows its last run under Game Drafters Today. It also gives missed badges
+  (PP-133) and its line says how many ("gave 3 badges"; report-only says "would give"). Nothing for answers without an account.
 - **Points are shown as they are earned (PP-132).** `/api/points-earned` (`src/lib/roundPoints.js`) tells a game page what a
   round has earned. For a signed-in player it works out what is owed with `earnedAwards` (the one place the rules are written)
   and marks an award `paid` only when its row is in `point_events`; the figure shown for a paid award is the ledger row's own.
@@ -737,8 +737,22 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
   ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
   limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
-  be given a result). The dashboard also shows the top five this week (see the leaderboard below); no badges yet. The
+  be given a result). The dashboard also shows the top five this week (see the leaderboard below), and the badges (PP-133, below). The
   addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
+- **Badges (PP-133, `src/lib/badges.js`).** A badge is a measure and a target in `game_badges`. After points are saved (live
+  play through `awardPlayer`, a recorded or corrected prediction result through `payPrediction`, and the daily catch-up)
+  the check gives every active badge whose target is reached, to that player, once: `player_badges` has one row per player
+  and badge, so running the check twice or at once gives it once. A badge is never taken away (a corrected prediction result,
+  a retired game or a retired badge leaves it). A retired badge is given to nobody new. Measures are counted from the points
+  ledger so they match the dashboard: finished rounds, perfect rounds, right answers, right predictions (an award taken back
+  by a negative row does not count: its rows are added up and it counts only while the sum is above zero) and the longest streak
+  (the very days the streak bonus uses). Decisions: a one-game badge counts only awards whose game still exists (a deleted
+  game's awards lose their `game_id`, so they count toward all-games badges only, for both game badges alike); a round finished
+  while its rule was switched off has no ledger row and so is not counted; a failed check is logged and never touches an answer
+  or its points (the next catch-up gives the badge); a measure the code does not know is logged and skipped. The dashboard
+  shows earned badges with their dates (Mountain time) and progress on the rest ("32 of 50"); the end of a round names a badge
+  earned since the player's first answer to it, once per browser. The eight pictures are `public/badges/<picture>.svg`, each
+  with a title and an alt text. There is no admin page for badges yet (Phase 3).
 - **Settings (`/dashboard/settings`, PP-130).** A player changes their display name and leaves or rejoins the
   leaderboard (`profiles.leaderboard_hidden`; the leaderboard is `/leaderboard`, PP-131). One check serves registering and
   settings (`checkDisplayName` in `src/lib/playerAuth.js`): tidied spaces, 1 to 40 characters, never something that looks

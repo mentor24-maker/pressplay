@@ -15,6 +15,7 @@
  */
 import { loadRules } from "./points.js";
 import { earnedAwards } from "./pointsEarned.js";
+import { recentBadges } from "./badges.js";
 import { levelFor, readTotals, sortLevels } from "./playerLevel.js";
 
 /** A stand-in id for a visitor: awards need a player to be made, and a visitor's are never saved. */
@@ -53,7 +54,7 @@ export function summarize({ awards, ledger = new Map(), registered }) {
  */
 export async function roundEarnings(supabase, { playerId = null, visitor = null, gameId = null, now = Date.now() }) {
   try {
-    const out = { ok: true, registered: !!playerId, player: playerId, items: [], total: 0, paid: 0, waiting: false, level: null, points: null };
+    const out = { ok: true, registered: !!playerId, player: playerId, items: [], total: 0, paid: 0, waiting: false, level: null, points: null, badges: [] };
     // The round's ledger rows are read BEFORE the level's total: points saved between the two reads then show up in the level
     // the page is told, so a level reached by this round is never missed.
     const round = await roundOf(supabase, { playerId, visitor, gameId, out, now });
@@ -105,5 +106,17 @@ async function roundOf(supabase, { playerId, visitor, gameId, out, now }) {
     if (given.error) return { error: given.error.message };
     for (const r of given.data ?? []) ledger.set(r.award_key, r);
   }
-  return { ...out, ...summarize({ awards: owed.awards, ledger, registered: !!playerId }) };
+  const summary = summarize({ awards: owed.awards, ledger, registered: !!playerId });
+  // Badges earned since the player's first answer to this round, to announce beside the points (PP-133). A failed read shows
+  // none and never changes the points; the dashboard has them.
+  let badges = [];
+  if (playerId) {
+    const since = Math.min(...answers.data.map((a) => timeOf(a.created_at)).filter((t) => t !== null));
+    if (Number.isFinite(since)) {
+      const got = await recentBadges(supabase, playerId, new Date(since).toISOString());
+      if (got.error) console.error(`A round's new badges could not be read: ${got.error}`);
+      else badges = got.badges;
+    }
+  }
+  return { ...out, ...summary, badges };
 }

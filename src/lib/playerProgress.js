@@ -13,6 +13,7 @@
 import { questionKey } from "./questionKey.js";
 import { earnedAwards, kindOf } from "./pointsEarned.js";
 import { loadRules, RULE_KEYS } from "./points.js";
+import { badgeProgress, gameAddress } from "./badges.js";
 import { levelProgress, levelFor, saveTopLevel, sortLevels } from "./playerLevel.js";
 import { isKnowYourCity, fullQuiz as fullKnowYourCity } from "./knowYourCity.js";
 import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
@@ -177,7 +178,7 @@ export async function loadProgress(supabase, playerId, { today = todayMountain()
     if (!profile.data) return { noProfile: true };
 
     const [ledger, answers, levels, loaded, current] = await Promise.all([
-      readAll(() => supabase.from("point_events").select("rule_key,points,day").eq("player_id", playerId).order("id")),
+      readAll(() => supabase.from("point_events").select("rule_key,points,day,game_id,question,award_key").eq("player_id", playerId).order("id")),
       readAll(() => supabase.from("game_answers").select("id,game_id,question,choice,created_at").eq("player_id", playerId).order("id")),
       supabase.from("game_levels").select("id,name,min_points"),
       loadRules(supabase),
@@ -218,6 +219,24 @@ export async function loadProgress(supabase, playerId, { today = todayMountain()
       if (raised.error) console.error(`A player's highest level was not saved: ${raised.error.message}`);
     }
 
+    // Badges (PP-133). A failed read here must not take the dashboard down: the page says the badges could not be read.
+    let badges;
+    try {
+      const [defs, held] = await Promise.all([
+        supabase.from("game_badges").select("key,name,description,picture,measure,target,game,status"),
+        supabase.from("player_badges").select("badge_key,earned_at").eq("player_id", playerId),
+      ]);
+      if (defs.error || held.error) throw new Error((defs.error || held.error).message || "a read failed");
+      const addresses = new Map(allGames.map((g) => [g.id, gameAddress(g)]));
+      badges = badgeProgress({
+        badges: defs.data ?? [], held: held.data ?? [], events: ledger.rows,
+        streakLongest: streakSummary(earned.runs, today).longest, addressOf: (id) => addresses.get(id) ?? null,
+      });
+    } catch (e) {
+      console.error(`The dashboard's badges could not be read: ${e?.message || e}`);
+      badges = { error: true, earned: [], toGo: [] };
+    }
+
     const waiting = waitingPredictions({ games: allGames, answers: answers.rows, today });
     return {
       progress: {
@@ -230,6 +249,7 @@ export async function loadProgress(supabase, playerId, { today = todayMountain()
         waitingCount: waiting.length,
         recent: recentAnswers({ games: allGames, answers: answers.rows, today }),
         hasAnswers: answers.rows.length > 0,
+        badges,
       },
     };
   } catch (e) {

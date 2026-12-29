@@ -89,7 +89,7 @@ export const MAX_FAILURES_IN_A_ROW = 5;
  */
 export async function runCatchUp(supabase, { after = null, report = false, budgetMs = RUN_BUDGET_MS, award = awardPlayer, now = () => Date.now() } = {}) {
   const started = now();
-  const out = { ok: true, partial: false, next: null, players: 0, awards: 0, points: 0, byRule: {}, errors: [], failed: false };
+  const out = { ok: true, partial: false, next: null, players: 0, awards: 0, points: 0, badges: 0, badgeFailures: 0, byRule: {}, errors: [], failed: false };
   // Any error, wherever it came from, makes the run a failure: it is never hidden behind "partial".
   const finish = () => { if (out.errors.length > 0) { out.ok = false; out.failed = true; } return out; };
   let cursor = after;
@@ -115,6 +115,8 @@ export async function runCatchUp(supabase, { after = null, report = false, budge
         inARow = 0;
         out.players += 1;
         out.awards += r.added ?? 0;
+        out.badges += r.badges ?? 0;
+        if (r.badgeFailed) out.badgeFailures += 1; // logged where it failed; the next run tries again, so it never fails the run
         for (const [rule, t] of Object.entries(r.byRule ?? {})) {
           const sum = (out.byRule[rule] ||= { count: 0, points: 0 });
           sum.count += t.count; sum.points += t.points; out.points += t.points;
@@ -151,7 +153,9 @@ export function reportLine(r, { report = false } = {}) {
     : r.failed ? "; FAILED, the next run starts again from the first player" : "";
   const where = !report && r.next && (r.partial || r.failed) ? ` next:${r.next}` : "";
   const by = rules ? ` [${rules}]` : "";
-  return `${head}${by}${tail}${where}`;
+  const n = r.badges ?? 0;
+  const badges = `, ${report ? "would give" : "gave"} ${n} ${n === 1 ? "badge" : "badges"}${r.badgeFailures ? ` (${r.badgeFailures} badge ${r.badgeFailures === 1 ? "check" : "checks"} failed, tried again next run)` : ""}`;
+  return `${head}${by}${badges}${tail}${where}`;
 }
 
 /**
