@@ -11,7 +11,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
 import { loadProgress } from "@/lib/playerProgress";
-import { loadStandings, pointsWord, TOP_ON_DASHBOARD } from "@/lib/leaderboard";
+import { loadStandings, loadViewer, pointsWord, TOP_ON_DASHBOARD } from "@/lib/leaderboard";
 import { parseAdminEmails } from "@/lib/staffRole";
 import RetryButton from "./RetryButton";
 
@@ -62,8 +62,13 @@ export default async function Dashboard() {
   }
 
   // The top five this week. A failed read here must not take the dashboard down: it shows a short note instead.
-  const board = await loadStandings(admin, { period: "week", playerId: user.id, adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS), limit: TOP_ON_DASHBOARD });
-  if (board.error) console.error(`The dashboard's leaderboard could not be read: ${board.error}`);
+  // Staff who also hold a profile read nothing and see no board (viewer.player is false).
+  const adminEmails = parseAdminEmails(process.env.STAFF_ADMIN_EMAILS);
+  const viewer = await loadViewer(admin, { user, adminEmails });
+  const board = viewer.error ? { error: viewer.error }
+    : viewer.player ? await loadStandings(admin, { period: "week", playerId: user.id, adminEmails, hidden: viewer.hidden, limit: TOP_ON_DASHBOARD })
+    : null;
+  if (board?.error) console.error(`The dashboard's leaderboard could not be read: ${board.error}`);
 
   const p = result.progress;
   const level = p.level;
@@ -117,12 +122,12 @@ export default async function Dashboard() {
       <p className="dash-links">
         <Link href="/dashboard/points">Where my points came from</Link>
         <Link href="/dashboard/answers">My answers</Link>
-        <Link href="/leaderboard">Leaderboard</Link>
+        {board && <Link href="/leaderboard">Leaderboard</Link>}
         <Link href="/dashboard/settings">Settings</Link>
         <Link href="/how-points-work">How points work</Link>
       </p>
 
-      <section className="dash-section" aria-labelledby="dash-board">
+      {board && <section className="dash-section" aria-labelledby="dash-board">
         <h2 id="dash-board">Leaderboard: top five this week</h2>
         {board.error ? (
           <p className="dash-note" role="alert">The leaderboard could not be read just now. Reload the page to try again, or <Link href="/leaderboard">open the full leaderboard</Link>.</p>
@@ -145,7 +150,7 @@ export default async function Dashboard() {
             <p className="dash-note"><Link href="/leaderboard">See the full leaderboard</Link></p>
           </>
         )}
-      </section>
+      </section>}
 
       <section className="dash-section" aria-labelledby="dash-today">
         <h2 id="dash-today">Today’s games</h2>

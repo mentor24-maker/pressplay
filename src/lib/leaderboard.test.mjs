@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { periodRange, parsePeriod, parseGame, loadStandings, GAME_FILTERS, pointsWord } from "./leaderboard.js";
+import { readFileSync } from "node:fs";
+import { periodRange, parsePeriod, parseGame, loadStandings, loadViewer, GAME_FILTERS, pointsWord } from "./leaderboard.js";
 
 const at = (iso) => Date.parse(iso);
 
@@ -100,4 +101,51 @@ test("a failed or empty reply is an error, never an empty board", async () => {
 test("points are counted with a singular", () => {
   assert.equal(pointsWord(1), "1 point");
   assert.equal(pointsWord(1200), "1,200 points");
+});
+
+test("a player who left the board is told so even with no points in the period (the database returns no row then)", async () => {
+  const r = await loadStandings(fake([{ place: 1, player_id: "u1", display_name: "Ada", points: 90, listed: true }]), { playerId: ME, hidden: true });
+  assert.deepEqual(r.hidden, { points: 0 });
+  // when the database does return their row, its total wins
+  const r2 = await loadStandings(fake([{ place: null, player_id: ME, display_name: "Me", points: 12, listed: false }]), { playerId: ME, hidden: true });
+  assert.deepEqual(r2.hidden, { points: 12 });
+  assert.equal((await loadStandings(fake([]), { playerId: ME })).hidden, null);
+});
+
+const table = (rows) => ({
+  select() { return this; },
+  eq(_c, v) { this.v = v; return this; },
+  maybeSingle() { const row = rows.find((r) => (r.id ?? r.user_id) === this.v) ?? null; return Promise.resolve(rows.error ? { data: null, error: rows.error } : { data: row, error: null }); },
+});
+const viewerDb = ({ profiles = [], staff = [] } = {}) => ({ from: (t) => table(t === "profiles" ? profiles : staff) });
+const USER = { id: ME, email: "me@x.com", app_metadata: {} };
+
+test("a registered player is a player, and knows whether they left the board", async () => {
+  assert.deepEqual(await loadViewer(viewerDb({ profiles: [{ id: ME, leaderboard_hidden: false }] }), { user: USER }), { player: true, hidden: false });
+  assert.deepEqual(await loadViewer(viewerDb({ profiles: [{ id: ME, leaderboard_hidden: true }] }), { user: USER }), { player: true, hidden: true });
+});
+
+test("staff who also hold a player profile get the invitation, not the board", async () => {
+  const db = viewerDb({ profiles: [{ id: ME, leaderboard_hidden: false }], staff: [{ user_id: ME, role: "editor" }] });
+  assert.deepEqual(await loadViewer(db, { user: USER }), { player: false });
+  // a listed admin address on a non-player account
+  const listed = viewerDb({ profiles: [{ id: ME, leaderboard_hidden: false }] });
+  assert.deepEqual(await loadViewer(listed, { user: USER, adminEmails: ["me@x.com"] }), { player: false });
+  // ...but never a self-registered player (PP-60)
+  const self = { ...USER, app_metadata: { player: true } };
+  assert.equal((await loadViewer(listed, { user: self, adminEmails: ["me@x.com"] })).player, true);
+});
+
+test("no profile means no board, and a failed read is an error, never a quiet invitation", async () => {
+  assert.deepEqual(await loadViewer(viewerDb(), { user: USER }), { player: false });
+  const broken = [{ id: ME }]; broken.error = { message: "down" };
+  assert.ok((await loadViewer(viewerDb({ profiles: broken }), { user: USER })).error);
+  assert.ok((await loadViewer(viewerDb({ profiles: [{ id: ME }], staff: broken }), { user: USER })).error);
+});
+
+test("a tie goes to the day the points were earned, then the time they were saved (a late payment keeps its day)", () => {
+  const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
+  const fn = sql.slice(sql.indexOf("create or replace function leaderboard_standings"));
+  assert.match(fn, /max\(e\.day\) as reached_day/);
+  assert.match(fn, /order by p\.points desc, p\.reached_day asc, p\.reached asc, p\.player_id/);
 });

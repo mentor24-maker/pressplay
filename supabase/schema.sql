@@ -720,8 +720,8 @@ grant execute on function add_point_events(jsonb) to service_role;
 
 -- PP-131: the leaderboard. Adds up each player's points for the days p_from to p_to
 -- (Mountain-time dates, either may be null for "no limit") and ranks them: most points
--- first, and a tie goes to whoever reached the total first (the time of their newest
--- award in the period), then to the lower id so the order never wobbles. Counting happens
+-- first, and a tie goes to whoever reached the total first (the day their newest award in the period
+-- was earned, then the time it was saved, so a late payment keeps the day it was earned), then to the lower id so the order never wobbles. Counting happens
 -- here, in one query, so it is right above 1,000 awards.
 --   p_kind    null = every award, or one game: 'daily_news', 'know_your_city', 'satire',
 --             'predict'. An award with no game (a deleted game's, a bonus) counts for
@@ -743,7 +743,7 @@ security definer
 set search_path = public, auth
 as $$
   with sums as (
-    select e.player_id, sum(e.points)::bigint as points, max(e.created_at) as reached
+    select e.player_id, sum(e.points)::bigint as points, max(e.day) as reached_day, max(e.created_at) as reached
     from point_events e
     left join games g on g.id = e.game_id
     where (p_from is null or e.day >= p_from)
@@ -762,7 +762,7 @@ as $$
     having sum(e.points) > 0
   ),
   people as (
-    select s.player_id, s.points, s.reached, btrim(coalesce(pr.display_name, '')) as display_name, pr.leaderboard_hidden,
+    select s.player_id, s.points, s.reached_day, s.reached, btrim(coalesce(pr.display_name, '')) as display_name, pr.leaderboard_hidden,
       (
         not pr.leaderboard_hidden
         and btrim(coalesce(pr.display_name, '')) <> ''
@@ -778,7 +778,7 @@ as $$
     join auth.users u on u.id = s.player_id
   ),
   ranked as (
-    select p.*, row_number() over (order by p.points desc, p.reached asc, p.player_id) as place
+    select p.*, row_number() over (order by p.points desc, p.reached_day asc, p.reached asc, p.player_id) as place
     from people p
     where p.listed
   ),

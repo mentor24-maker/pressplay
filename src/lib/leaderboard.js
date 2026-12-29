@@ -10,6 +10,7 @@
  */
 import { todayMountain } from "./whatHappensNext.js";
 import { GAME_KINDS } from "./playerProgress.js";
+import { isPlayerAccount } from "./adminPlayers.js";
 
 export const TOP = 50; // places shown on the page
 export const TOP_ON_DASHBOARD = 5;
@@ -68,9 +69,10 @@ export const pointsWord = (n) => `${n.toLocaleString("en-US")} ${Math.abs(n) ===
  * below `limit` or have left the board. Returns
  *   { rows: [{ place, name, points, me }], mine: { place, name, points } | null, hidden: { points } | null }
  * or { error }. `mine` is the player's own row when they are lower than the rows shown; `hidden` is set when they left
- * the board (their total is still theirs to see). No ids and no emails leave this function.
+ * the board (their total is still theirs to see). `hidden: true` (from loadViewer) sets `hidden` even when the player has
+ * no points in the period, because the database returns no row for them then. No ids and no emails leave this function.
  */
-export async function loadStandings(admin, { period = "week", kind = "", playerId, adminEmails = [], limit = TOP, now = Date.now() }) {
+export async function loadStandings(admin, { period = "week", kind = "", playerId, adminEmails = [], hidden: leftBoard = false, limit = TOP, now = Date.now() }) {
   const { from, to } = periodRange(period, now);
   const { data, error } = await admin.rpc("leaderboard_standings", {
     p_from: from, p_to: to, p_kind: kind || null, p_limit: limit, p_player: playerId, p_admin_emails: adminEmails,
@@ -91,6 +93,26 @@ export async function loadStandings(admin, { period = "week", kind = "", playerI
     if (place <= limit) rows.push(row);
     else if (row.me) mine = { place, name: row.name, points };
   }
+  if (leftBoard && !hidden) hidden = { points: 0 };
   rows.sort((a, b) => a.place - b.place);
   return { rows, mine, hidden };
+}
+
+/**
+ * Who is looking: a registered player (and whether they left the board), or someone who gets the invitation.
+ * A player has a profile and no staff role: a staff row (an invited editor or admin keeps their profile) or a listed
+ * admin address on a non-player account both count as staff (the same rule as the admin Players page), and staff get the
+ * invitation with nothing read for them. Returns { player: false } | { player: true, hidden } | { error }.
+ * `user` is the signed-in Auth account.
+ */
+export async function loadViewer(admin, { user, adminEmails = [] }) {
+  const [profile, staff] = await Promise.all([
+    admin.from("profiles").select("id, leaderboard_hidden").eq("id", user.id).maybeSingle(),
+    admin.from("staff").select("user_id").eq("user_id", user.id).maybeSingle(),
+  ]);
+  if (profile.error) return { error: profile.error.message || "the profile could not be read" };
+  if (staff.error) return { error: staff.error.message || "the staff role could not be read" };
+  const staffIds = new Set(staff.data ? [user.id] : []);
+  if (!isPlayerAccount({ account: user, hasProfile: !!profile.data, staffIds, adminEmails })) return { player: false };
+  return { player: true, hidden: profile.data.leaderboard_hidden === true };
 }

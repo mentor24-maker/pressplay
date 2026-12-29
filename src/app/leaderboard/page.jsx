@@ -12,7 +12,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { authCheckOutcome } from "@/lib/playerAuth";
 import { parseAdminEmails } from "@/lib/staffRole";
-import { PERIODS, GAME_FILTERS, TOP, parsePeriod, parseGame, loadStandings, pointsWord } from "@/lib/leaderboard";
+import { PERIODS, GAME_FILTERS, TOP, parsePeriod, parseGame, loadStandings, loadViewer, pointsWord } from "@/lib/leaderboard";
 import RetryButton from "../dashboard/RetryButton";
 
 export const dynamic = "force-dynamic";
@@ -65,18 +65,19 @@ export default async function LeaderboardPage({ searchParams }) {
   const user = error ? null : data?.user ?? null;
   if (!user) return <Invitation />;
 
-  // A player has a profile; a staff account does not, and gets the invitation too (nothing is read for it).
-  const profile = await admin.from("profiles").select("id").eq("id", user.id).maybeSingle();
-  if (profile.error) {
-    console.error(`The leaderboard could not check the player's profile: ${profile.error.message}`);
+  // A player has a profile and no staff role; staff (even with a profile) get the invitation, and nothing is read for them.
+  const adminEmails = parseAdminEmails(process.env.STAFF_ADMIN_EMAILS);
+  const viewer = await loadViewer(admin, { user, adminEmails });
+  if (viewer.error) {
+    console.error(`The leaderboard could not check the player: ${viewer.error}`);
     return <Trouble>We could not read the leaderboard.</Trouble>;
   }
-  if (!profile.data) return <Invitation />;
+  if (!viewer.player) return <Invitation />;
 
   const query = (await searchParams) ?? {};
   const period = parsePeriod(query.period);
   const kind = parseGame(query.game);
-  const board = await loadStandings(admin, { period, kind, playerId: user.id, adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS) });
+  const board = await loadStandings(admin, { period, kind, playerId: user.id, adminEmails, hidden: viewer.hidden });
   if (board.error) {
     console.error(`The leaderboard could not be read: ${board.error}`);
     return <Trouble>We could not read the leaderboard.</Trouble>;

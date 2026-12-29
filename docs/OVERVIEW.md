@@ -737,11 +737,11 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   may call it (the public and signed-in keys are refused). It adds up each player's `point_events` for the period by the
   award's own `day` (Mountain time, so a late payment belongs to the day it was earned, and the week and month turn
   over at midnight Mountain time in summer and winter), ranks by points, and a **tie goes to whoever reached the total
-  first** (the time of their newest award in the period). An award with no game (a deleted game's) counts under "All
+  first** (the day their newest award in the period was earned, then the time it was saved, so a late payment keeps the day it was earned). An award with no game (a deleted game's) counts under "All
   games" only. **Never listed, and leaving no gap in the places:** players who left in settings, staff (a `staff` row,
   or an address in `STAFF_ADMIN_EMAILS` that is not a self-registered player), blocked accounts, a profile with no
   name, and anyone whose total in the period is 0 or less. A player who left still sees their own total and a note
-  that they are hidden; one with no points in the period sees that, not a false place. A failed read shows an error
+  that they are hidden, even with no points in the period (the page reads their choice from their profile, `loadViewer` in `src/lib/leaderboard.js`); one who is listed with no points in the period sees that, not a false place. Staff who also hold a player profile (an accepted invite keeps it) get the invitation, and nothing is read for them, on the page and on the dashboard. A failed read shows an error
   with Retry (and a short note on the dashboard, which otherwise still loads), never an empty board. Plain functions
   in `src/lib/leaderboard.js` (periods, the call, dropping ids). No prizes, profiles, teams, friends, per-newspaper
   boards or admin screen for removing a player (Phase 3). **This changes the live database:** run `supabase/schema.sql`
