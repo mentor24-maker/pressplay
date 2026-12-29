@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount } from "./staffUsers.js";
+import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount } from "./staffUsers.js";
 
 const staff = [
   { user_id: "a1", role: "admin" },
@@ -219,4 +219,16 @@ test("removeStaffAccess: a STAFF_ADMIN_EMAILS admin is refused before anything i
 test("readAccount: a missing account is null, any other error is an error", async () => {
   assert.deepEqual(await readAccount(fake({ account: null }).supabase, "u1"), { account: null });
   assert.equal((await readAccount(fake({ getError: { message: "x" } }).supabase, "u1")).error, "x");
+});
+
+test("invitePath: the path for each kind of account (PP-123)", () => {
+  const confirmed = { id: "a", email_confirmed_at: "2026-01-01T00:00:00Z" };
+  const unconfirmed = { id: "b", email_confirmed_at: null };
+  const player = { ...confirmed, app_metadata: { player: true } };
+  assert.equal(invitePath({ existing: null, onStaff: false }), "new");
+  assert.equal(invitePath({ existing: unconfirmed, onStaff: false }), "invite-again");
+  assert.equal(invitePath({ existing: player, onStaff: false }), "emailed-link");
+  assert.equal(invitePath({ existing: confirmed, onStaff: false }), "emailed-link"); // made any other way, or access taken away earlier
+  assert.equal(invitePath({ existing: confirmed, onStaff: true }), "already-staff");
+  assert.equal(invitePath({ existing: unconfirmed, onStaff: true }), "resend");
 });

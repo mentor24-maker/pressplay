@@ -146,3 +146,15 @@ export async function removeStaffAccess({ supabase, targetId, adminEmailsSetting
   }
   return { ok: true, message: "Access removed. Their account stays, but every admin page now refuses them." };
 }
+
+/**
+ * PP-123: which path an invite takes. `existing` is the Auth account for the email (or null); `onStaff` is whether it has a staff row.
+ * "new" (no account: invite email, staff row now), "already-staff", "resend" (on staff but never finished: invite email again),
+ * "invite-again" (account never confirmed, no staff row: invite email, staff row now), or
+ * "emailed-link" (any confirmed account with no staff row, however it was made: save the offer, email a link, write the row only when the link is followed).
+ */
+export function invitePath({ existing, onStaff }) {
+  if (!existing) return "new";
+  if (onStaff) return needsInviteAgain(existing) ? "resend" : "already-staff";
+  return needsInviteAgain(existing) ? "invite-again" : "emailed-link";
+}

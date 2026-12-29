@@ -8,9 +8,8 @@ import { adminRefusal, REGISTER_PATH, ACCEPT_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
-import { isPlayerAccount } from "@/lib/playerAuth";
 import { supabaseAnon } from "@/lib/supabaseAnon";
-import { checkInvite, checkChange, normalizeEmail, needsInviteAgain, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE, readAccount, removeStaffAccess } from "@/lib/staffUsers";
+import { checkInvite, checkChange, normalizeEmail, invitePath, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE, readAccount, removeStaffAccess } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
 async function requireAdmin() {
@@ -74,17 +73,18 @@ export async function inviteStaff(_previous, formData) {
     const onStaff = !!existing && staff.some((s) => s.user_id === existing.id);
     const roleWords = checked.role === "admin" ? "an admin" : "an editor";
     const redirectTo = `${await origin()}${REGISTER_PATH}`;
-    if (onStaff && !needsInviteAgain(existing)) {
+    const path = invitePath({ existing, onStaff });
+    if (path === "already-staff") {
       return { error: `${checked.email} is already on staff. Use Change role instead.` };
     }
-    if (onStaff) {
+    if (path === "resend") {
       // Invited earlier but never finished (link expired or lost): send the invite again; their staff row and role stay as they are.
       const { error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
       if (error) return { error: `The invite was not sent again: ${error.message}.` };
       return { ok: true, message: `Invite sent again to ${checked.email}. Their role stays as it was; use Change role to alter it.` };
     }
-    if (existing && isPlayerAccount(existing)) {
-      // A self-registered player proved nothing about who owns this email: the staff role waits until they follow an emailed link and choose a new password (PP-60).
+    if (path === "emailed-link") {
+      // A confirmed account proved nothing about who owns this email to us: the staff role waits until they follow an emailed link and choose a new password (PP-60, PP-123).
       const { error: markError } = await supabase.auth.admin.updateUserById(existing.id, { app_metadata: { ...existing.app_metadata, pending_staff_role: checked.role, pending_staff_at: new Date().toISOString() } });
       if (markError) return { error: `The invite was not saved: ${markError.message}.` };
       const { data: back } = await supabase.auth.admin.getUserById(existing.id);
@@ -93,20 +93,16 @@ export async function inviteStaff(_previous, formData) {
       if (!mailer) return { error: "Supabase is not connected." };
       const { error: mailError } = await mailer.auth.resetPasswordForEmail(checked.email, { redirectTo: `${await origin()}${ACCEPT_PATH}` });
       if (mailError) return { error: `The email was not sent: ${mailError.message}.` };
-      return { ok: true, message: `${checked.email} already has a player account, so an email was sent. They become ${roleWords} once they follow its link and choose a new password.` };
+      return { ok: true, message: `${checked.email} already has an account, so an email was sent. They become ${roleWords} once they follow its link and choose a new password.` };
     }
     let userId;
     let message;
-    if (existing && needsInviteAgain(existing)) {
+    if (path === "invite-again") {
       // An account that never finished its invite and has no staff row: invite again and give the role.
       const { error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
       if (error) return { error: `The invite was not sent: ${error.message}.` };
       userId = existing.id;
       message = `Invite sent to ${checked.email} as ${roleWords}.`;
-    } else if (existing) {
-      // Has a password already (for instance, someone whose access was removed earlier): give the role back; no email is sent.
-      userId = existing.id;
-      message = `${checked.email} already has an account, so no email was sent. They are now ${roleWords}.`;
     } else {
       const { data, error } = await supabase.auth.admin.inviteUserByEmail(checked.email, { redirectTo });
       if (error || !data?.user?.id) return { error: `The invite was not sent: ${error?.message || "no account came back"}.` };

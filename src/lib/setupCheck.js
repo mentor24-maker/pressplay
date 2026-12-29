@@ -20,3 +20,37 @@ export function checkSetup(env = {}) {
     breaks,
   }));
 }
+
+export const SIGNUP_TIMEOUT_MS = 5000;
+
+/**
+ * PP-123: is the Supabase switch "Allow new users to sign up" off? Reads the project's public settings address.
+ * Returns { state: "off" } (only when `disable_signup` is exactly true), { state: "on" }, or { state: "unreadable", reason }.
+ * The reason is plain words and never carries the key or any part of the answer. `fetchImpl` is for tests.
+ */
+export async function checkSignupSwitch({ url, anonKey, fetchImpl = globalThis.fetch, timeoutMs = SIGNUP_TIMEOUT_MS } = {}) {
+  const unreadable = (reason) => ({ state: "unreadable", reason });
+  if (typeof url !== "string" || url.trim() === "" || typeof anonKey !== "string" || anonKey.trim() === "") {
+    return unreadable("the Supabase address or public key is not set");
+  }
+  let res;
+  try {
+    res = await fetchImpl(`${url.trim().replace(/\/+$/, "")}/auth/v1/settings`, {
+      headers: { apikey: anonKey },
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    return unreadable(e?.name === "TimeoutError" || e?.name === "AbortError" ? `Supabase did not answer within ${timeoutMs / 1000} seconds` : "Supabase could not be reached");
+  }
+  if (!res || !res.ok) return unreadable(`Supabase answered with an error${res?.status ? ` (status ${res.status})` : ""}`);
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    return unreadable("Supabase's answer could not be read");
+  }
+  if (body?.disable_signup === true) return { state: "off" };
+  if (body?.disable_signup === false) return { state: "on" };
+  return unreadable("Supabase's answer did not say whether sign-ups are off");
+}

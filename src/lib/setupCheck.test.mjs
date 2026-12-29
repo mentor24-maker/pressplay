@@ -40,3 +40,50 @@ test("the output never contains a value or any part of it", () => {
   }
   assert.ok(!out.includes("made-up-"));
 });
+
+import { checkSignupSwitch } from "./setupCheck.js";
+
+const KEY = "made-up-public-key-value";
+const answer = (body, init = {}) => async () => ({ ok: init.ok ?? true, status: init.status ?? 200, json: async () => body });
+const run = (fetchImpl, extra = {}) => checkSignupSwitch({ url: "https://example.supabase.test/", anonKey: KEY, fetchImpl, ...extra });
+
+test("sign-ups: only disable_signup true is off", async () => {
+  assert.deepEqual(await run(answer({ disable_signup: true })), { state: "off" });
+  assert.deepEqual(await run(answer({ disable_signup: false })), { state: "on" });
+});
+
+test("sign-ups: a missing field, strings and an error reply are unreadable, never off", async () => {
+  for (const f of [answer({}), answer({ disable_signup: "true" }), answer({ disable_signup: 1 }), answer(null), answer({ disable_signup: true }, { ok: false, status: 500 })]) {
+    assert.equal((await run(f)).state, "unreadable");
+  }
+});
+
+test("sign-ups: a timeout, a network failure and bad JSON are unreadable", async () => {
+  const timeout = async () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); };
+  const net = async () => { throw new Error(`failed with ${KEY}`); };
+  const badJson = async () => ({ ok: true, status: 200, json: async () => { throw new Error("bad"); } });
+  const t = await run(timeout);
+  assert.equal(t.state, "unreadable");
+  assert.match(t.reason, /did not answer/);
+  assert.equal((await run(net)).state, "unreadable");
+  assert.equal((await run(badJson)).state, "unreadable");
+});
+
+test("sign-ups: missing settings are unreadable and nothing is fetched", async () => {
+  let called = false;
+  const f = async () => { called = true; return {}; };
+  assert.equal((await checkSignupSwitch({ url: "", anonKey: KEY, fetchImpl: f })).state, "unreadable");
+  assert.equal((await checkSignupSwitch({ url: "https://x.test", anonKey: undefined, fetchImpl: f })).state, "unreadable");
+  assert.equal(called, false);
+});
+
+test("sign-ups: the key is sent as the apikey header, and never appears in any result", async () => {
+  let seen;
+  const f = async (u, init) => { seen = { u, init }; return { ok: false, status: 401, json: async () => ({}) }; };
+  const r = await run(f);
+  assert.equal(seen.u, "https://example.supabase.test/auth/v1/settings");
+  assert.equal(seen.init.headers.apikey, KEY);
+  assert.ok(!JSON.stringify(r).includes(KEY));
+  const net = async () => { throw new Error(`failed with ${KEY}`); };
+  assert.ok(!JSON.stringify(await run(net)).includes(KEY));
+});
