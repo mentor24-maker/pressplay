@@ -8,11 +8,10 @@
  */
 import Link from "next/link";
 import { formatStoryTime } from "@/lib/storyTime";
-import { mountainMidnight } from "@/lib/mountainMidnight";
-import { isResultDue, todayMountain } from "@/lib/whatHappensNext";
+import { readGameCounts } from "@/lib/dashboardCounts";
 import { PAGE_ROWS } from "@/lib/factSheets";
 import { MONTHLY_CAP_USD, monthOf, spentThisMonth } from "@/lib/aiSpend";
-import { needNewsroom } from "@/lib/newsrooms";
+import { FIRST_NEWSROOM, needNewsroom } from "@/lib/newsrooms";
 import { summarizeSpend } from "@/lib/aiSpendSummary";
 import { schemaHint } from "@/lib/schemaHint";
 import { readDrafterRuns, outcomeLabel } from "@/lib/drafterRuns";
@@ -77,18 +76,8 @@ export default async function AdminDashboard() {
   const { refused, supabase, role, newsroomId } = await adminGate({ page: "dashboard", what: "see the dashboard" });
   if (refused) return refused;
 
-  const [drafts, due, today, newest, ai, runs, pointsRun, pages, tables, signups] = await Promise.all([
-    // Every draft game, as the Games page lists under Status: Draft.
-    safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft").eq("newsroom_id", newsroomId)),
-    // Published predictions whose decision day has come and that have no result yet.
-    safely(async () => {
-      const res = await supabase.from("games").select("id,type,payload").eq("type", "predict").eq("status", "published").eq("newsroom_id", newsroomId);
-      if (res.error) return res;
-      const day = todayMountain();
-      return { count: (res.data || []).filter((g) => isResultDue(g, day)).length };
-    }),
-    safely(() => supabase.from("games").select("id", { count: "exact", head: true })
-      .eq("status", "published").eq("newsroom_id", newsroomId).gte("published_at", mountainMidnight())),
+  const [{ drafts, due, today }, newest, ai, runs, pointsRun, pages, tables, signups] = await Promise.all([
+    readGameCounts(supabase, newsroomId),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase, newsroomId) : null,
@@ -243,7 +232,8 @@ export default async function AdminDashboard() {
                 {p.error ? <strong className="text-error">Could not read {p.name}: {schemaHint({ code: p.errorCode }) || p.error}</strong>
                   : p.playing ? (
                     <span className="pod-detail">
-                      <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> · {p.playing.title}
+                      {/* These pages play the first newsroom's games; another newsroom's staff cannot open them (PP-136). */}
+                      {newsroomId === FIRST_NEWSROOM ? <Link href={`/admin/games/${p.playing.id}`}><code>{p.playing.id}</code></Link> : <code>{p.playing.id}</code>} · {p.playing.title}
                       {p.playing.count > 1 ? ` (${p.playing.count} questions shown)` : ""}
                       {p.playing.publishedAt ? ` · ${formatStoryTime(p.playing.publishedAt)}` : ""}
                     </span>

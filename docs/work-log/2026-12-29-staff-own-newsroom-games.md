@@ -17,3 +17,11 @@ made it, and readers have no way yet to reach a second newsroom's games, so
 Publish is refused for any newsroom but the first ("Your newsroom has no page
 for readers yet, so its games cannot be published."). With one newsroom today,
 nothing looks different.
+
+Review round 1: the dashboard's three figures (Drafts Waiting, Results Due and
+Games Published Today) used to be counted inside the page itself, where no test
+could reach them. They now come from one small function that must be told the
+newsroom, and tests with two newsrooms prove each figure counts only its own
+games (and that taking out any one newsroom check makes a test fail). Also, a
+second newsroom's staff no longer get a link on the dashboard to a first-newsroom
+game they cannot open; the number shows without the link.
