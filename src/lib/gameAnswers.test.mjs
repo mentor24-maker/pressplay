@@ -12,7 +12,7 @@ const predict = (extra) => ({ id: 9, type: "predict", status: "published", paylo
 
 test("parseAnswer takes a well-formed answer and nothing else", () => {
   const good = { gameId: 7, question: "abc123", choice: 2 };
-  assert.deepEqual(parseAnswer(JSON.stringify(good)), good);
+  assert.deepEqual(parseAnswer(JSON.stringify(good)), { ...good, retry: false });
   for (const bad of [{ gameId: "7" }, { gameId: 0 }, { gameId: 1.5 }, { question: "" }, { question: "a b" }, { question: "a".repeat(21) }, { choice: -1 }, { choice: 1.5 }, { choice: 21 }, { choice: null }]) {
     assert.equal(parseAnswer(JSON.stringify({ ...good, ...bad })), null, JSON.stringify(bad));
   }
@@ -43,28 +43,78 @@ test("questionsOf reads every kind of public game, and only published ones", () 
   assert.deepEqual(questionsOf(null, TODAY), []);
 });
 
-function fakeDb(game, answer = { data: { full: false, mine: 1, counts: [{ choice: 1, n: 3 }] }, error: null }) {
+/** For the tests that read the visitor's earlier answers: the look at the question's own earlier answers finds none. */
+const withProbe = (chain) => Object.assign(chain, { limit: () => chain, then: (ok, bad) => Promise.resolve({ data: [], error: null }).then(ok, bad) });
+/** The question's earlier saved answers: `existing` rows ({ player_id, visitor, created_at }) come back when the answer is looked up before it is saved (PP-132), filtered by the player_id / visitor asked for. */
+function fakeDb(game, answer = { data: { full: false, mine: 1, counts: [{ choice: 1, n: 3 }] }, error: null }, existing = [], probeError = null) {
   const calls = [];
-  const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: game, error: null }) };
-  return { calls, from: () => chain, rpc: async (name, args) => { calls.push([name, args]); return answer; } };
+  const make = () => {
+    const filters = {};
+    const chain = {
+      select: () => chain,
+      eq: (col, val) => { filters[col] = val; return chain; },
+      limit: () => chain, order: () => chain, range: () => chain,
+      maybeSingle: async () => ({ data: game, error: null }),
+      then: (ok, bad) => Promise.resolve(probeError ? { data: null, error: probeError }
+        : { data: existing.filter((r) => Object.entries(filters).every(([c, v]) => !["player_id", "visitor"].includes(c) || r[c] === v)), error: null }).then(ok, bad),
+    };
+    return chain;
+  };
+  return { calls, from: () => make(), rpc: async (name, args) => { calls.push([name, args]); return answer; } };
 }
 const ask = { gameId: 7, question: questionKey(q.question, q.options), choice: 1 };
 
 test("answerQuestion saves under who it was given and returns a count per option", async () => {
   const db = fakeDb(city);
-  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" }, paid: [7] });
+  assert.deepEqual(await answerQuestion(db, ask, { visitor: "v", today: TODAY }), { ok: true, full: false, mine: 1, counts: [0, 3, 0], reveal: { answer: 1, explanation: "", source: "", url: "" }, paid: [7], status: "first" });
   const [name, args] = db.calls[0];
   assert.equal(name, "save_game_answer");
   assert.deepEqual([args.p_player, args.p_visitor, args.p_save], [null, "v", true]);
 });
 
+const old = (extra) => ({ player_id: null, visitor: null, created_at: "2026-12-27T08:00:00Z", ...extra });
+const statusOf = async (db, who, extra = {}) => (await answerQuestion(db, { ...ask, ...extra }, { today: TODAY, ...who })).status;
+
+test("only the first answer to a question is fresh, and a reply says so (PP-132)", async () => {
+  assert.equal(await statusOf(fakeDb(city), { playerId: "p" }), "first");
+  assert.equal(await statusOf(fakeDb(city, undefined, [old({ player_id: "p" })]), { playerId: "p" }), "before", "an earlier answer: play again after a reload");
+  assert.equal(await statusOf(fakeDb(city, undefined, [old({ visitor: "v" })]), { visitor: "v" }), "before", "the same for a visitor");
+  assert.equal(await statusOf(fakeDb(city), { visitor: "v", save: false }), "unsaved", "nothing saved, nothing earned, and it is not 'played before'");
+  assert.equal(publicReply({ reveal: null, status: "before" }, true).fresh, false);
+  assert.equal(publicReply({ reveal: null, status: "first" }, false).fresh, true);
+  assert.equal(publicReply({ reveal: null, status: "unsaved" }, true).status, "unsaved");
+  assert.equal(publicReply({ reveal: null }, true).fresh, false, "when in doubt, no points are shown");
+});
+
+test("a Retry after a lost reply is the same attempt, not an earlier play (PP-132)", async () => {
+  const justNow = old({ player_id: "p", created_at: new Date(Date.now() - 5000).toISOString() });
+  assert.equal(await statusOf(fakeDb(city, undefined, [justNow]), { playerId: "p" }, { retry: true }), "first", "the first try saved, its reply was lost");
+  assert.equal(await statusOf(fakeDb(city, undefined, [justNow]), { playerId: "p" }), "before", "without the Retry flag it is a replay");
+  assert.equal(await statusOf(fakeDb(city, undefined, [old({ player_id: "p" })]), { playerId: "p" }, { retry: true }), "before", "an old answer is never the same attempt");
+  assert.equal(parseAnswer(JSON.stringify({ gameId: 7, question: "abc", choice: 0, retry: true })).retry, true);
+  assert.equal(parseAnswer(JSON.stringify({ gameId: 7, question: "abc", choice: 0, retry: "yes" })).retry, false);
+});
+
+test("a visitor's answers joining the account are paid for the first time, so they count as new (PP-132)", async () => {
+  assert.equal(await statusOf(fakeDb(city, undefined, [old({ visitor: "v" })]), { playerId: "p", visitor: "v" }), "first");
+  assert.equal(await statusOf(fakeDb(city, undefined, [old({ visitor: "v" }), old({ player_id: "p" })]), { playerId: "p", visitor: "v" }), "before", "unless the account already answered it");
+});
+
+test("a failed look at earlier answers never refuses the answer (PP-132)", async () => {
+  const db = fakeDb(city, undefined, [], { message: "slow" });
+  const log = console.error; console.error = () => {};
+  try { const r = await answerQuestion(db, ask, { playerId: "p", today: TODAY }); assert.equal(r.ok, true); assert.equal(r.status, "unknown"); assert.equal(db.calls.length, 1, "the answer was still saved"); }
+  finally { console.error = log; }
+});
+
 test("a signed-in player's earlier answers as a visitor are paid too, game by game (PP-107)", async () => {
   const db = fakeDb(city);
   const moved = [{ game_id: 3 }, { game_id: 7 }, { game_id: 3 }];
-  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const chain = withProbe({ select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: moved, error: null }), maybeSingle: async () => ({ data: city, error: null }) });
   const both = { ...db, from: (table) => (table === "game_answers" ? chain : db.from()) };
   assert.deepEqual((await answerQuestion(both, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, [7, 3]);
-  const broken = { ...db, from: (table) => (table === "game_answers" ? { select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: "boom" } }) }) }) }) } : db.from()) };
+  const brokenChain = withProbe({ select: () => brokenChain, eq: () => brokenChain, order: () => brokenChain, range: async () => ({ data: null, error: { message: "boom" } }) });
+  const broken = { ...db, from: (table) => (table === "game_answers" ? brokenChain : db.from()) };
   assert.equal((await answerQuestion(broken, ask, { playerId: "p", visitor: "v", today: TODAY })).paid, null, "when the move cannot be read, every game is paid");
   assert.deepEqual((await answerQuestion(db, ask, { playerId: "p", visitor: null, today: TODAY })).paid, [7]);
 });
@@ -72,7 +122,7 @@ test("a signed-in player's earlier answers as a visitor are paid too, game by ga
 test("a visitor with more than 1,000 earlier answers has every game paid, read a page at a time (PP-107)", async () => {
   const db = fakeDb(city);
   const all = Array.from({ length: 2100 }, (_, i) => ({ game_id: 100 + Math.floor(i / 5) })); // 420 games, the database hands back 1,000 at a time
-  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async (a, b) => ({ data: all.slice(a, Math.min(b, a + 999) + 1), error: null }), maybeSingle: async () => ({ data: city, error: null }) };
+  const chain = withProbe({ select: () => chain, eq: () => chain, order: () => chain, range: async (a, b) => ({ data: all.slice(a, Math.min(b, a + 999) + 1), error: null }), maybeSingle: async () => ({ data: city, error: null }) });
   const paid = (await answerQuestion({ ...db, from: (table) => (table === "game_answers" ? chain : db.from()) }, ask, { playerId: "p", visitor: "v", today: TODAY })).paid;
   assert.equal(paid.length, 421);
   assert.ok(paid.includes(7) && paid.includes(519));
@@ -110,15 +160,15 @@ test("a database error, or an answer that makes no sense, is an error", async ()
 
 test("someone without an account is never sent the figures", () => {
   const result = { ok: true, mine: 1, counts: [0, 3, 0] };
-  assert.deepEqual(publicReply(result, false), { registered: false, reveal: null });
-  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal: null });
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal: null, fresh: false, status: "unknown" });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal: null, fresh: false, status: "unknown" });
 });
 
 test("everyone is told the right answer, and only registered players get the figures (PP-105)", () => {
   const reveal = { answer: 1, explanation: "why", source: "X", url: "https://x.test/s" };
   const result = { ok: true, mine: 1, counts: [0, 3, 0], reveal };
-  assert.deepEqual(publicReply(result, false), { registered: false, reveal });
-  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal });
+  assert.deepEqual(publicReply(result, false), { registered: false, reveal, fresh: false, status: "unknown" });
+  assert.deepEqual(publicReply(result, true), { registered: true, mine: 1, counts: [0, 3, 0], reveal, fresh: false, status: "unknown" });
 });
 
 test("the shares and the comparison line", () => {

@@ -24,6 +24,9 @@ export default function PlayBoard({ path, children }) {
   const lastRef = useRef(null);
   // One at a time: the first answer's reply brings the visitor cookie, and a second sent before it would count as another person.
   const queue = useRef(Promise.resolve());
+  // The question whose last try got no reply: its next try is a Retry of the same attempt, so the server does not mistake the answer
+  // the first try saved for an earlier play (PP-132).
+  const lostRef = useRef(null);
 
   /** The panel has nothing to ask about any more: a What Happens Next? pick the server does not hold is forgotten (no Retry, nothing sent later). */
   const forgetPick = useCallback((entry) => {
@@ -35,6 +38,8 @@ export default function PlayBoard({ path, children }) {
 
   const send = useCallback(async (entry) => {
     setFailed(false);
+    const asked = questionKey(entry.question, entry.options);
+    const retry = lostRef.current === `${entry.gameId}:${asked}`;
     const post = async () => {
       const res = await fetch("/api/answers", {
         method: "POST",
@@ -42,7 +47,7 @@ export default function PlayBoard({ path, children }) {
         headers: { "Content-Type": "application/json", ...(typeof entry.expect === "string" ? { "X-Expect-Player": entry.expect } : {}) },
         keepalive: true, // an answer given just before leaving the page still counts
         signal: AbortSignal.timeout(15000), // a stuck save must not hold up the ones after it
-        body: JSON.stringify({ gameId: entry.gameId, question: questionKey(entry.question, entry.options), choice: entry.choice }),
+        body: JSON.stringify({ gameId: entry.gameId, question: asked, choice: entry.choice, ...(retry ? { retry: true } : {}) }),
       });
       if (res.status === 409) return { conflict: true }; // the sign-in is not the one the pick was made for: nothing was saved
       if (res.status === 404) return { gone: true }; // the game was unpublished or edited since this page loaded: Retry cannot help
@@ -50,6 +55,7 @@ export default function PlayBoard({ path, children }) {
     };
     queue.current = queue.current.then(post).catch(() => null); // null: shown as failed below
     const data = await queue.current;
+    lostRef.current = data ? null : `${entry.gameId}:${asked}`;
     if (lastRef.current === entry) { // else a newer answer has taken the panel
       if (!panelKeeps(entry, data)) forgetPick(entry); // a pick that was not saved, or was refused as full: the game says so, and the panel must never send it later
       else if (!data) setFailed(true);
@@ -73,7 +79,7 @@ export default function PlayBoard({ path, children }) {
     setRevealed(null);
     return send(entry).then((data) => (data?.conflict ? { conflict: true } : data?.gone ? { gone: true }
       : typeof entry.expect === "string" ? (data ? (data.full ? { full: true } : { ok: true, reveal: data.reveal ?? null }) : null) // What Happens Next?: `full`, or `ok` when the server answered, so the game can tell a closed question from a failed save
-        : data?.reveal ?? null)); // the quizzes keep their reply
+        : data?.reveal ? { ...data.reveal, status: typeof data.status === "string" ? data.status : "unknown" } : null)); // the quizzes keep their reply, and whether it was a first answer (PP-132)
   }, [send]);
 
   const reportWithForget = useMemo(() => Object.assign((entry) => report(entry), { forget }), [report, forget]);

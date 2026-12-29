@@ -231,7 +231,7 @@ export default function WhatHappensNextGame({ predictions, pointsCorrect = null,
               </p>
             )}
             {open && pick !== null && preview && <div className="reveal"><p>Picked. Picks in the preview are not saved.</p></div>}
-            {open && pick !== null && !preview && <div className="reveal"><p>Your pick is locked. Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
+            {open && pick !== null && !preview && <div className="reveal"><p>Your pick is locked.{shown !== null && ` If it is right, it pays ${shown} points${signedIn ? "" : ". Register free to keep them"}.`} Come back after {p.answerDate || "the decision"} to see the result.</p></div>}
             {!open && !done && <div className="reveal"><p>The decision was due. The result will be posted here once it is confirmed.</p></div>}
             {done && (
               <div className="reveal">

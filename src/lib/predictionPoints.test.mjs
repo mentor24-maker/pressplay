@@ -371,7 +371,7 @@ test("sign-in waits for a payment only so long, and the payment carries on", asy
 });
 
 test("a visitor whose answer was refused for the day's limit is told so, and nobody else is", () => {
-  assert.deepEqual(publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, false), { registered: false, reveal: null, full: true });
+  assert.deepEqual(publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, false), { registered: false, reveal: null, fresh: false, status: "unknown", full: true });
   assert.equal("full" in publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, true), false);
   assert.equal("full" in publicReply({ ok: true, full: false, mine: 0, counts: [1, 0] }, false), false);
 });
