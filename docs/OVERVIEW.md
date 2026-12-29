@@ -293,7 +293,7 @@ columns).
 | `newsrooms` | **Private.** The newsrooms PressPlay serves (PP-113). One exists, "First newsroom" (id 1). `staff`, `games`, `game_feedback` and `game_lessons` each carry a `newsroom_id`; everything saved before it, and any row added without naming one, belongs to newsroom 1. Groundwork only: nothing reads it yet, so no screen, drafter or budget behaves differently. Private feedback and lessons per newsroom, and per-newsroom daily games and AI budget, come in later tickets. | No. |
 | `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | **Yes**, since PP-107: every signed-in answer to a quiz, Know Your City or Fact, Fiction, or Satire round adds its rows (`correct_answer`, `finish_round`, `perfect_round`, `streak_week`). Nothing shows points to players yet. |
 | `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js` every time points are worked out. |
-| `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Not yet. |
+| `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Read for the dashboard's level (PP-128). |
 | `game_badges` | **Private.** Named achievements: a measure and a target (for example 50 correct answers), for one game or all, active or retired. Eight to start. | Not yet. |
 | `player_badges` | **Private.** Which badge a player earned and when, once each. | Not yet. |
 | `ai_spend` | **Private.** One row per call to Claude: what it was booked at beforehand, what it really cost, and how it ended. The $10-a-month cap is counted from it. | Same as `fact_sheets`. |
@@ -694,6 +694,26 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   it cannot be checked. The points shown come from the rule, read by the page, not a
   number in the code. No use is made of the old `predictions` and `prediction_picks`
   tables, and points that exist only in a browser are not copied to an account.
+- **The player dashboard (`/dashboard`, PP-128).** A registered player clicks their name in the header and
+  sees their points, level (with a bar to the next one), current and longest streak, today's four games marked
+  played or not, the predictions still waiting for a result, and their last five answers. A player with no answers and no
+  points sees only a welcome that says what to play first (no cards of zeros). Signed out, it goes to sign-in and comes back. An account with no
+  player profile (staff) gets a plain message, not an error. A failed read shows an error with a Retry button, never
+  zeros. The page reads on the server (`loadProgress`, `src/lib/playerProgress.js`) for the signed-in player's own
+  id only and takes no address or form input, so nobody can ask for another player's numbers; it is never cached and
+  never indexed. The **total** is the sum of every row in `point_events` (negative ones too), read a page at a time so
+  it is right above 1,000 rows. The **level** is the higher of the saved one (`profiles.top_level`) and the one the
+  total earns. The **streak** is read from the same days the streak bonus counts (`earnedAwards` in
+  `src/lib/pointsEarned.js` returns them as `runs`): one that ended yesterday is still alive today, one that missed a
+  whole Mountain-time day shows 0. **The highest level reached is saved** (`src/lib/playerLevel.js`): whenever points
+  are added (live play and the daily catch-up through `awardPlayer`, a recorded or corrected prediction result through
+  `payPrediction`) the player's `top_level` is raised if their total has reached a higher level. This is checked on
+  every run, also when a payment fails part way and when a re-run pays nobody new, and opening the
+  dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
+  ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
+  limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
+  be given a result). No leaderboard, settings, badges or points history yet. The
+  addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 

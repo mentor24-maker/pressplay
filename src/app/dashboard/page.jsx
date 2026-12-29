@@ -1,0 +1,158 @@
+/**
+ * PressPlay Today — the player dashboard (PP-128).
+ *
+ * One page for a registered player: points, level, streak, today's games, predictions waiting for a result and the last
+ * five answers. It reads on the server for whoever is signed in and takes no address or form input, so one player can
+ * never ask for another's numbers. Never cached, never indexed. Signed out goes to sign-in and comes back here.
+ */
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { supabaseServer } from "@/lib/supabaseServer";
+import { authCheckOutcome } from "@/lib/playerAuth";
+import { loadProgress } from "@/lib/playerProgress";
+import RetryButton from "./RetryButton";
+
+export const dynamic = "force-dynamic";
+
+const RESULT_WORDS = { right: "Right", wrong: "Not this time", waiting: "Waiting for the result", closed: "Closed without a result" };
+const STATE_WORDS = { played: "Played", todo: "Not played yet", none: "Nothing to play right now" };
+const points = (n) => `${n.toLocaleString("en-US")} ${Math.abs(n) === 1 ? "point" : "points"}`;
+const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+
+function Trouble({ children }) {
+  return (
+    <main className="wrap dash">
+      <h1>My dashboard</h1>
+      <div className="dash-card" role="alert">
+        <p><strong>{children}</strong></p>
+        <p>Nothing is lost. Your points are safe; this page just could not read them.</p>
+        <RetryButton />
+      </div>
+    </main>
+  );
+}
+
+export default async function Dashboard() {
+  const auth = await supabaseServer();
+  const admin = supabaseAdmin();
+  if (!auth || !admin) return <Trouble>The dashboard is not connected to the database right now.</Trouble>;
+  const { data, error } = await auth.auth.getUser();
+  if (error && authCheckOutcome(error) === "unavailable") return <Trouble>We could not check that you are signed in.</Trouble>;
+  const user = error ? null : data?.user ?? null;
+  if (!user) redirect("/login?next=/dashboard");
+
+  const result = await loadProgress(admin, user.id);
+  if (result.error) {
+    console.error(`The dashboard could not be read: ${result.error}`);
+    return <Trouble>We could not read your progress.</Trouble>;
+  }
+  if (result.noProfile) {
+    return (
+      <main className="wrap dash">
+        <h1>My dashboard</h1>
+        <div className="dash-card">
+          <p>This account does not have a player profile, so there are no points to show. Staff accounts do not play for points.</p>
+          <p>To play, <Link href="/register">register as a player</Link> with a different email address.</p>
+        </div>
+      </main>
+    );
+  }
+
+  const p = result.progress;
+  const level = p.level;
+  const brandNew = !p.hasAnswers && p.total === 0; // nothing to total yet: the welcome says what to do, not a row of zeros
+  return (
+    <main className="wrap dash">
+      <h1>{p.name ? `${p.name}’s dashboard` : "My dashboard"}</h1>
+      <p className="sub">Your points, level and streak. Everything here counts from the games you play on this site.</p>
+
+      {brandNew && (
+        <section className="dash-card dash-welcome" aria-labelledby="dash-first">
+          <h2 id="dash-first">Welcome. Here is where to start.</h2>
+          <p>You have not answered anything yet. Play one round and your points, level and streak start here.</p>
+          <p><Link className="btn" href="/daily-news-quiz">Play the Daily News Quiz</Link></p>
+        </section>
+      )}
+
+      {!brandNew && (
+      <div className="dash-grid">
+        <section className="dash-card" aria-labelledby="dash-points">
+          <h2 id="dash-points">Points</h2>
+          <p className="dash-big">{p.total.toLocaleString("en-US")}</p>
+        </section>
+
+        {level && (
+          <section className="dash-card" aria-labelledby="dash-level">
+            <h2 id="dash-level">Level</h2>
+            <p className="dash-big">{level.level.name}</p>
+            <div
+              className="dash-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={level.percent}
+              aria-label={level.top ? `${level.level.name}, the top level` : `Progress toward ${level.next.name}`}
+            >
+              <span style={{ width: `${level.percent}%` }} />
+            </div>
+            <p className="dash-note">
+              {level.top
+                ? "You have reached the top level."
+                : `${points(level.toNext)} to go to reach ${level.next.name} (${level.next.min_points.toLocaleString("en-US")} points).`}
+            </p>
+          </section>
+        )}
+
+        <section className="dash-card" aria-labelledby="dash-streak">
+          <h2 id="dash-streak">Streak</h2>
+          <p className="dash-big">{days(p.streak.current)}</p>
+          <p className="dash-note">Longest so far: {days(p.streak.longest)}. {p.streak.current === 0 ? "Finish a round to start one." : p.streak.playedToday ? "You have played today. Come back tomorrow to keep it going." : "Play today to keep it going."}</p>
+        </section>
+      </div>
+      )}
+
+      <section className="dash-section" aria-labelledby="dash-today">
+        <h2 id="dash-today">Today’s games</h2>
+        <ul className="dash-list">
+          {p.today.map((g) => (
+            <li key={g.kind}>
+              <span>{g.state === "none" ? g.label : <Link href={g.path}>{g.label}</Link>}</span>
+              <span className={`dash-state dash-${g.state}`}>{STATE_WORDS[g.state]}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="dash-section" aria-labelledby="dash-waiting">
+        <h2 id="dash-waiting">Predictions waiting for a result</h2>
+        {p.waiting.length === 0 ? (
+          <p className="dash-note">None right now. <Link href="/what-happens-next">Make a prediction</Link> and it will wait here until the result is in.</p>
+        ) : (
+          <>
+            <ul className="dash-list">
+              {p.waiting.map((w) => (
+                <li key={w.gameId}>
+                  <span>{w.question}<br /><span className="dash-note">Your pick: {w.pick}{w.answerDate ? ` · result due ${w.answerDate}` : ""}</span></span>
+                </li>
+              ))}
+            </ul>
+            {p.waitingCount > p.waiting.length && <p className="dash-note">And {p.waitingCount - p.waiting.length} more.</p>}
+          </>
+        )}
+      </section>
+
+      <section className="dash-section" aria-labelledby="dash-recent">
+        <h2 id="dash-recent">Your last five answers</h2>
+        {p.recent.length === 0 ? (
+          <p className="dash-note">Nothing yet. Your answers will show here as you play.</p>
+        ) : (
+          <ul className="dash-list">
+            {p.recent.map((r, i) => (
+              <li key={i}>
+                <span>{r.question}<br /><span className="dash-note">{r.game}{r.choice ? ` · you answered: ${r.choice}` : ""}</span></span>
+                {r.result && <span className={`dash-state dash-${r.result}`}>{RESULT_WORDS[r.result]}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
+  );
+}

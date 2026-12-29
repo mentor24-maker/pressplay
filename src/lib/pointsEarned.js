@@ -31,6 +31,7 @@ import { isDailyNewsQuiz, fullQuiz as fullDailyNews } from "./dailyNewsQuiz.js";
 import { fullRound } from "./factFictionSatire.js";
 import { todayMountain, outcomeOf } from "./whatHappensNext.js";
 import { playerPredictionAwards } from "./predictionPoints.js";
+import { raiseTopLevels } from "./playerLevel.js";
 
 /** How long after a newer round is published the older one still pays. */
 export const GRACE_MS = 24 * 3600 * 1000;
@@ -71,7 +72,7 @@ export function streakRuns(days) {
 }
 
 /**
- * Everything the player is owed, as { awards, errors }.
+ * Everything the player is owed, as { awards, errors, runs } (`runs`: the days in a row, for the dashboard).
  *
  * - `rules`: from loadRules.
  * - `answers`: the player's saved rows { game_id, question, choice, created_at }.
@@ -162,7 +163,8 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
   const paidDays = (ledger ?? []).filter((row) => row.rule_key === "streak_week").map((row) => row.day);
   // Every run owes one bonus per seven days. Those already in the ledger are not paid again, wherever the run has since
   // moved to (more days joined at either end, a game retired).
-  for (const run of streakRunList(streakDays)) {
+  const runs = streakRunList(streakDays);
+  for (const run of runs) {
     const owed = Math.floor(run.length / STREAK_LENGTH);
     // Each bonus owed belongs to one block of seven days. A bonus already in the ledger on a block's seventh day is that
     // block's; any other (paid when the run was shorter or shifted) covers the earliest block it could have come from.
@@ -179,7 +181,9 @@ export function earnedAwards({ playerId, rules, answers, games, published = [], 
     }
     for (const block of blocks) if (!block.paid) add("streak_week", { awardKey: `streak:${playerId}:${block.last}`, day: block.last });
   }
-  return { awards, errors };
+  // `runs` (the days in a row, oldest run first) is what the player dashboard's streak is read from (PP-128), so it can never
+  // disagree with the bonus.
+  return { awards, errors, runs };
 }
 
 /** Every row of a query, a page at a time. `build()` returns a fresh query each call. */
@@ -264,29 +268,39 @@ export async function awardPlayer(supabase, playerId, gameIds = null, { dryRun =
       }
       if (dryRun) return { ok: true, added: awards.length, errors, byRule };
     }
+    // A player's highest level is kept once their total has reached it (PP-128). It is checked on every run, not only when
+    // this one added points, and also when saving fails part way: points saved before the failure (or by an earlier run
+    // that failed, which this run then skips) must still raise the level, since a later correction could lower the total.
+    // A failure here never undoes the points: the dashboard shows the higher of the saved level and the earned one.
+    const raiseLevel = async () => {
+      const raised = await raiseTopLevels(supabase, [playerId]);
+      if (raised.error) console.error(`A player's highest level was not saved: ${raised.error}`);
+    };
+    const stop = async (result) => { await raiseLevel(); return result; };
     let added = 0;
     for (let i = 0; i < awards.length; i += 500) {
       const saved = await saveAwards(supabase, awards.slice(i, i + 500));
-      if (saved.error) return { error: saved.error };
+      if (saved.error) return stop({ error: saved.error });
       added += saved.added;
     }
     // Staff may correct a result while this runs: read the results again and settle once more for any that changed, so
     // a player never keeps points for the old option (the last result recorded always ends up the one paid).
     for (let again = 0; again < 3 && used.size > 0; again += 1) {
       const latest = await supabase.from("games").select("id,type,status,payload,published_at").in("id", [...used.keys()]);
-      if (latest.error) return { error: `points were saved, but the results could not be read again to check them: ${latest.error.message}` };
+      if (latest.error) return stop({ error: `points were saved, but the results could not be read again to check them: ${latest.error.message}` });
       const changed = (latest.data ?? []).filter((g) => paysPrediction(g) && outcomeOf(g) !== used.get(g.id));
       if (changed.length === 0) break;
       for (const g of changed) used.set(g.id, outcomeOf(g));
       const more = await owedFor(changed);
-      if (more.error) return { error: more.error };
+      if (more.error) return stop({ error: more.error });
       errors.push(...more.errors);
       for (let i = 0; i < more.awards.length; i += 500) {
         const saved = await saveAwards(supabase, more.awards.slice(i, i + 500));
-        if (saved.error) return { error: saved.error };
+        if (saved.error) return stop({ error: saved.error });
         added += saved.added;
       }
     }
+    await raiseLevel();
     return { ok: true, added, errors, ...(byRule ? { byRule } : {}) };
   } catch (e) {
     return { error: e?.message || String(e) };

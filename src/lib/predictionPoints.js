@@ -21,6 +21,7 @@
  * Plain module, no `@/` imports, so `node --test` can load it.
  */
 import { loadRules, makeAward, saveAwards } from "./points.js";
+import { raiseTopLevels } from "./playerLevel.js";
 import { outcomeOf, predictionKey, todayMountain } from "./whatHappensNext.js";
 
 const PAGE = 1000;
@@ -116,8 +117,17 @@ export async function payPrediction(supabase, game, { staffId = null, now = Date
     const { awards, errors, paid, takenBack } = predictionAwards({
       game, picks: current, ledger: ledger.rows, rules: loaded.rules, day: todayMountain(now), staffId,
     });
-    if (errors.length) return { error: errors.join("; ") };
+    // A player's highest level is kept once their total reaches it (PP-128). Every player who picked is checked, on every
+    // run and even when a payment fails part way: points saved before a failure, or by an earlier run that then failed,
+    // must still raise the level, because a re-run skips players already paid and a later correction could lower the total.
+    // A failure here never undoes the points: the dashboard shows the higher of the saved level and the earned one.
+    const raiseLevels = async () => {
+      const raised = await raiseTopLevels(supabase, current.map((p) => p.player_id));
+      if (raised.error) console.error(`A player's highest level was not saved: ${raised.error}`);
+    };
+    if (errors.length) { await raiseLevels(); return { error: errors.join("; ") }; }
     const saved = await saveInChunks(supabase, awards);
+    await raiseLevels();
     if (saved.error) return { error: saved.error };
     return { ok: true, paid, takenBack };
   } catch (e) {

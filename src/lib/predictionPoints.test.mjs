@@ -16,8 +16,8 @@ const rulesRows = (over = {}) => Object.entries({ ...RULES, ...over }).map(([key
 const gameRow = (over = {}) => ({ id: 5, type: "predict", status: "published", published_at: "2026-12-20T00:00:00Z", payload: { question: "Will it pass?", options: ["Yes", "No"], answer_date: "2027-01-30", ...over } });
 
 /** A small in-memory database: select/eq/not/in/order/range over tables, update on games, and the add_point_events function. */
-function memory({ games = [gameRow()], answers = [], events = [], rules = rulesRows(), failRpc = false, failTable = null, onRead = null } = {}) {
-  const db = { games: structuredClone(games), game_answers: structuredClone(answers), point_events: structuredClone(events), game_rules: structuredClone(rules) };
+function memory({ games = [gameRow()], answers = [], events = [], rules = rulesRows(), failRpc = false, failTable = null, onRead = null, levels = [], profiles = [] } = {}) {
+  const db = { games: structuredClone(games), game_answers: structuredClone(answers), point_events: structuredClone(events), game_rules: structuredClone(rules), game_levels: structuredClone(levels), profiles: structuredClone(profiles) };
   let rpcCalls = 0;
   const from = (name) => {
     const filters = [];
@@ -39,6 +39,7 @@ function memory({ games = [gameRow()], answers = [], events = [], rules = rulesR
       not(col, op, v) { filters.push((r) => (op === "is" && v === null ? r[col] !== null && r[col] !== undefined : true)); return b; },
       gte(col, v) { filters.push((r) => r[col] >= v); return b; },
       in(col, vs) { filters.push((r) => vs.includes(r[col])); return b; },
+      or() { return b; }, // the guard that only lets a level go up is tested in playerLevel.test.mjs
       order() { return b; },
       range(a, z) { window = [a, z]; return b; },
       update(p) { patch = p; return b; },
@@ -373,4 +374,30 @@ test("a visitor whose answer was refused for the day's limit is told so, and nob
   assert.deepEqual(publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, false), { registered: false, reveal: null, full: true });
   assert.equal("full" in publicReply({ ok: true, full: true, mine: null, counts: [0, 0] }, true), false);
   assert.equal("full" in publicReply({ ok: true, full: false, mine: 0, counts: [1, 0] }, false), false);
+});
+
+// The highest level reached is saved even when the payment half fails, and on a re-run that pays nobody new (PP-128 review).
+const LADDER = [{ id: 1, name: "Newcomer", min_points: 0 }, { id: 2, name: "Headline Reader", min_points: 50 }];
+const earlier = (player, points) => ({ player_id: pid(player), points, rule_key: "correct_answer", award_key: `earlier:${player}:${points}`, game_id: 1 });
+
+test("a payment that fails still saves the level the player's points had reached", async () => {
+  const m = memory({ answers: [pick(1, 0)], failRpc: true, levels: LADDER, profiles: [{ id: pid(1), top_level: null }], events: [earlier(1, 60)] });
+  const r = await rec(m, 0);
+  assert.match(r.payment.error, /payment down/);
+  assert.equal(m.db.profiles[0].top_level, 2);
+});
+
+test("recording the same result again saves a level an earlier, half-failed run missed", async () => {
+  const paid = { player_id: pid(1), points: 20, rule_key: "correct_prediction", award_key: `predict:5:${pid(1)}:1`, game_id: 5 };
+  const m = memory({ answers: [pick(1, 0)], levels: LADDER, profiles: [{ id: pid(1), top_level: null }], events: [earlier(1, 40), paid] });
+  const r = await rec(m, 0);
+  assert.equal(r.payment.paid, 0, "nobody is paid twice");
+  assert.equal(m.db.profiles[0].top_level, 2);
+});
+
+test("awardPlayer saves a level even on a run that adds no points", async () => {
+  const m = memory({ games: [gameRow({ outcome: undefined })], answers: [pick(1, 0)], levels: LADDER, profiles: [{ id: pid(1), top_level: null }], events: [earlier(1, 60)] });
+  const r = await awardPlayer(m, pid(1));
+  assert.equal(r.added, 0);
+  assert.equal(m.db.profiles[0].top_level, 2);
 });

@@ -47,6 +47,7 @@ export const RESERVED_SLUGS = [
   "admin", "api", "login", "register", "logout", "signin", "signup", "account", "profile",
   "games", "know-your-city", "fact-fiction-satire", "what-happens-next", "daily-news-quiz",
   "icon", "apple-icon", "favicon", "robots", "sitemap", "manifest", "_next", "static", "public", "newspaper-demo", "events",
+  "dashboard", "leaderboard", "how-points-work", // the player area (docs/GAME_LAYER_PLAN.md): kept free so a built page cannot take them
 ];
 
 const COLUMNS = "id,slug,title,status,blocks,published_at,created_at,updated_at";
