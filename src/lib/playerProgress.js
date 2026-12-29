@@ -143,7 +143,7 @@ async function readAll(build) {
   const rows = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await build().range(from, from + PAGE - 1);
-    if (error) return { error: error.message };
+    if (error) return { error: error.message || "a read failed" };
     rows.push(...(data ?? []));
     if (!data || data.length < PAGE) return { rows };
   }
@@ -264,7 +264,7 @@ export function pointsBreakdown({ events, games, rules }) {
     rule: rules?.[e.rule_key]?.label ?? e.rule_key, ruleKey: e.rule_key,
     game: awardGame(e, byId.get(e.game_id)), reason: typeof e.reason === "string" ? e.reason : "",
   }));
-  const add = (map, label, points) => { const x = map.get(label) ?? { label, points: 0, count: 0 }; x.points += points; x.count += 1; map.set(label, x); };
+  const add = (map, label, points) => { const x = map.get(label) ?? { label, points: 0, count: 0 }; x.points += points; x.count += points < 0 ? -1 : 1; map.set(label, x); }; // a take-back (negative points) cancels one award; it is not one
   const rule = new Map(), game = new Map(), dayTotal = new Map();
   for (const r of rows) { add(rule, r.rule, r.points); add(game, r.game, r.points); dayTotal.set(r.day, (dayTotal.get(r.day) ?? 0) + r.points); }
   const order = (list, first) => [...list.values()].sort((a, b) => {
@@ -310,13 +310,16 @@ export function answerRows({ answers, games, today = todayMountain() }) {
   });
 }
 
+/** A read's error as text that is never empty (a reply with no body has an empty message, and "" reads as no error). */
+const errorText = (error, fallback) => (error && typeof error.message === "string" && error.message) || fallback;
+
 /** The games with these ids, any status, a few at a time. Returns { games } or { error }. */
 async function readGames(supabase, ids) {
   const games = [];
   const unique = [...new Set(ids)];
   for (let i = 0; i < unique.length; i += CHUNK) {
     const { data, error } = await supabase.from("games").select("id,type,status,payload,published_at").in("id", unique.slice(i, i + CHUNK));
-    if (error) return { error: error.message };
+    if (error) return { error: errorText(error, "the games could not be read") };
     games.push(...(data ?? []));
   }
   return { games };
@@ -326,14 +329,14 @@ async function readGames(supabase, ids) {
 export async function loadPoints(supabase, playerId) {
   try {
     const profile = await supabase.from("profiles").select("id").eq("id", playerId).maybeSingle();
-    if (profile.error) return { error: profile.error.message };
+    if (profile.error) return { error: errorText(profile.error, "the profile could not be read") };
     if (!profile.data) return { noProfile: true };
     const [ledger, loaded] = await Promise.all([
       readAll(() => supabase.from("point_events").select("id,rule_key,points,game_id,day,reason,staff_id").eq("player_id", playerId).order("id")),
       loadRules(supabase),
     ]);
-    if (ledger.error) return { error: ledger.error };
-    if (loaded.error) return { error: loaded.error };
+    if (ledger.error) return { error: ledger.error || "the points could not be read" };
+    if (loaded.error) return { error: loaded.error || "the rules could not be read" };
     const read = await readGames(supabase, ledger.rows.map((r) => r.game_id).filter((id) => id != null));
     if (read.error) return { error: read.error };
     return { points: pointsBreakdown({ events: ledger.rows, games: read.games, rules: loaded.rules }) };
@@ -347,27 +350,28 @@ export async function loadAnswers(supabase, playerId, page = 1, { today = todayM
   try {
     const at = Number.isSafeInteger(page) && page >= 1 ? page : 1;
     const profile = await supabase.from("profiles").select("id").eq("id", playerId).maybeSingle();
-    if (profile.error) return { error: profile.error.message };
+    if (profile.error) return { error: errorText(profile.error, "the profile could not be read") };
     if (!profile.data) return { noProfile: true };
     const from = (at - 1) * ANSWERS_PER_PAGE;
     const { data, error, count } = await supabase.from("game_answers")
       .select("id,game_id,question,choice,created_at", { count: "exact" })
       .eq("player_id", playerId).order("created_at", { ascending: false }).order("id", { ascending: false })
       .range(from, from + ANSWERS_PER_PAGE - 1);
-    let total = Number.isInteger(count) ? count : (data ?? []).length + from;
     if (error && error.code === "PGRST103") {
       // A start point past the last row is an error (416) from the database's web layer, not an empty list: read the real total.
       const all = await supabase.from("game_answers").select("id", { count: "exact", head: true }).eq("player_id", playerId);
-      if (all.error) return { error: all.error.message };
-      total = Number.isInteger(all.count) ? all.count : 0;
-      return { answers: { rows: [], page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
+      if (all.error) return { error: errorText(all.error, "the answers could not be counted") };
+      if (!Number.isInteger(all.count)) return { error: "the answers could not be counted" };
+      const pages = Math.max(1, Math.ceil(all.count / ANSWERS_PER_PAGE));
+      return { answers: { rows: [], page: at, pages, total: all.count, past: true } };
     }
-    if (error) return { error: error.message };
+    if (error) return { error: errorText(error, "the answers could not be read") };
+    const total = Number.isInteger(count) ? count : (data ?? []).length + from;
     const read = await readGames(supabase, (data ?? []).map((a) => a.game_id));
     if (read.error) return { error: read.error };
     return { answers: { rows: answerRows({ answers: data ?? [], games: read.games, today }), page: at, pages: Math.max(1, Math.ceil(total / ANSWERS_PER_PAGE)), total } };
   } catch (e) {
-    return { error: e?.message || String(e) };
+    return { error: e?.message || String(e) || "the answers could not be read" };
   }
 }
 
@@ -376,7 +380,7 @@ const RULE_TEXT = {
   finish_round: "Answering every question in a round.",
   perfect_round: "Getting every question in a round right.",
   correct_prediction: "A What Happens Next? pick that matches the result once it is in.",
-  streak_week: "Playing seven days in a row. It pays again on every seventh day of a streak.",
+  streak_week: "Seven days in a row, each with a finished round or a What Happens Next? pick. Answering only part of a round does not count the day. It pays again on every seventh day of a streak.",
 };
 
 /** The ways to earn points for How Points Work: the switched-on rules, in the usual order, each { key, label, points, text }. */

@@ -46,7 +46,7 @@ export default async function AnswersPage({ searchParams }) {
   return (
     <Shell>
       <p className="sub">Your answers beside the right ones, newest first. You have given {a.total.toLocaleString("en-US")}.</p>
-      {a.rows.length === 0 && <div className="dash-card"><p>There is nothing on this page. <Link href="/dashboard/answers">Go to the newest answers</Link>.</p></div>}
+      {a.rows.length === 0 && <div className="dash-card"><p>There is nothing on this page. <Link href={a.pages > 1 ? `/dashboard/answers?page=${a.pages}` : "/dashboard/answers"}>Go to the last page of answers</Link>.</p></div>}
       <ul className="dash-list">
         {a.rows.map((r) => (
           <li key={r.id}>
@@ -67,7 +67,7 @@ export default async function AnswersPage({ searchParams }) {
           </li>
         ))}
       </ul>
-      {a.pages > 1 && (
+      {a.pages > 1 && a.rows.length > 0 && (
         <nav className="dash-pager" aria-label="Pages of answers">
           {a.page > 1 ? <Link href={a.page === 2 ? "/dashboard/answers" : `/dashboard/answers?page=${a.page - 1}`}>← Newer</Link> : <span />}
           <span className="dash-note">Page {a.page} of {a.pages}</span>

@@ -8,3 +8,5 @@ first answer counts and that points have no cash value and win no prizes. The nu
 when staff change a rule the page changes with no code change, and if the rules cannot be read it says so instead of
 guessing. The dashboard and the site footer now link to these pages. A right answer is shown only for a question the
 player has already answered, so nothing is given away early.
+
+Second review round: How Points Work now says that a What Happens Next? pick pays when its result comes in (only quiz-type rounds have a "current round"), and says exactly what makes a streak day count. The count beside each kind of award no longer counts a take-back as an extra award. The answers page can no longer crash when counting the answers fails: every read now reports a message, never an empty one, and a missing count is an error. A page past the end no longer says "Page 9 of 2"; it points to the last page.

@@ -55,7 +55,7 @@ export default async function HowPointsWork() {
         <h2 id="hpw-rules">The fine print</h2>
         <ul>
           <li>Your <strong>first answer</strong> to a question is the one that counts. You cannot change it, and answering again earns nothing more.</li>
-          <li>Only the <strong>current round</strong> pays: the newest round of each game, and an older one for a day after a newer one appears.</li>
+          <li>In the quizzes and Fact, Fiction, or Satire, only the <strong>current round</strong> pays: the newest round of each game, and an older one for a day after a newer one appears. A What Happens Next? pick pays when its result comes in, however many newer questions there are.</li>
           <li>A change to what an award is worth applies to awards from then on. Points you already have stay as they were given.</li>
           <li>If we made a mistake, a correction shows as its own line on <Link href="/dashboard/points">your points page</Link>, with the reason.</li>
           <li><strong>Points have no cash value and win no prizes.</strong> They are a way to keep score and have fun.</li>

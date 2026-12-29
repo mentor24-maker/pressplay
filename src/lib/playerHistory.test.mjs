@@ -132,3 +132,24 @@ test("the points page reads only the signed-in player's rows, and a failed read 
   assert.deepEqual([...new Set(db.asked)], [P]);
   assert.ok((await loadPoints(fakeDb({ fail: "point_events" }), P)).error);
 });
+
+test("a take-back lowers the number beside its kind of award instead of adding one", () => {
+  const b = pointsBreakdown({ events: [ev(1, "correct_prediction", 20, 2, "2026-12-27"), ev(2, "correct_prediction", 20, 2, "2026-12-27"), ev(3, "correct_prediction", -20, 2, "2026-12-28", { staff_id: P })], games: [predict(2, 0)], rules: RULES });
+  assert.equal(b.byRule[0].count, 1);
+  assert.equal(b.byRule[0].points, 20);
+  assert.equal(b.byGame[0].count, 1);
+});
+
+test("a read that fails with no message is still an error, and a missing count is an error, never zero", async () => {
+  const answers = Array.from({ length: 3 }, (_, i) => ({ id: i + 1, game_id: 1, question: k("Q0?"), choice: 1, created_at: "2026-12-28T15:00:00Z" }));
+  const base = fakeDb({ answers, games: [quiz(1)] });
+  // page 9 is past the end; the headers-only count request then fails with an empty message, or answers with no count
+  const past = (db) => { const orig = db.from; return { asked: db.asked, from: (t) => { const f = orig(t); return t === "game_answers" ? { select: (...a) => { const q = f.select(...a); return a[1]?.head ? { eq: () => Promise.resolve(withReply) } : q; } } : f; } }; };
+  let withReply = { count: null, error: { message: "" } };
+  const r1 = await loadAnswers(past(base), P, 9, { today: TODAY });
+  assert.ok(typeof r1.error === "string" && r1.error.length > 0);
+  withReply = { count: null, error: null };
+  const r2 = await loadAnswers(past(base), P, 9, { today: TODAY });
+  assert.ok(typeof r2.error === "string" && r2.error.length > 0);
+  assert.equal(r2.answers, undefined);
+});

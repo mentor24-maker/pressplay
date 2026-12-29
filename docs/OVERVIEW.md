@@ -725,7 +725,7 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   (`loadPoints`, `loadAnswers` in `src/lib/playerProgress.js`), are never cached or indexed, and a failed read is an
   error with Retry, never zeros. `/how-points-work` is open to everyone: it lists the switched-on rules and the level
   ladder as `game_rules` and `game_levels` hold them now (refreshed within five minutes, no code change), says that the
-  first answer counts, that only the current round pays and that points have no cash value and win no prizes. If the
+  first answer counts, that only the current round of a quiz or Fact, Fiction, or Satire pays (a What Happens Next? pick pays when its result comes in) and that points have no cash value and win no prizes. If the
   rules cannot be read it says so and shows no numbers. The site footer links to it.
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
