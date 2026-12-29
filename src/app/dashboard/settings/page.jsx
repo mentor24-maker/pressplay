@@ -2,7 +2,7 @@
  * PressPlay Today — a player's settings (PP-130): the display name, and leaving or rejoining the leaderboard.
  *
  * Reads on the server for the signed-in player only and takes no address or form input. The saves are in actions.js.
- * Never cached. The leaderboard itself comes in a later ticket, so this page says so.
+ * Never cached.
  */
 import Link from "next/link";
 import { loadSettings } from "@/lib/profileSettings";
@@ -43,7 +43,7 @@ export default async function SettingsPage() {
       </section>
       <section className="dash-card" aria-labelledby="set-board">
         <h2 id="set-board">Leaderboard</h2>
-        <p className="dash-note">The leaderboard is coming soon. You can choose now whether you will be on it.</p>
+        <p className="dash-note">Choose whether other players can see you on the <Link href="/leaderboard">leaderboard</Link>. You always see your own points.</p>
         <LeaderboardForm hidden={result.hidden} />
       </section>
     </Shell>

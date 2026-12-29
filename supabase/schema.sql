@@ -718,6 +718,87 @@ $$;
 revoke all on function add_point_events(jsonb) from public, anon, authenticated;
 grant execute on function add_point_events(jsonb) to service_role;
 
+-- PP-131: the leaderboard. Adds up each player's points for the days p_from to p_to
+-- (Mountain-time dates, either may be null for "no limit") and ranks them: most points
+-- first, and a tie goes to whoever reached the total first (the day their newest award in the period
+-- was earned, then the time it was saved, so a late payment keeps the day it was earned), then to the lower id so the order never wobbles. Counting happens
+-- here, in one query, so it is right above 1,000 awards.
+--   p_kind    null = every award, or one game: 'daily_news', 'know_your_city', 'satire',
+--             'predict'. An award with no game (a deleted game's, a bonus) counts for
+--             "all games" only.
+--   p_limit   how many places to return from the top.
+--   p_player  whose own row to add when they are lower than p_limit, or hidden: a player
+--             who left the board still sees their own total (listed = false, place null).
+--   p_admin_emails  lower-case addresses the site treats as admins (STAFF_ADMIN_EMAILS):
+--             never listed, unless the account is a self-registered player (PP-60).
+-- Never listed, and leaving no gap in the places: players who left in settings, staff,
+-- blocked accounts, and a profile with no name. Only players with more than 0 points in
+-- the period appear. Returns the player's id for the server only; the page never sends it on.
+-- Server only: the public and signed-in keys are refused.
+create or replace function leaderboard_standings(p_from date, p_to date, p_kind text, p_limit int, p_player uuid, p_admin_emails text[])
+returns table (place bigint, player_id uuid, display_name text, points bigint, listed boolean)
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  with sums as (
+    select e.player_id, sum(e.points)::bigint as points, max(e.day) as reached_day, (array_agg(e.created_at order by e.day desc, e.created_at desc))[1] as reached
+    from point_events e
+    left join games g on g.id = e.game_id
+    where (p_from is null or e.day >= p_from)
+      and (p_to is null or e.day <= p_to)
+      and (
+        p_kind is null
+        or (e.game_id is not null and g.id is not null and case p_kind
+              when 'predict' then g.type = 'predict'
+              when 'satire' then g.type = 'satire'
+              when 'daily_news' then g.type = 'quiz' and g.payload->>'format' is not null
+              when 'know_your_city' then g.type = 'quiz' and g.payload->>'format' is null and g.payload->>'local' = 'true'
+              else false
+            end)
+      )
+    group by e.player_id
+    having sum(e.points) > 0
+  ),
+  people as (
+    select s.player_id, s.points, s.reached_day, s.reached, btrim(coalesce(pr.display_name, '')) as display_name, pr.leaderboard_hidden,
+      (
+        not pr.leaderboard_hidden
+        and btrim(coalesce(pr.display_name, '')) <> ''
+        and not exists (select 1 from staff st where st.user_id = s.player_id)
+        and not (u.banned_until is not null and u.banned_until > now())
+        and not (
+          lower(coalesce(u.email, '')) = any (coalesce(p_admin_emails, array[]::text[]))
+          and coalesce(u.raw_app_meta_data->>'player', '') <> 'true'
+        )
+      ) as listed
+    from sums s
+    join profiles pr on pr.id = s.player_id
+    join auth.users u on u.id = s.player_id
+  ),
+  ranked as (
+    select p.*, row_number() over (order by p.points desc, p.reached_day asc, p.reached asc, p.player_id) as place
+    from people p
+    where p.listed
+  ),
+  picked as (
+    select r.place, r.player_id, r.display_name, r.points, true as listed
+    from ranked r
+    where r.place <= greatest(coalesce(p_limit, 50), 0)
+       or r.player_id = p_player
+    union all
+    select null::bigint, p.player_id, p.display_name, p.points, false
+    from people p
+    where p.player_id = p_player and not p.listed and p.leaderboard_hidden
+  )
+  select picked.place, picked.player_id, picked.display_name, picked.points, picked.listed
+  from picked
+  order by picked.place nulls last;
+$$;
+revoke all on function leaderboard_standings(date, date, text, int, uuid, text[]) from public, anon, authenticated;
+grant execute on function leaderboard_standings(date, date, text, int, uuid, text[]) to service_role;
+
 -- PP-99: what readers send through the Ask the Newsroom block. Private: only the
 -- server reads and writes it (src/lib/readerQuestions.js). It holds the question,
 -- the name and email if the reader gave them, the page's address, a status and

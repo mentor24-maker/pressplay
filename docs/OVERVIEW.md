@@ -712,10 +712,10 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   dashboard saves one that is missing. The write only replaces an empty or lower level, so a correction, a changed
   ladder or two writes at once can never lower it. "Today's games" reads each type's newest published games with the
   limit its game page uses, and "waiting for a result" lists only published predictions (a retired one can no longer
-  be given a result). No leaderboard or badges yet. The
+  be given a result). The dashboard also shows the top five this week (see the leaderboard below); no badges yet. The
   addresses `/dashboard`, `/leaderboard` and `/how-points-work` are reserved so a built page cannot take them.
 - **Settings (`/dashboard/settings`, PP-130).** A player changes their display name and leaves or rejoins the
-  leaderboard (`profiles.leaderboard_hidden`; the leaderboard itself comes later). One check serves registering and
+  leaderboard (`profiles.leaderboard_hidden`; the leaderboard is `/leaderboard`, PP-131). One check serves registering and
   settings (`checkDisplayName` in `src/lib/playerAuth.js`): tidied spaces, 1 to 40 characters, never something that looks
   like an email address, and not already taken in any capitals. The page asks first (`nameInUse` in
   `src/lib/profileSettings.js`), and the database's unique index `profiles_display_name_unique` settles two saves at the
@@ -726,6 +726,27 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   account id when it has none. No part of an email address is shown as a name on the public site (the admin Players list,
   which staff alone see, still falls back to it). Between the merge and running `supabase/schema.sql`, the page works
   but a player's own key can still write a name straight to the database and two simultaneous saves are not stopped.
+- **The leaderboard (`/leaderboard`, PP-131).** A registered player sees where they stand: **This week** first
+  (Monday to Sunday), then **This month** and **All time**, with a link for each game (Daily News Quiz, Know Your
+  City, Fact, Fiction, or Satire, What Happens Next?) or all games together. It shows the top 50 and, when the player is
+  lower, their own row and place beneath. The top five this week also show on the dashboard, and "Leaderboard" is in
+  the site menu. **Registered players only:** a signed-out visitor, or a staff account, sees an invitation to register
+  and nothing else; the server does not even read the board for them, so the page and its source hold no name or
+  score. The page sends **names and scores only**: no account ids and no emails. **The counting is one database
+  function**, `leaderboard_standings` (`supabase/schema.sql`), so it is right above 1,000 awards; only the server's key
+  may call it (the public and signed-in keys are refused). It adds up each player's `point_events` for the period by the
+  award's own `day` (Mountain time, so a late payment belongs to the day it was earned, and the week and month turn
+  over at midnight Mountain time in summer and winter), ranks by points, and a **tie goes to whoever reached the total
+  first** (the day their newest award in the period was earned, then the time it was saved, so a late payment keeps the day it was earned). An award with no game (a deleted game's) counts under "All
+  games" only. **Never listed, and leaving no gap in the places:** players who left in settings, staff (a `staff` row,
+  or an address in `STAFF_ADMIN_EMAILS` that is not a self-registered player), blocked accounts, a profile with no
+  name, and anyone whose total in the period is 0 or less. A player who left still sees their own total and a note
+  that they are hidden, even with no points in the period (the page reads their choice from their profile, `loadViewer` in `src/lib/leaderboard.js`); one who is listed with no points in the period sees that, not a false place. Staff who also hold a player profile (an accepted invite keeps it) get the invitation, and nothing is read for them, on the page and on the dashboard. A failed read shows an error
+  with Retry (and a short note on the dashboard, which otherwise still loads), never an empty board. Plain functions
+  in `src/lib/leaderboard.js` (periods, the call, dropping ids). No prizes, profiles, teams, friends, per-newspaper
+  boards or admin screen for removing a player (Phase 3). **This changes the live database:** run `supabase/schema.sql`
+  after merging (safe to run twice). Until it is run, `/leaderboard` and the dashboard's top five show "could not
+  read the leaderboard" with Retry, and everything else works.
 - **Points, answers and How Points Work (PP-129).** The dashboard links to three more pages.
   `/dashboard/points` splits the total by kind of award and by game (each split adds up to the dashboard's total), then
   lists awards day by day, newest first (the newest 200; the totals count all). A correction is a minus with its
