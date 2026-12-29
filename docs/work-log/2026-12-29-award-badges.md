@@ -9,3 +9,7 @@ Players now earn badges for real achievements, and can see how close the next on
 - Each badge has a picture drawn for PressPlay, with text a screen reader can read.
 
 Choices made: a badge for one game counts only awards whose game still exists (a deleted game's awards cannot be tied to a game); a round finished while its rule was switched off has no ledger row, so it is not counted. A failed badge check is logged and never touches an answer or points. There is no database change.
+
+### After review
+
+The "Still to earn" bars on the dashboard were drawing as two stray lines because the bar had no block display; it does now. And a badge saved a moment after the points was never announced, because the end-of-round screen stopped looking once the points were paid. It now looks three more times (a few seconds) after the points are paid, then stops, so a slightly late badge is shown. A test covers both the late badge and the looking ending.

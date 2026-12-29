@@ -24,7 +24,7 @@ export async function lookAtRound(gameId) {
 const SOON = "We could not show your points just now. If you are signed in, they will show on your dashboard shortly.";
 
 /** Looks, and looks again while `waiting(data)` says an award has not arrived (or a look failed), up to a few times; looks afresh when the sign-in changes. */
-function useLooks(gameId, waiting, enabled) {
+function useLooks(gameId, waiting, enabled, linger) {
   const [state, setState] = useState({ data: null, done: !enabled });
   const [signIn, setSignIn] = useState(0);
   useEffect(() => {
@@ -37,7 +37,7 @@ function useLooks(gameId, waiting, enabled) {
     let live = true;
     setState((s) => ({ data: s.data, done: false }));
     lookUntil({
-      look: () => lookAtRound(gameId), waiting, alive: () => live,
+      look: () => lookAtRound(gameId), waiting, linger, alive: () => live,
       onLook: ({ data, done }) => setState((s) => ({ data: data ?? s.data, done })),
     });
     return () => { live = false; };
@@ -64,7 +64,7 @@ export function QuestionPoints({ gameId, question, status }) {
 
 /** Under the score at the end of a round: what it earned (or would have), and a new level. `outcomes` is what each answer's reply said, [{ key, status }]. */
 export function RoundPoints({ gameId, outcomes }) {
-  const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"));
+  const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"), (d) => !!d?.registered);
   const [level, setLevel] = useState(null);
   const [badges, setBadges] = useState([]);
   const end = endOfRound(data, outcomes);
