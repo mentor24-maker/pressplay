@@ -53,7 +53,7 @@ export function summarize({ awards, ledger = new Map(), registered }) {
  */
 export async function roundEarnings(supabase, { playerId = null, visitor = null, gameId = null, now = Date.now() }) {
   try {
-    const out = { ok: true, registered: !!playerId, player: playerId, items: [], total: 0, paid: 0, waiting: false, level: null };
+    const out = { ok: true, registered: !!playerId, player: playerId, items: [], total: 0, paid: 0, waiting: false, level: null, points: null };
     // The round's ledger rows are read BEFORE the level's total: points saved between the two reads then show up in the level
     // the page is told, so a level reached by this round is never missed.
     const round = await roundOf(supabase, { playerId, visitor, gameId, out, now });
@@ -66,6 +66,7 @@ export async function roundEarnings(supabase, { playerId = null, visitor = null,
       if (read.error) return { error: read.error };
       const prof = await supabase.from("profiles").select("top_level").eq("id", playerId).maybeSingle();
       if (prof.error) return { error: prof.error.message };
+      round.points = read.totals.get(playerId) ?? 0; // the player's whole total, so the page can tell whether THIS round took them over a level
       const earned = levelFor(read.totals.get(playerId), ladder);
       const held = ladder.find((l) => l.id === prof.data?.top_level) ?? null;
       const level = held && (!earned || held.min_points > earned.min_points) ? held : earned; // the highest level is never lost

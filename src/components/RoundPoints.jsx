@@ -3,13 +3,13 @@
  * Points shown as they are earned (PP-132): "+10" beside a right answer, the round's points at the end, and a moment for a new
  * level. The numbers come from /api/points-earned and nothing here works one out: the answer route pays after its reply, so
  * the page looks at the ledger a few times, and says the points will show on the dashboard if they have not arrived.
- * Whether an answer is a first answer comes from /api/answers (`fresh`), never from the page's memory or the clock.
+ * Whether an answer is a first answer comes from /api/answers (`status`), never from the page's memory or the clock.
  * Nothing moves for people whose device asks for less movement (globals.css), and the text sits in polite live regions.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
-import { chipFor, endOfRound, levelMoment, lookUntil, noteMoment, readToldLevel, saveToldLevel } from "@/lib/roundView";
+import { chipFor, endOfRound, levelMoment, lookUntil, readToldLevel, saveToldLevel } from "@/lib/roundView";
 
 /** One look at the round: the reply, or null when it could not be had (nothing is shown then, never a guess). */
 export async function lookAtRound(gameId) {
@@ -19,15 +19,6 @@ export async function lookAtRound(gameId) {
     const data = await res.json();
     return data && data.ok ? data : null;
   } catch { return null; }
-}
-
-/** Notes the signed-in player's level without announcing it, when the page learns who is playing: a level reached some other way
- *  (a paid prediction, a visit elsewhere) is stored now, so only a rise during a round is announced as that round's. */
-export async function noteLevel() {
-  const data = await lookAtRound(null);
-  if (!data?.registered || !data.player || !data.level) return;
-  const store = noteMoment(readToldLevel(window.localStorage, data.player), data.level);
-  if (store !== null) saveToldLevel(window.localStorage, data.player, store);
 }
 
 const SOON = "We could not show your points just now. If you are signed in, they will show on your dashboard shortly.";
@@ -55,31 +46,32 @@ function useLooks(gameId, waiting, enabled) {
   return state;
 }
 
-/** Beside an answer that was right. `fresh` is what the answer's reply said; says nothing for a visitor. */
-export function QuestionPoints({ gameId, question, fresh }) {
-  const { data, done } = useLooks(gameId, (d) => chipFor(d, question, fresh).show === "wait", fresh === true);
-  const chip = chipFor(data, question, fresh);
+/** Beside an answer that was right. `status` is what the answer's reply said ("first", "before", "unsaved", "unknown"); says nothing for a visitor. */
+export function QuestionPoints({ gameId, question, status }) {
+  const { data, done } = useLooks(gameId, (d) => chipFor(d, question, status).show === "wait", status === "first");
+  const chip = chipFor(data, question, status);
   return (
     <span className="points-chip" role="status" aria-live="polite">
       {chip.show === "points" && <strong className="points-pop">+{chip.points} points</strong>}
       {chip.show === "wait" && done && "Your points will show on your dashboard shortly."}
       {chip.show === "none" && done && !data && SOON}
       {chip.show === "before" && "You answered this one before, and your first answer is the one that counts."}
+      {chip.show === "unsaved" && "This answer was not saved, so it earns no points."}
+      {chip.show === "unknown" && SOON}
     </span>
   );
 }
 
-/** Under the score at the end of a round: what it earned (or would have), and a new level. `freshKeys` are the questions answered for the first time. */
-export function RoundPoints({ gameId, freshKeys }) {
-  const { data, done } = useLooks(gameId, (d) => endOfRound(d, freshKeys).waiting, freshKeys.length > 0);
+/** Under the score at the end of a round: what it earned (or would have), and a new level. `outcomes` is what each answer's reply said, [{ key, status }]. */
+export function RoundPoints({ gameId, outcomes }) {
+  const { data, done } = useLooks(gameId, (d) => endOfRound(d, outcomes).waiting, outcomes.some((o) => o.status === "first"));
   const [level, setLevel] = useState(null);
-  const end = endOfRound(data, freshKeys);
+  const end = endOfRound(data, outcomes);
   useEffect(() => {
-    if (!data?.registered || !data.player) return;
-    const { announce, store } = levelMoment(readToldLevel(window.localStorage, data.player), data.level);
-    if (announce) { setLevel(announce); }
-    saveToldLevel(window.localStorage, data.player, store);
-  }, [data]);
+    if (end.kind !== "earned" || !data?.player) return;
+    const { announce, store } = levelMoment(readToldLevel(window.localStorage, data.player), data.level, data.points, data.paid);
+    if (announce) { setLevel(announce); saveToldLevel(window.localStorage, data.player, store); }
+  }, [data, end.kind]);
   return (
     <div className="points-end" role="status" aria-live="polite">
       {end.kind === "earned" && end.lines.length > 0 && (
@@ -91,6 +83,8 @@ export function RoundPoints({ gameId, freshKeys }) {
       {end.kind === "earned" && end.waiting && done && <p>Some of your points will show on your <Link href="/dashboard/points">dashboard</Link> shortly.</p>}
       {end.kind === "none" && done && !data && <p>{SOON}</p>}
       {end.kind === "before" && <p>You played this round before, and your first answer is the one that counts, so there are no points this time.</p>}
+      {end.kind === "unsaved" && <p>Your answers were not saved this time, so there are no points.</p>}
+      {end.kind === "unknown" && <p>{SOON}</p>}
       {end.kind === "would" && end.total > 0 && (
         <>
           <p><strong>This round would have earned you {end.total.toLocaleString("en-US")} points.</strong></p>

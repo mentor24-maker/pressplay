@@ -632,14 +632,19 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   rule, a round that no longer pays, a question answered before (the first answer counts), or the
   admin preview and sample newspaper page (their questions carry their own answers and save nothing). Whether an answer is a
   first answer is decided by the server, not by the page's memory or the clock: `/api/answers` looks for an earlier answer to the
-  question (under the player or the visitor cookie) before saving and replies `fresh: true` only for the first. So playing again,
-  even after a reload, shows "no points this time", for players and visitors. Registering from `/register` moves the visitor's
-  answers to the account and pays them (`src/lib/afterRegistering.js`, a POST to `/api/my-picks`) before the page is told the sign-in
-  changed; the end screen then looks again and shows the points as paid. A failed look at the ledger is tried again like a slow
-  one and never hides what an earlier look showed. A new level is announced once on the round's end screen: the browser keeps the starting points of the
-  highest level it has been told about, per player, in `localStorage` (`pressplay.level.<player id>`), noted silently
-  when the page learns who is signed in (the first time, or when it is higher than the one stored, so a level reached some other
-  way is not credited to the next round), so only a rise during a round is announced. Movement is only added under
+  question under the player's account (or, for a visitor, their cookie) before saving and replies `status: "first"` only for the
+  first (`"before"`, `"unsaved"` when nothing was saved, `"unknown"` when the look failed; the answer is saved anyway). Answers a
+  visitor gave before signing in are not "earlier": they join the account and are paid for the first time. A Retry after a lost
+  reply (`retry: true`, sent by `PlayBoard`) that finds the first try's row from the last two minutes is the same attempt. So
+  playing again, even after a reload, shows "no points this time", for players and visitors. When at least one answer of a play was
+  a first answer, the end screen shows the whole round as the ledger holds it, so a reload partway through loses nothing. Registering from
+  `/register` tells the page at once, moves the visitor's answers to the account and pays them (`src/lib/afterRegistering.js`, a
+  POST to `/api/my-picks`, tried again if it fails), then tells the page again so the end screen looks again and shows the points as paid. A
+  failed look at the ledger is tried again like a slow one and never hides what an earlier look showed. A new level is announced
+  once, only when this round's points took the player over it (`levelMoment`: the level's starting points are at most their
+  total and above the total before the round's paid points, both sent by `/api/points-earned`), so a level reached some other way, or
+  before a reload, is never credited to the round. The browser keeps the starting points of the highest level it has been told
+  about, per player, in `localStorage` (`pressplay.level.<player id>`), so it is announced once. Movement is only added under
   `prefers-reduced-motion: no-preference`, and the text sits in polite live regions. What Happens Next? says on locking what a
   right pick pays (the rule's points, when it is on); its points still arrive when staff record the result.
 - **What Happens Next? picks earn points on the account (PP-108).** When staff

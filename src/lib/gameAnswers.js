@@ -20,6 +20,8 @@ export const VISITOR_COOKIE_DAYS = 365;
 /** Anyone can send an answer without an account, so a flood on one game stops here. Registered players are never turned away. */
 export const MAX_VISITOR_ANSWERS_PER_DAY = 5000;
 const MAX_BODY = 300;
+/** A Retry this soon after a first try is the same attempt (the first try saved, but its reply was lost). */
+export const RETRY_WINDOW_MS = 2 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const isVisitorId = (value) => typeof value === "string" && UUID.test(value);
@@ -37,11 +39,11 @@ export function parseAnswer(text) {
   if (typeof text !== "string" || text.length > MAX_BODY) return null;
   let body;
   try { body = JSON.parse(text); } catch { return null; }
-  const { gameId, question, choice } = body ?? {};
+  const { gameId, question, choice, retry } = body ?? {};
   if (!Number.isSafeInteger(gameId) || gameId < 1) return null;
   if (typeof question !== "string" || !/^[0-9a-z]{1,20}$/.test(question)) return null;
   if (!Number.isInteger(choice) || choice < 0 || choice > 20) return null;
-  return { gameId, question, choice };
+  return { gameId, question, choice, retry: retry === true };
 }
 
 /**
@@ -71,11 +73,11 @@ export function countList(rows, options) {
 
 /**
  * Save an answer (unless `save` is false or the question has closed) and count
- * everyone's. Returns { ok, full, mine, counts, reveal, paid, fresh } (`fresh`: this was the first answer saved for the question), { missing: true } for a
+ * everyone's. Returns { ok, full, mine, counts, reveal, paid, status } (`status`: see answerStatus), { missing: true } for a
  * question that is not being played, or { error }. `paid` is the games a signed-in
  * player's points should be worked out for (src/lib/pointsEarned.js), or null for all.
  */
-export async function answerQuestion(supabase, { gameId, question, choice }, { playerId = null, visitor = null, save = true, today }) {
+export async function answerQuestion(supabase, { gameId, question, choice, retry = false }, { playerId = null, visitor = null, save = true, today }) {
   const found = await supabase.from("games").select("id,type,status,payload,published_at").eq("id", gameId).maybeSingle();
   if (found.error) return { error: found.error.message };
   const q = questionsOf(found.data, today).find((x) => x.key === question);
@@ -93,14 +95,22 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
     }
   }
   // Is this the first answer to this question from this player? Only a first answer can earn points (PP-132): the page
-  // is told so here, because its own memory is lost when the page reloads. An answer under the player's visitor id counts as theirs.
+  // is told so here, because its own memory is lost when the page reloads. Only answers already under the player's account count
+  // (or, for a visitor, under their cookie): a signed-in player's visitor answers are joining the account in the save below, and are paid for the first time.
+  // A Retry (the page's reply was lost) sent soon after may find its own earlier try: that is the same attempt, not an earlier play.
+  // Deciding this only words a message, so a failed look is logged and the answer is saved anyway.
   let existed = false;
+  let unknown = false;
   if (save && q.open && (playerId || visitor)) {
-    let probe = supabase.from("game_answers").select("id").eq("game_id", gameId).eq("question", question).limit(1);
-    probe = playerId && visitor ? probe.or(`player_id.eq.${playerId},visitor.eq.${visitor}`) : playerId ? probe.eq("player_id", playerId) : probe.eq("visitor", visitor);
+    let probe = supabase.from("game_answers").select("id,created_at").eq("game_id", gameId).eq("question", question).limit(1);
+    probe = playerId ? probe.eq("player_id", playerId) : probe.eq("visitor", visitor);
     const seen = await probe;
-    if (seen.error) return { error: seen.error.message };
-    existed = (seen.data ?? []).length > 0;
+    if (seen.error) { console.error(`Could not tell whether an answer was a first one: ${seen.error.message}`); unknown = true; }
+    else {
+      const row = (seen.data ?? [])[0];
+      const when = row ? Date.parse(row.created_at) : NaN;
+      existed = !!row && !(retry === true && Number.isFinite(when) && Date.now() - when < RETRY_WINDOW_MS);
+    }
   }
   const { data, error } = await supabase.rpc("save_game_answer", {
     p_game: gameId, p_question: question, p_choice: choice, p_player: playerId, p_visitor: visitor,
@@ -108,7 +118,14 @@ export async function answerQuestion(supabase, { gameId, question, choice }, { p
   });
   if (error) return { error: error.message };
   if (!data || !Array.isArray(data.counts)) return { error: "the database gave no clear answer" };
-  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal, paid, fresh: save && q.open && data.full !== true && !existed };
+  return { ok: true, full: data.full === true, mine: Number.isInteger(data.mine) ? data.mine : null, counts: countList(data.counts, q.options), reveal: q.reveal, paid, status: answerStatus({ saved: save && q.open && data.full !== true, existed, unknown }) };
+}
+
+/** What an answer was, for the page's points: "first" (the first answer saved), "before" (an earlier answer counts), "unsaved" (not saved at all), "unknown" (could not tell). */
+export function answerStatus({ saved, existed, unknown }) {
+  if (!saved) return "unsaved";
+  if (unknown) return "unknown";
+  return existed ? "before" : "first";
 }
 
 /**
@@ -120,6 +137,6 @@ export function publicReply(result, registered) {
   const reveal = result.reveal ?? null;
   // `full`: a visitor's answer was not saved because this question reached the day's limit of answers without an account.
   const full = result.full === true && !registered ? { full: true } : {};
-  const fresh = { fresh: result.fresh === true }; // PP-132: only a first answer shows points
+  const fresh = { fresh: result.status === "first", status: result.status ?? "unknown" }; // PP-132: only a first answer shows points
   return registered ? { registered: true, mine: result.mine, counts: result.counts, reveal, ...fresh } : { registered: false, reveal, ...fresh, ...full };
 }

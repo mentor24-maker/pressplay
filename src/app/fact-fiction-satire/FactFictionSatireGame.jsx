@@ -27,7 +27,7 @@ export default function FactFictionSatireGame({ gameId: pageGameId, headlines: p
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState(false); // the server no longer plays this game: reload the page
   const [score, setScore] = useState(0);
-  const [fresh, setFresh] = useState([]); // the questions whose answer this time was the first saved: only those can show points (PP-132)
+  const [outcomes, setOutcomes] = useState([]); // what the server said of each answer this time (first saved, answered before, not saved): it decides the points (PP-132)
   const saves = headlines[0]?.answer === undefined; // the admin preview carries its own answers and saves nothing
 
   if (index >= headlines.length) {
@@ -35,9 +35,9 @@ export default function FactFictionSatireGame({ gameId: pageGameId, headlines: p
       <div className="story game">
         <h3>You got {score} of {headlines.length}.</h3>
         <p className="snippet">A new round comes out each day.</p>
-        {saves && <RoundPoints gameId={gameId} freshKeys={fresh} />}
+        {saves && <RoundPoints gameId={gameId} outcomes={outcomes} />}
         <p style={{ marginTop: 12 }}>
-          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); setFresh([]); }}>Play again</button>
+          <button type="button" className="btn" onClick={() => { setIndex(0); setPicked(null); setReveal(null); setFailed(false); setScore(0); setOutcomes([]); }}>Play again</button>
         </p>
       </div>
     );
@@ -58,7 +58,7 @@ export default function FactFictionSatireGame({ gameId: pageGameId, headlines: p
     if (got?.gone) { setGone(true); return; }
     if (!got || !Number.isInteger(got.answer)) { setFailed(true); return; }
     setReveal(got);
-    if (got.fresh === true) setFresh((f) => [...f, questionKey(h.headline, CHOICES)]);
+    setOutcomes((o) => [...o, { key: questionKey(h.headline, CHOICES), status: got.status }]);
     if (CHOICES.indexOf(c) === got.answer) setScore((s) => s + 1);
   };
   const choose = (c) => {
@@ -89,7 +89,7 @@ export default function FactFictionSatireGame({ gameId: pageGameId, headlines: p
       {reveal && (
         <div className="reveal">
           <p><strong>{picked === CHOICES[reveal.answer] ? "Correct." : "Not quite."}</strong> {EXPLAIN[CHOICES[reveal.answer]]}
-            {saves && picked === CHOICES[reveal.answer] && <> <QuestionPoints key={index} gameId={gameId} question={questionKey(h.headline, CHOICES)} fresh={reveal.fresh} /></>}
+            {saves && picked === CHOICES[reveal.answer] && <> <QuestionPoints key={index} gameId={gameId} question={questionKey(h.headline, CHOICES)} status={reveal.status} /></>}
           </p>
           {reveal.url && <p><a href={reveal.url} target="_blank" rel="noreferrer">Read the story{reveal.source ? ` in ${reveal.source}` : ""} →</a></p>}
           <p style={{ marginTop: 12 }}>

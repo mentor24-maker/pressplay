@@ -9,12 +9,15 @@ const plural = (n, one, many) => `${n.toLocaleString("en-US")} ${n === 1 ? one :
 
 /**
  * What to show beside one answered question:
- * { show: "points", points } | { show: "wait" } (owed, not in the ledger yet) | { show: "before" } (an earlier answer counts) | { show: "none" }.
- * `fresh` is what /api/answers said about this answer: true only for the first answer saved to the question (so a replay after a
- * reload is told apart from a first play without guessing from times). A visitor sees nothing here (they see the round's total at the end).
+ * { show: "points", points } | { show: "wait" } (owed, not in the ledger yet) | { show: "before" } (an earlier answer counts)
+ * | { show: "unsaved" } | { show: "unknown" } | { show: "none" }.
+ * `status` is what /api/answers said about this answer ("first", "before", "unsaved", "unknown"): the server decides, so a replay
+ * after a reload is told apart from a first play without guessing from times. A visitor sees nothing here (they see the round's total at the end).
  */
-export function chipFor(data, question, fresh) {
-  if (fresh !== true) return { show: "before" };
+export function chipFor(data, question, status) {
+  if (status === "before") return { show: "before" };
+  if (status === "unsaved") return { show: "unsaved" };
+  if (status !== "first") return { show: "unknown" };
   if (!data || !data.registered) return { show: "none" };
   const item = (data.items ?? []).find((i) => i.rule === "correct_answer" && i.question === question);
   if (!item) return { show: "none" };
@@ -23,15 +26,20 @@ export function chipFor(data, question, fresh) {
 
 /**
  * The end of a round as { kind, lines, total, waiting }:
- * kind "earned" (signed in; `lines` are paid awards), "would" (a visitor), "before" (played before: no points), or "none".
- * `freshKeys` are the questions whose answer this play was the first saved (from /api/answers). With none, the round was
- * played before and the first answer counts, for a player and a visitor alike. Right answers are counted only for those questions.
+ * kind "earned" (signed in; `lines` are paid awards), "would" (a visitor), "before" (played before: no points), "unsaved" (nothing
+ * was saved, so nothing is earned), "unknown" (could not tell), or "none".
+ * `outcomes` is what /api/answers said about each answer of this play, [{ key, status }]. With no first answer among them, the
+ * round was played before and the first answer counts, for a player and a visitor alike. With at least one, the page shows the
+ * WHOLE round from the ledger (answers saved before a reload are part of the same round), never a part of it.
  */
-export function endOfRound(data, freshKeys = []) {
-  if (freshKeys.length === 0) return { kind: "before", lines: [], total: 0, waiting: false };
-  if (!data || !Array.isArray(data.items) || data.items.length === 0) return { kind: "none", lines: [], total: 0, waiting: false };
-  const mine = data.items.filter((i) => i.rule !== "correct_answer" || freshKeys.includes(i.question));
-  const shown = data.registered ? mine.filter((i) => i.paid) : mine;
+export function endOfRound(data, outcomes = []) {
+  const none = (kind) => ({ kind, lines: [], total: 0, waiting: false });
+  if (!outcomes.some((o) => o.status === "first")) {
+    const seen = (status) => outcomes.some((o) => o.status === status);
+    return none(seen("before") ? "before" : seen("unsaved") ? "unsaved" : seen("unknown") ? "unknown" : "before");
+  }
+  if (!data || !Array.isArray(data.items) || data.items.length === 0) return none("none");
+  const shown = data.registered ? data.items.filter((i) => i.paid) : data.items;
   const lines = [];
   const right = shown.filter((i) => i.rule === "correct_answer");
   if (right.length) lines.push({ label: plural(right.length, "right answer", "right answers"), points: right.reduce((s, i) => s + i.points, 0) });
@@ -39,7 +47,7 @@ export function endOfRound(data, freshKeys = []) {
     const hit = shown.filter((i) => i.rule === rule);
     if (hit.length) lines.push({ label, points: hit.reduce((s, i) => s + i.points, 0) });
   }
-  return { kind: data.registered ? "earned" : "would", lines, total: lines.reduce((s, l) => s + l.points, 0), waiting: !!data.registered && mine.some((i) => !i.paid) };
+  return { kind: data.registered ? "earned" : "would", lines, total: lines.reduce((s, l) => s + l.points, 0), waiting: !!data.registered && data.items.some((i) => !i.paid) };
 }
 
 /**
@@ -63,25 +71,18 @@ export async function lookUntil({ look, waiting, previous = null, delays = LOOK_
 }
 
 /**
- * The level to announce, or null. `stored` is the starting points of the highest level this browser has already been told
- * about (null = never told: nothing is announced, the level is just noted). A level is announced once: the caller then
- * stores the returned `store` value.
+ * The level to announce, or null. A level is announced only when THIS round's points took the player over it: its starting points
+ * are at most their total and above what the total was before the round's paid points (`points` is the whole total, `paid` the
+ * round's). So a level reached some other way (a paid prediction, a visit elsewhere) or before a reload is never credited to the
+ * round, and nothing is stored on arrival. `stored` is the starting points of the highest level this browser has been told about
+ * (null = none), so a level is announced once: the caller then stores the returned `store`.
  */
-export function levelMoment(stored, level) {
-  if (!level || !Number.isFinite(level.min_points)) return { announce: null, store: stored };
-  if (stored === null || !Number.isFinite(stored)) return { announce: null, store: level.min_points };
-  if (level.min_points > stored) return { announce: level, store: level.min_points };
-  return { announce: null, store: stored };
-}
-
-/**
- * What to store for a level seen on arrival at a page, silently (never announced): the first visit stores it, and so does a higher
- * level than the one stored, because a level reached some other way (a paid prediction, say) must not be credited to the next round.
- * Returns the value to store, or null for nothing to store.
- */
-export function noteMoment(stored, level) {
-  if (!level || !Number.isFinite(level.min_points)) return null;
-  return stored === null || !Number.isFinite(stored) || level.min_points > stored ? level.min_points : null;
+export function levelMoment(stored, level, points, paid) {
+  const none = { announce: null, store: stored };
+  if (!level || !Number.isFinite(level.min_points) || !Number.isFinite(points) || !Number.isFinite(paid)) return none;
+  const crossed = level.min_points <= points && level.min_points > points - paid;
+  const told = Number.isFinite(stored) && stored >= level.min_points;
+  return crossed && !told ? { announce: level, store: level.min_points } : none;
 }
 
 /** Reads the level this browser has been told about, for one player, or null. */
