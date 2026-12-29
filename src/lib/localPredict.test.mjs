@@ -10,7 +10,8 @@ import {
 const everyOutlet = { has: () => true };
 const draftPredictions = (db, opts = {}) => draftPredictionsReal(db, { aiOk: everyOutlet, ...opts });
 const storiesToAsk = (db, now, opts = {}) => storiesToAskReal(db, now, { aiOk: everyOutlet, ...opts });
-import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
+import { MODEL, costOf } from "./factSheets.js";
+import { MONTHLY_CAP_USD } from "./aiSpend.js";
 
 // 11 AM Mountain (MST, UTC-7) on 2026-12-08.
 const NOW = Date.parse("2026-12-08T18:00:00Z");

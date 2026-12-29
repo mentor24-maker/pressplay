@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  writeFactSheets as writeFactSheetsReal, eventsDue as eventsDueReal, readAnswer, spentThisMonth, costOf, readReply, worstCaseCost, reportLine, storySet, monthOf, buildPrompt,
-  MONTHLY_CAP_USD, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LONG_PROMPT_TOKENS, MODEL, SCHEMA, MAX_UNFINISHED_TRIES, CALL_LIMIT_MS, RUN_BUDGET_MS,
+  writeFactSheets as writeFactSheetsReal, eventsDue as eventsDueReal, readAnswer, costOf, readReply, worstCaseCost, reportLine, storySet, buildPrompt,
+  MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LONG_PROMPT_TOKENS, MODEL, SCHEMA, MAX_UNFINISHED_TRIES, CALL_LIMIT_MS, RUN_BUDGET_MS,
 } from "./factSheets.js";
+import { MONTHLY_CAP_USD, monthOf, spentThisMonth } from "./aiSpend.js";
 
 // Existing tests assume every outlet may be sent to Claude; the sendToAI filter (PP-79) is tested on its own below.
 const everyOutlet = { has: () => true };

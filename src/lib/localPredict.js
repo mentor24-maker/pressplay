@@ -28,7 +28,8 @@
  * result carries the drafted question, options and date, and counts.
  */
 import { loadAiAllowedSources } from "./fullCopy.js";
-import { MODEL, MONTHLY_CAP_USD, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
+import { MODEL, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
+import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
 import { STORY_TIME_ZONE } from "./storyTime.js";
 import { gameStories, TONE_RULE } from "./gameTone.js";
 
@@ -236,17 +237,16 @@ export async function draftPredictions(supabase, {
 
     // 1. Book the worst case, then read the month back with the booking in it.
     const booking = { month: monthOf(now), purpose: PURPOSE, event_key: null, story_set: storySet([s.guid]), story_guids: [s.guid], model: MODEL, reserved_usd: worstCaseCost(story), outcome: "booked" };
-    const ins = await supabase.from("ai_spend").insert([booking]).select("id");
-    if (ins.error || !ins.data || ins.data.length !== 1) {
-      res.errors.push(`${label} (book spend): ${ins.error ? ins.error.message : "the booking did not come back"}`);
+    const booked = await bookSpend(supabase, booking);
+    if (booked.error) {
+      res.errors.push(`${label} (book spend): ${booked.error}`);
       res.failed = "book spend";
       return res;
     }
-    const id = ins.data[0].id;
     const settle = async (patch) => {
-      const up = await supabase.from("ai_spend").update(patch).eq("id", id).select("id,outcome");
-      if (up.error || !up.data || up.data.length !== 1 || up.data[0].outcome !== patch.outcome) {
-        res.errors.push(`${label} (settle spend): ${up.error ? up.error.message : "the change did not stick"}; its worst-case booking still counts`);
+      const problem = await settleSpend(supabase, booked.id, patch);
+      if (problem) {
+        res.errors.push(`${label} (settle spend): ${problem}`);
         res.failed = res.failed || "settle spend";
       }
     };

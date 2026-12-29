@@ -52,6 +52,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { moveStory } from "./events.js";
 import { GUID_BATCH } from "./ingest.js";
 import { loadAiAllowedSources } from "./fullCopy.js";
+import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
 
 /** The cheapest current Claude model; it answers in a fixed JSON shape (structured outputs). Checked 2026-12-27 (PP-87). */
 export const MODEL = "claude-haiku-5-5";
@@ -73,7 +74,6 @@ export const PRICE_PER_MTOK = {
   long: { input: 0.5, output: 2.5, cacheWrite: 1 },
 };
 export const LONG_PROMPT_TOKENS = 100_000;
-export const MONTHLY_CAP_USD = 10;
 /** Most output tokens (thinking included) one fact sheet may use; part of every booking. */
 export const MAX_OUTPUT_TOKENS = 16000;
 /** An event with more article text than this is skipped, never cut short. */
@@ -92,9 +92,6 @@ export const ANSWERED = ["written", "no_sheet", "invalid", "kept_fuller"];
 export const UNFINISHED = ["booked", "no_answer", "write_failed"];
 /** Rows read per request (Supabase returns at most 1,000). */
 export const PAGE_ROWS = 1000;
-
-/** The month a booking counts against: "YYYY-MM", UTC. */
-export const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
 
 /**
  * Every input token of a call. Anthropic counts plain input, cache writes and
@@ -331,12 +328,6 @@ async function readIn(supabase, table, cols, col, vals) {
   return rows;
 }
 
-/** Dollars booked this month: a settled call's real cost, else its worst-case booking. */
-export async function spentThisMonth(supabase, now = Date.now()) {
-  const rows = await readAll(() => supabase.from("ai_spend").select("id,reserved_usd,cost_usd").eq("month", monthOf(now)).order("id", { ascending: true }));
-  return rows.reduce((sum, r) => sum + Number(r.cost_usd ?? r.reserved_usd ?? 0), 0);
-}
-
 /**
  * Which events are due a fact sheet, newest first: every event whose stories
  * have full copy from two or more outlets, unless
@@ -455,17 +446,16 @@ export async function writeFactSheets(supabase, {
 
     // 1. Book the worst case, then read the month back with the booking in it.
     const booking = { month: monthOf(now), purpose: "fact_sheet", event_key: ev.key, story_set: ev.set, story_guids: sent, model: MODEL, reserved_usd: worstCaseCost(ev.chars), outcome: "booked" };
-    const ins = await supabase.from("ai_spend").insert([booking]).select("id");
-    if (ins.error || !ins.data || ins.data.length !== 1) {
-      res.errors.push(`${label} (book spend): ${ins.error ? ins.error.message : "the booking did not come back"}`);
+    const booked = await bookSpend(supabase, booking);
+    if (booked.error) {
+      res.errors.push(`${label} (book spend): ${booked.error}`);
       res.failed = "book spend";
       return res;
     }
-    const id = ins.data[0].id;
     const settle = async (patch) => {
-      const up = await supabase.from("ai_spend").update(patch).eq("id", id).select("id,outcome");
-      if (up.error || !up.data || up.data.length !== 1 || up.data[0].outcome !== patch.outcome) {
-        res.errors.push(`${label} (settle spend): ${up.error ? up.error.message : "the change did not stick"}; its worst-case booking still counts`);
+      const problem = await settleSpend(supabase, booked.id, patch);
+      if (problem) {
+        res.errors.push(`${label} (settle spend): ${problem}`);
         res.failed = res.failed || "settle spend";
       }
     };

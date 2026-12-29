@@ -5,7 +5,8 @@ import {
   draftLocalSatire, readSatire, satireReportLine, buildSatirePrompt, satireWorstCaseCost,
   SATIRE_SCHEMA, SPEND_PURPOSE, SATIRE_TITLE, REAL_COUNT, MAX_HEADLINE_CHARS,
 } from "./localSatire.js";
-import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
+import { MODEL, costOf } from "./factSheets.js";
+import { MONTHLY_CAP_USD } from "./aiSpend.js";
 
 // 6 PM UTC on a December day is 11 AM Mountain time (MST).
 const NOW = Date.parse("2026-12-08T18:00:00Z");

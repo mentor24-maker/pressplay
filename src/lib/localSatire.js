@@ -41,7 +41,8 @@
  * PRIVACY: nothing here logs or returns story text or the AI's headlines.
  * Results and errors carry counts, ids and dollars only.
  */
-import { MODEL, MONTHLY_CAP_USD, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, monthOf, priced, spentThisMonth, storySet } from "./factSheets.js";
+import { MODEL, CALL_LIMIT_MS, aiClient, askAI, isApiError, readReply, usageRow, priced, storySet } from "./factSheets.js";
+import { MONTHLY_CAP_USD, monthOf, spentThisMonth, bookSpend, settleSpend } from "./aiSpend.js";
 import { LOOKBACK_HOURS, MAX_STORIES, dayIn, localStories } from "./localQuiz.js";
 import { TONE_RULE } from "./gameTone.js";
 
@@ -211,14 +212,11 @@ export async function draftLocalSatire(supabase, { client = aiClient(), now = Da
   // 3. Book the worst case, then read the month back with the booking in it.
   const sent = stories.map((s) => s.guid);
   const booking = { month: monthOf(now), purpose: SPEND_PURPOSE, event_key: null, story_set: storySet(sent), story_guids: [...sent].sort(), model: MODEL, reserved_usd: satireWorstCaseCost(stories), outcome: "booked" };
-  const ins = await supabase.from("ai_spend").insert([booking]).select("id");
-  if (ins.error || !ins.data || ins.data.length !== 1) return fail("book spend", ins.error ? ins.error.message : "the booking did not come back");
-  const bookingId = ins.data[0].id;
+  const booked = await bookSpend(supabase, booking);
+  if (booked.error) return fail("book spend", booked.error);
   const settle = async (patch) => {
-    const up = await supabase.from("ai_spend").update(patch).eq("id", bookingId).select("id,outcome");
-    if (up.error || !up.data || up.data.length !== 1 || up.data[0].outcome !== patch.outcome) {
-      fail("settle spend", `${up.error ? up.error.message : "the change did not stick"}; its worst-case booking still counts`);
-    }
+    const problem = await settleSpend(supabase, booked.id, patch);
+    if (problem) fail("settle spend", problem);
   };
 
   let spent;

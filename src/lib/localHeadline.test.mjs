@@ -6,7 +6,8 @@ import {
   HEADLINE_SCHEMA, SPEND_PURPOSE, HEADLINE_FORMAT, HEADLINE_TITLE, MAX_STORIES, BLANK,
 } from "./localHeadline.js";
 import { draftLocalQuiz } from "./localQuiz.js";
-import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
+import { MODEL, costOf } from "./factSheets.js";
+import { MONTHLY_CAP_USD } from "./aiSpend.js";
 
 // 6 PM UTC on a December day is 11 AM Mountain time (MST).
 const NOW = Date.parse("2026-12-09T18:00:00Z");

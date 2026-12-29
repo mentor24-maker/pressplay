@@ -5,7 +5,8 @@ import {
   draftLocalPoll, readPoll, pollReportLine, buildPollPrompt, pollWorstCaseCost, topLocalStory,
   POLL_SCHEMA, POLL_SYSTEM, NEUTRALITY_RULES, SPEND_PURPOSE, POLL_TITLE,
 } from "./localPoll.js";
-import { MODEL, MONTHLY_CAP_USD, costOf } from "./factSheets.js";
+import { MODEL, costOf } from "./factSheets.js";
+import { MONTHLY_CAP_USD } from "./aiSpend.js";
 
 // 6 PM UTC on a December day is 11 AM Mountain time (MST).
 const NOW = Date.parse("2026-12-08T18:00:00Z");
