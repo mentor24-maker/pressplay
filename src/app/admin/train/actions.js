@@ -4,13 +4,13 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
-import { staffRoleOf } from "@/lib/staffServer";
+import { staffOf } from "@/lib/staffServer";
 import { canApprove } from "@/lib/staffRole";
 import { kindLabel, saveRating } from "@/lib/gameFeedback";
 import { addLesson, editLesson, switchLesson, deleteLesson, refreshLessons } from "@/lib/gameLessons";
 import { refreshIfDue } from "./refresh";
 
-/** `change(supabase, userId)` returns { error } or { message }. */
+/** `change(supabase, userId, newsroomId)` returns { error } or { message }. */
 async function asStaff(change) {
   const settings = supabaseSettings();
   if (!settings.url || !settings.anonKey) return { error: "Supabase is not connected." };
@@ -19,9 +19,9 @@ async function asStaff(change) {
     if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
     const supabase = supabaseAdmin();
     if (!supabase) return { error: "Supabase is not connected." };
-    const role = await staffRoleOf(user, supabase);
+    const { role, newsroomId } = await staffOf(user, supabase); // the newsroom comes from the signed-in person, never from the form (PP-126)
     if (!canApprove(role)) return { error: role ? "Your role may not train the AI." : "Your account has no staff role." };
-    const res = await change(supabase, user.id);
+    const res = await change(supabase, user.id, newsroomId);
     revalidatePath("/admin/train", "layout");
     return res;
   } catch (e) {
@@ -35,35 +35,35 @@ const field = (formData, name) => {
 };
 
 export async function rateAction(_prev, formData) {
-  return asStaff(async (supabase, userId) => {
+  return asStaff(async (supabase, userId, newsroomId) => {
     const gameId = field(formData, "id");
     const res = await saveRating(supabase, {
-      gameId, itemKey: field(formData, "item"), userId,
+      newsroomId, gameId, itemKey: field(formData, "item"), userId,
       rating: field(formData, "rating"), reasons: formData.getAll("reason"), note: field(formData, "note"),
     });
     if (!res.ok) return { error: res.error };
     revalidatePath(`/admin/games/${Number(gameId)}`);
-    const started = await refreshIfDue(supabase, res.kind);
+    const started = await refreshIfDue(supabase, newsroomId, res.kind);
     return { message: started ? `Rating saved. The AI is updating its lessons for ${kindLabel(res.kind)} now.` : "Rating saved." };
   });
 }
 
 export async function addLessonAction(_prev, formData) {
-  return asStaff(async (supabase, userId) => said(await addLesson(supabase, { kind: field(formData, "kind"), text: field(formData, "text"), userId }), "Lesson added. The next game follows it."));
+  return asStaff(async (supabase, userId, newsroomId) => said(await addLesson(supabase, newsroomId, { kind: field(formData, "kind"), text: field(formData, "text"), userId }), "Lesson added. The next game follows it."));
 }
 export async function editLessonAction(_prev, formData) {
-  return asStaff(async (supabase) => said(await editLesson(supabase, field(formData, "id"), field(formData, "text")), "Lesson saved."));
+  return asStaff(async (supabase, _userId, newsroomId) => said(await editLesson(supabase, newsroomId, field(formData, "id"), field(formData, "text")), "Lesson saved."));
 }
 export async function switchLessonAction(_prev, formData) {
   const on = field(formData, "enabled") === "yes";
-  return asStaff(async (supabase) => said(await switchLesson(supabase, field(formData, "id"), on), on ? "On. The next game follows it." : "Off. The AI no longer follows it."));
+  return asStaff(async (supabase, _userId, newsroomId) => said(await switchLesson(supabase, newsroomId, field(formData, "id"), on), on ? "On. The next game follows it." : "Off. The AI no longer follows it."));
 }
 export async function deleteLessonAction(_prev, formData) {
-  return asStaff(async (supabase) => said(await deleteLesson(supabase, field(formData, "id")), "Deleted."));
+  return asStaff(async (supabase, _userId, newsroomId) => said(await deleteLesson(supabase, newsroomId, field(formData, "id")), "Deleted."));
 }
 export async function refreshLessonsAction(_prev, formData) {
-  return asStaff(async (supabase) => {
-    const res = await refreshLessons(supabase, field(formData, "kind"));
+  return asStaff(async (supabase, _userId, newsroomId) => {
+    const res = await refreshLessons(supabase, newsroomId, field(formData, "kind"));
     if (!res.ok) return { error: res.error };
     return { message: res.added ? `Updated: ${res.added} ${res.added === 1 ? "lesson" : "lessons"} from your newsroom's feedback.` : "The AI found nothing new to learn yet. Notes and reasons help it most." };
   });

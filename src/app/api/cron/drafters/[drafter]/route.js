@@ -10,6 +10,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { cronRefusal } from "@/lib/cronAuth";
 import { drafterFor, runDrafter } from "@/lib/drafterCron";
+import { FIRST_NEWSROOM } from "@/lib/newsrooms";
 import { recordRun } from "@/lib/drafterRuns";
 
 // Must stay above RUN_BUDGET_MS (270 s) in src/lib/localPredict.js.
@@ -21,7 +22,7 @@ export async function GET(request, { params }) {
   if (refusal) return Response.json(refusal.body, { status: refusal.status });
   if (!drafterFor(drafter)) return Response.json({ error: "unknown drafter" }, { status: 404 });
   const db = supabaseAdmin();
-  const r = await runDrafter(drafter, db);
+  const r = await runDrafter(drafter, db, { newsroomId: FIRST_NEWSROOM }); // every drafted game is the first newsroom's until PP-127
   // PP-69: leave a record for the admin dashboard; a failed write is said, never a quiet success.
   const rec = await recordRun(db, drafter, r);
   const body = { drafter, ...r, ...(rec.error ? { recordError: rec.error } : {}) };

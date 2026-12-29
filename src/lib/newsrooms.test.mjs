@@ -1,11 +1,11 @@
-// Newsrooms groundwork (PP-113): a table, one first newsroom, and a newsroom_id
-// on staff, games, feedback and lessons. The database half is supabase/schema.sql.
+// Newsrooms (PP-113, PP-126): a table, one first newsroom, and a newsroom_id
+// on staff, games, feedback and lessons. The database half is supabase/schema.sql;
+// src/lib/newsrooms.js is how the app names the newsroom.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { parseSchema } from "./schemaCheck.js";
+import { FIRST_NEWSROOM, needNewsroom, newsroomFor, spendKey } from "./newsrooms.js";
 
 const sql = readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8");
 const TABLES = ["staff", "games", "game_feedback", "game_lessons"];
@@ -43,15 +43,36 @@ test("the schema checker sees the new table and columns", () => {
   assert.ok(JSON.stringify(wanted).includes("newsroom_id"));
 });
 
-test("nothing in the app reads newsroom_id yet, so nothing visible changes", () => {
-  const hits = [];
-  const walk = (dir) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, e.name);
-      if (e.isDirectory()) walk(path);
-      else if (/\.(js|jsx|mjs)$/.test(e.name) && !e.name.endsWith(".test.mjs") && readFileSync(path, "utf8").includes("newsroom_id")) hits.push(path);
+test("the app names the newsroom wherever it reads or saves feedback and lessons (PP-126)", () => {
+  // Every query on these two tables, in the two modules that own them, must name its newsroom in the same statement.
+  // The saves build their row first, so they are proved by the behaviour test in gameTraining.test.mjs
+  // ("every rating, edit and lesson saved names its newsroom"), which fails when a saved row carries none.
+  for (const file of ["gameFeedback.js", "gameLessons.js"]) {
+    const src = readFileSync(new URL(file, import.meta.url), "utf8");
+    const queries = [...src.matchAll(/\.from\("(game_feedback|game_lessons)"\)[^;]*;/g)].map((m) => m[0]);
+    assert.ok(queries.length >= 5, `${file} has its queries`);
+    for (const q of queries) {
+      if (/\.(insert|upsert)\(/.test(q)) continue;
+      assert.match(q, /newsroom/, `${file}: ${q.slice(0, 120)}`);
     }
-  };
-  walk(fileURLToPath(new URL("..", import.meta.url)));
-  assert.deepEqual(hits, []);
+  }
+});
+
+test("a call that leaves the newsroom out fails, and only a staff row with no newsroom is read as the first newsroom", () => {
+  assert.throws(() => needNewsroom(undefined), /no newsroom was named/);
+  assert.throws(() => needNewsroom(0), /no newsroom was named/);
+  assert.throws(() => needNewsroom("1"), /no newsroom was named/);
+  assert.equal(needNewsroom(2), 2);
+  // An admin through STAFF_ADMIN_EMAILS has no staff row: the first newsroom. A row names its own.
+  assert.equal(newsroomFor(null), FIRST_NEWSROOM);
+  assert.equal(newsroomFor({ role: "editor", newsroom_id: 3 }), 3);
+  // A row that cannot say is an error, not the first newsroom.
+  assert.throws(() => newsroomFor({ role: "admin" }), /does not name a newsroom/);
+  assert.throws(() => newsroomFor({ role: "admin", newsroom_id: null }), /does not name a newsroom/);
+});
+
+test("the first newsroom's update history keeps its old key; any other newsroom's has its number in front", () => {
+  assert.equal(spendKey(FIRST_NEWSROOM, "local-quiz"), "local-quiz");
+  assert.equal(spendKey(2, "local-quiz"), "2:local-quiz");
+  assert.throws(() => spendKey(undefined, "local-quiz"), /no newsroom/);
 });

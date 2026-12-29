@@ -11,9 +11,9 @@ export const dynamic = "force-dynamic";
 // Updating the lessons waits for the AI, up to 200 seconds.
 export const maxDuration = 300;
 
-async function load(supabase, kind) {
+async function load(supabase, newsroomId, kind) {
   try {
-    const [rows, lessons, last, fresh] = await Promise.all([recentFeedback(supabase, kind, SCORE_WINDOW * 4), listLessons(supabase, kind), lastRefresh(supabase, kind), newFeedbackCount(supabase, kind)]);
+    const [rows, lessons, last, fresh] = await Promise.all([recentFeedback(supabase, newsroomId, kind, SCORE_WINDOW * 4), listLessons(supabase, newsroomId, kind), lastRefresh(supabase, newsroomId, kind), newFeedbackCount(supabase, newsroomId, kind)]);
     return { rows, lessons, last, fresh };
   } catch (e) {
     return { error: schemaHint(e) || e.message };
@@ -33,12 +33,12 @@ function progress({ last, fresh }) {
 }
 
 export default async function TrainKind({ params }) {
-  const { refused, supabase } = await adminGate({ page: "train", what: "train the AI" });
+  const { refused, supabase, newsroomId } = await adminGate({ page: "train", what: "train the AI" });
   if (refused) return refused;
   const { kind } = await params;
   if (!isKind(kind)) return <TitleRow title="No Such Game" trail={[["Train the AI", "/admin/train"], ["No Such Game"]]} />;
   const label = kindLabel(kind);
-  const { error, rows, lessons, ...state } = await load(supabase, kind);
+  const { error, rows, lessons, ...state } = await load(supabase, newsroomId, kind);
   return (
     <>
       <TitleRow title={label} trail={[["Train the AI", "/admin/train"], [label]]}>

@@ -287,10 +287,10 @@ columns).
 | `fact_sheets` | **Private.** One neutral fact sheet per event, written by Claude from the full copy of every outlet in it: what happened, the facts with the outlets behind each, and where outlets disagree. | Written by the fact-sheet step (`src/lib/factSheets.js`) once an outlet's full copy is on and `ANTHROPIC_API_KEY` is set. |
 | `game_events` | **Private.** Anonymous counts of what readers do with the sample newspaper quiz (PP-90): opened, started, finished, went back to the story. One row per browser, day and kind, under a random id kept in that browser; no name, email, IP address or account. | **Yes.** `/api/game-events` writes it; `/newspaper-demo/results` reads it. |
 | `game_answers` | **Private.** What each person answered (PP-104): the game, a short key for the question, their choice, and either their account or a random id from a cookie. One row per person per question; the first answer is kept. | **Yes.** `/api/answers` writes it and counts it for the results panel. |
-| `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. | **Yes.** `/admin/games/<id>` writes it. |
-| `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
+| `game_feedback` | **Private.** What staff thought of a question or headline the AI wrote (PP-111): Good or Needs Work with reasons and a note, or an edit (the AI's words and theirs). One rating per person per question, which they can change. Each row belongs to one newsroom (PP-126), which only that newsroom's staff see. | **Yes.** `/admin/games/<id>` writes it. |
+| `game_lessons` | **Private.** The one-sentence lessons every game drafter follows (PP-111), for one game or all, each on or off, suggested by the AI from the feedback or written by staff. Each belongs to one newsroom (PP-126), and only its games follow it. | **Yes.** `/admin/train` writes it; `src/lib/gameLessons.js` adds them to each drafter's instructions. |
 | `game_lesson_uses` | **Private.** The lessons each game was written with (PP-111). | Written by `runDrafter` in `src/lib/drafterCron.js`; shown on the game's page. |
-| `newsrooms` | **Private.** The newsrooms PressPlay serves (PP-113). One exists, "First newsroom" (id 1). `staff`, `games`, `game_feedback` and `game_lessons` each carry a `newsroom_id`; everything saved before it, and any row added without naming one, belongs to newsroom 1. Groundwork only: nothing reads it yet, so no screen, drafter or budget behaves differently. Private feedback and lessons per newsroom, and per-newsroom daily games and AI budget, come in later tickets. | No. |
+| `newsrooms` | **Private.** The newsrooms PressPlay serves (PP-113). One exists, "First newsroom" (id 1). `staff`, `games`, `game_feedback` and `game_lessons` each carry a `newsroom_id`; everything saved before it, and any row added without naming one, belongs to newsroom 1. Since PP-126 the feedback and lessons screens, the lesson updates and the drafters' lessons read it, so each newsroom's are its own. Games, the Games list and publishing are not split yet, and daily games and the AI budget per newsroom come in a later ticket (PP-127). | **Yes**: `src/lib/newsrooms.js` and `staffOf` in `src/lib/staffServer.js`. |
 | `point_events` | **Private.** The points ledger (PP-106): one row per award, with the player, the rule, the points (negative for a correction), the game and question, the Mountain-time day, an optional reason and staff member, and a unique `award_key` so an award is never given twice. Only ever added to. Deleting a game keeps its awards; deleting a player deletes theirs. A player's total is the sum of their rows. | **Yes**, since PP-107: every signed-in answer to a quiz, Know Your City or Fact, Fiction, or Satire round adds its rows (`correct_answer`, `finish_round`, `perfect_round`, `streak_week`). Nothing shows points to players yet. |
 | `game_rules` | **Private.** What each kind of award is worth, found by a fixed key (`correct_answer` 10, `finish_round` 5, `perfect_round` 20, `correct_prediction` 20, `streak_week` 25), with a label, on or off, and who changed it. Changing one affects future awards only. | Read by `loadRules` in `src/lib/points.js` every time points are worked out. |
 | `game_levels` | **Private.** The ladder: a name and the points where a level starts (Newcomer 0 up to Front Page Regular 7,500). No two share a name or a start. | Read for the dashboard's level (PP-128). |
@@ -934,9 +934,34 @@ Every drafter, on its timer, by Draft Now or by its script, follows the lessons
 that are on (20 at most, staff's own first). The rules on accuracy, neutrality
 and tone always outrank them. If the lessons cannot be read, nothing is drafted
 and the run says why. A lesson update is booked in `ai_spend` like any other
-call (purpose `game_lessons`) and counts toward the $10 monthly cap. There is
-one shared set of lessons: PressPlay has no separate newsrooms yet. The rules
-are in `src/lib/gameFeedback.js` and `src/lib/gameLessons.js`.
+call (purpose `game_lessons`) and counts toward the $10 monthly cap, the one
+cap for every newsroom.
+
+**Each newsroom's feedback and lessons are its own** (PP-126). The server finds
+the signed-in person's newsroom from their `staff` row (`staffOf` in
+`src/lib/staffServer.js`); an admin who is one only through
+`STAFF_ADMIN_EMAILS` has no row and counts as the first newsroom. The newsroom
+never comes from a page or a form, and if it cannot be read the page says so
+and shows nobody's feedback. Ratings, edits, scores, the "Waiting for Your
+Rating" list, lessons (adding, the duplicate check, editing, switching,
+deleting, updating) and the "every five pieces of feedback" count all stay
+inside one newsroom. Two newsrooms can each have a lesson with the same words,
+and another newsroom's lesson, found by its id, is answered like a deleted one.
+A lesson for "all games" means all of that newsroom's games: no lesson is
+shared between newsrooms. The count and the "last updated" line of a newsroom's
+update are found in `ai_spend` by `event_key`, which has no newsroom: the first
+newsroom keeps the bare game name (`local-quiz`), any other has its number in
+front (`2:local-quiz`). A game of another newsroom shows no ratings and no
+lessons used, a rating of it is refused, and an edit to it is not kept as
+feedback for either newsroom. A draft follows the lessons of the newsroom its
+game belongs to; until each newsroom has its own daily games, that is always the
+first newsroom, for the timer, Draft Now and the seven scripts. Every function
+that reads or saves feedback or lessons takes the newsroom as a required
+argument (`needNewsroom` in `src/lib/newsrooms.js`); leaving it out is an error,
+never newsroom 1. Still open: an invited person lands in the first newsroom, so
+staff invitations must name a newsroom before a second one gets staff accounts.
+The rules are in `src/lib/gameFeedback.js`, `src/lib/gameLessons.js` and
+`src/lib/newsrooms.js`.
 
 **Today's Five** (PP-52). `/admin/today` (admins and editors; "Today's Five" in
 the menu, right after Dashboard) is where a person chooses the day's five

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRAFTERS, STAFF_DRAFTERS, drafterFor, runDrafter } from "./drafterCron.js";
+import { FIRST_NEWSROOM } from "./newsrooms.js";
 import { RUN_BUDGET_MS, CALL_LIMIT_MS } from "./localPredict.js";
 
 const NAMES = ["local-quiz", "local-predict", "local-poll", "local-satire", "local-headline", "local-neighborhood", "daily-news-quiz"];
@@ -38,11 +39,11 @@ test("run: a drafter that is off (no Anthropic key) fails loudly, one that throw
   const keep = DRAFTERS["local-poll"];
   try {
     DRAFTERS["local-poll"] = { run: async () => ({ off: "no ANTHROPIC_API_KEY is set", errors: [] }), line: () => "x" };
-    const off = await runDrafter("local-poll", {});
+    const off = await runDrafter("local-poll", {}, { newsroomId: FIRST_NEWSROOM });
     assert.equal(off.ok, false);
     assert.match(off.report, /no ANTHROPIC_API_KEY/);
     DRAFTERS["local-poll"] = { run: async () => { throw new Error("boom"); }, line: () => "x" };
-    const bad = await runDrafter("local-poll", {});
+    const bad = await runDrafter("local-poll", {}, { newsroomId: FIRST_NEWSROOM });
     assert.equal(bad.ok, false);
     assert.deepEqual(bad.errors, ["Error: boom"]);
   } finally { DRAFTERS["local-poll"] = keep; }
@@ -52,7 +53,7 @@ test("run: a drafter that already drafted today is ok", async () => {
   const keep = DRAFTERS["local-poll"];
   try {
     DRAFTERS["local-poll"] = { run: async () => ({ off: null, failed: null, errors: [] }), line: () => "already drafted today" };
-    const r = await runDrafter("local-poll", {});
+    const r = await runDrafter("local-poll", {}, { newsroomId: FIRST_NEWSROOM });
     assert.deepEqual(r, { ok: true, capped: false, report: "already drafted today", errors: [] });
   } finally { DRAFTERS["local-poll"] = keep; }
 });
@@ -61,7 +62,7 @@ test("capped: a run stopped by the monthly cap is not ok (PP-67)", async () => {
   const saved = DRAFTERS["local-poll"].run;
   DRAFTERS["local-poll"].run = async () => ({ off: null, failed: null, capped: { month: "2026-12", spent: 10, cap: 10 }, errors: [] });
   try {
-    const r = await runDrafter("local-poll", {});
+    const r = await runDrafter("local-poll", {}, { newsroomId: FIRST_NEWSROOM });
     assert.equal(r.ok, false);
   } finally { DRAFTERS["local-poll"].run = saved; }
 });

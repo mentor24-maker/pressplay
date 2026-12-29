@@ -9,11 +9,12 @@
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { lessonClient } from "../src/lib/gameLessons.js";
+import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
 import { draftPredictions, report } from "../src/lib/localPredict.js";
 
 const dryRun = process.argv.includes("--dry");
 const db = supabaseAdmin();
-const { client } = await lessonClient(db, "local-predict"); // follows the newsroom's lessons (PP-111)
+const { client } = await lessonClient(db, FIRST_NEWSROOM, "local-predict"); // follows the first newsroom's lessons: every drafted game is its own until PP-127
 const r = await draftPredictions(db, { client, dryRun });
 report(r).forEach((l) => console.log(l));
 r.errors.forEach((e) => console.log("  ×", e));

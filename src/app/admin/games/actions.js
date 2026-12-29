@@ -6,7 +6,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resultMessage } from "@/lib/adminMessages";
 import { adminRefusal } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
-import { staffRoleOf } from "@/lib/staffServer";
+import { staffRoleOf, staffOf } from "@/lib/staffServer";
+import { FIRST_NEWSROOM } from "@/lib/newsrooms";
 import { canApprove } from "@/lib/staffRole";
 import { publishGame, unpublishGame, retireGame, recordOutcome, editGame, createGame } from "@/lib/adminGames";
 import { recordEdits } from "@/lib/gameFeedback";
@@ -24,12 +25,18 @@ async function run(change, done, formData) {
   if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
   const supabase = supabaseAdmin();
   if (!supabase) return { error: "Supabase is not connected." };
-  const role = await staffRoleOf(user, supabase);
+  let role;
+  let newsroomId;
+  try {
+    ({ role, newsroomId } = await staffOf(user, supabase)); // the newsroom comes from the signed-in person, never from the form (PP-126)
+  } catch (e) {
+    return { error: `Your account could not be checked: ${e.message}` };
+  }
   if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
   const expected = formData.get("status");
   let res;
   try {
-    res = await change(supabase, formData.get("id"), { userId: user.id, expected: typeof expected === "string" && expected ? expected : undefined });
+    res = await change(supabase, formData.get("id"), { userId: user.id, newsroomId, expected: typeof expected === "string" && expected ? expected : undefined });
   } catch (e) {
     return { error: `Could not change the game: ${e?.message || "unknown error"}` };
   }
@@ -67,9 +74,9 @@ export async function editGameAction(_prev, formData) {
     const saved = await editGame(supabase, id, { fields, expected: opts.expected });
     if (!saved.ok) return saved;
     // What an editor changed teaches the AI (PP-111). The edit itself is already saved, so a failure here is said, never undone.
-    const kept = await recordEdits(supabase, saved.before, saved.after, { userId: opts.userId });
+    const kept = await recordEdits(supabase, saved.before, saved.after, { newsroomId: opts.newsroomId, userId: opts.userId });
     if (!kept.ok) unlearned = kept.error;
-    else if (kept.count) await refreshIfDue(supabase, kept.kind, kept.count);
+    else if (kept.count) await refreshIfDue(supabase, opts.newsroomId, kept.kind, kept.count);
     return saved;
   }, "Saved.", formData);
   if (unlearned) return { error: `Your changes are saved, but they were not kept as feedback for the AI: ${unlearned}` };
@@ -89,7 +96,8 @@ export async function draftNowAction(_prev, formData) {
   if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
   const name = formData.get("drafter");
   if (typeof name !== "string" || !STAFF_DRAFTERS.some((d) => d.name === name)) return { error: "That is not one of the four game drafters." };
-  const res = await runDrafter(name, supabase);
+  // Every drafted game is the first newsroom's, and follows its lessons, until each newsroom has its own daily games (PP-127).
+  const res = await runDrafter(name, supabase, { newsroomId: FIRST_NEWSROOM });
   revalidatePath("/admin/games");
   revalidatePath("/admin");
   const detail = res.errors?.length ? ` (${res.errors.join("; ")})` : "";

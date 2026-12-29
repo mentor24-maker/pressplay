@@ -9,11 +9,12 @@
  */
 import { supabaseAdmin } from "../src/lib/supabaseAdmin.js";
 import { lessonClient } from "../src/lib/gameLessons.js";
+import { FIRST_NEWSROOM } from "../src/lib/newsrooms.js";
 import { draftLocalNeighborhood, neighborhoodReportLine, neighborhoodQuestionLines } from "../src/lib/localNeighborhood.js";
 
 const dryRun = process.argv.includes("--dry");
 const db = supabaseAdmin();
-const { client } = await lessonClient(db, "local-neighborhood"); // follows the newsroom's lessons (PP-111)
+const { client } = await lessonClient(db, FIRST_NEWSROOM, "local-neighborhood"); // follows the first newsroom's lessons: every drafted game is its own until PP-127
 const r = await draftLocalNeighborhood(db, { client, dryRun });
 console.log(neighborhoodReportLine(r));
 if (dryRun) neighborhoodQuestionLines(r).forEach((l) => console.log(l));
