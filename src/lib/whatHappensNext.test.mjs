@@ -89,7 +89,7 @@ function fake(row, { lose = false, failUpdate = false } = {}) {
 
 test("recordOutcome writes the result, trims the note and reads it back", async () => {
   const db = fake(game());
-  const r = await recordOutcome(db, 5, { outcome: "1", note: "  Failed 4-3  ", now: Date.parse("2026-12-21T00:00:00Z") });
+  const r = await recordOutcome(db, 5, { newsroomId: 1, outcome: "1", note: "  Failed 4-3  ", now: Date.parse("2026-12-21T00:00:00Z") });
   assert.equal(r.ok, true);
   assert.equal(r.outcome, 1);
   assert.ok(r.payment.error, "this one-table fake cannot pay anyone: the result is saved and the payment says it failed"); // payments are tested in predictionPoints.test.mjs
@@ -99,13 +99,13 @@ test("recordOutcome writes the result, trims the note and reads it back", async 
 });
 
 test("recordOutcome refuses a bad option, a draft, another game type, and says when nothing changed", async () => {
-  assert.match((await recordOutcome(fake(game()), 5, { outcome: "9" })).error, /choose which option/);
-  assert.match((await recordOutcome(fake(game()), 5, {})).error, /choose which option/);
-  assert.match((await recordOutcome(fake(game({}, { status: "draft" })), 5, { outcome: "0" })).error, /publish it/);
-  assert.match((await recordOutcome(fake(game({}, { type: "quiz" })), 5, { outcome: "0" })).error, /not a What Happens Next/);
-  assert.match((await recordOutcome(fake(game(), { lose: true }), 5, { outcome: "0" })).error, /not changed/);
-  assert.match((await recordOutcome(fake(game(), { failUpdate: true }), 5, { outcome: "0" })).error, /boom/);
-  assert.match((await recordOutcome(fake(game()), 0, { outcome: "0" })).error, /no such game/);
+  assert.match((await recordOutcome(fake(game()), 5, { newsroomId: 1, outcome: "9" })).error, /choose which option/);
+  assert.match((await recordOutcome(fake(game()), 5, { newsroomId: 1 })).error, /choose which option/);
+  assert.match((await recordOutcome(fake(game({}, { status: "draft" })), 5, { newsroomId: 1, outcome: "0" })).error, /publish it/);
+  assert.match((await recordOutcome(fake(game({}, { type: "quiz" })), 5, { newsroomId: 1, outcome: "0" })).error, /not a What Happens Next/);
+  assert.match((await recordOutcome(fake(game(), { lose: true }), 5, { newsroomId: 1, outcome: "0" })).error, /not changed/);
+  assert.match((await recordOutcome(fake(game(), { failUpdate: true }), 5, { newsroomId: 1, outcome: "0" })).error, /boom/);
+  assert.match((await recordOutcome(fake(game()), 0, { newsroomId: 1, outcome: "0" })).error, /no such game/);
 });
 
 test("points already earned do not shrink when a question leaves the list", () => {

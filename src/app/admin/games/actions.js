@@ -59,7 +59,7 @@ export async function recordOutcomeAction(_prev, formData) {
   const outcome = formData.get("outcome");
   const note = formData.get("note");
   return run(
-    (supabase, id, opts) => recordOutcome(supabase, id, { outcome: typeof outcome === "string" ? outcome : undefined, note: typeof note === "string" ? note : "", staffId: opts.userId }),
+    (supabase, id, opts) => recordOutcome(supabase, id, { outcome: typeof outcome === "string" ? outcome : undefined, note: typeof note === "string" ? note : "", staffId: opts.userId, newsroomId: opts.newsroomId }),
     (res) => resultMessage(res.payment),
     formData,
   );
@@ -71,7 +71,7 @@ export async function editGameAction(_prev, formData) {
   for (const [k, v] of formData.entries()) if (typeof v === "string") fields[k] = v;
   let unlearned = "";
   const res = await run(async (supabase, id, opts) => {
-    const saved = await editGame(supabase, id, { fields, expected: opts.expected });
+    const saved = await editGame(supabase, id, { fields, expected: opts.expected, newsroomId: opts.newsroomId });
     if (!saved.ok) return saved;
     // What an editor changed teaches the AI (PP-111). The edit itself is already saved, so a failure here is said, never undone.
     const kept = await recordEdits(supabase, saved.before, saved.after, { newsroomId: opts.newsroomId, userId: opts.userId });
@@ -113,7 +113,13 @@ export async function createGameAction(_prev, formData) {
   if (adminRefusal({ ...settings, user })) return { error: "Sign-in required." };
   const supabase = supabaseAdmin();
   if (!supabase) return { error: "Supabase is not connected." };
-  const role = await staffRoleOf(user, supabase);
+  let role;
+  let newsroomId;
+  try {
+    ({ role, newsroomId } = await staffOf(user, supabase)); // the writer's newsroom, never from the form (PP-136)
+  } catch (e) {
+    return { error: `Your account could not be checked: ${e.message}` };
+  }
   if (!canApprove(role)) return { error: role ? "Your role may not change games." : "Your account has no staff role." };
   const raw = formData.get("data");
   let input;
@@ -124,7 +130,7 @@ export async function createGameAction(_prev, formData) {
   }
   let res;
   try {
-    res = await createGame(supabase, input, { userId: user.id });
+    res = await createGame(supabase, input, { userId: user.id, newsroomId });
   } catch (e) {
     return { error: `Could not save the game: ${e?.message || "unknown error"}` };
   }

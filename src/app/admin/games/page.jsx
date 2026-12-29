@@ -48,13 +48,13 @@ function Filters({ type, status }) {
 }
 
 export default async function AdminGames({ searchParams }) {
-  const { refused, supabase } = await adminGate({ page: "games", what: "see the games" });
+  const { refused, supabase, newsroomId } = await adminGate({ page: "games", what: "see the games" });
   if (refused) return refused;
 
   const params = (await searchParams) || {};
   const type = cleanFilter(params.type, GAME_TYPES);
   const status = cleanFilter(params.status, GAME_STATUSES);
-  const res = await listGames(supabase, { type, status });
+  const res = await listGames(supabase, { type, status, newsroomId });
 
   return (
     <>

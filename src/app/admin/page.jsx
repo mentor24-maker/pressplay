@@ -79,16 +79,16 @@ export default async function AdminDashboard() {
 
   const [drafts, due, today, newest, ai, runs, pointsRun, pages, tables, signups] = await Promise.all([
     // Every draft game, as the Games page lists under Status: Draft.
-    safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft")),
+    safely(() => supabase.from("games").select("id", { count: "exact", head: true }).eq("status", "draft").eq("newsroom_id", newsroomId)),
     // Published predictions whose decision day has come and that have no result yet.
     safely(async () => {
-      const res = await supabase.from("games").select("id,type,payload").eq("type", "predict").eq("status", "published");
+      const res = await supabase.from("games").select("id,type,payload").eq("type", "predict").eq("status", "published").eq("newsroom_id", newsroomId);
       if (res.error) return res;
       const day = todayMountain();
       return { count: (res.data || []).filter((g) => isResultDue(g, day)).length };
     }),
     safely(() => supabase.from("games").select("id", { count: "exact", head: true })
-      .eq("status", "published").gte("published_at", mountainMidnight())),
+      .eq("status", "published").eq("newsroom_id", newsroomId).gte("published_at", mountainMidnight())),
     safely(() => supabase.from("stories").select("guid,title,url,source,published_at")
       .is("hidden_at", null).order("published_at", { ascending: false }).limit(NEWEST)),
     role === "admin" ? readAiSpend(supabase, newsroomId) : null,

@@ -11,6 +11,7 @@
  * approve step. No `@/` imports, so `node --test` can load it with a fake client.
  */
 import { payPrediction } from "./predictionPoints.js";
+import { FIRST_NEWSROOM, needNewsroom } from "./newsrooms.js";
 
 export const GAME_TYPES = ["quiz", "predict", "poll", "satire"];
 export const GAME_STATUSES = ["draft", "approved", "published", "retired"];
@@ -24,18 +25,25 @@ export const PAGE_ROWS = 1000;
 /** `newsroom_id` is for the admin pages only (PP-126): it says whose feedback a game's page may show. Nothing public reads these columns. */
 const COLUMNS = "id,type,status,payload,created_at,created_by,published_at,newsroom_id,story:stories(title,url,source)";
 
+/** Why a second newsroom cannot publish yet: the public pages show the newest published game whoever made it, so its quiz would replace the first newsroom's (PP-136). */
+export const NO_PAGE_YET_MESSAGE = "Your newsroom has no page for readers yet, so its games cannot be published.";
+
 /** A filter value only counts when it is on the list; anything else is ignored. */
 export function cleanFilter(value, allowed) {
   return typeof value === "string" && allowed.includes(value) ? value : null;
 }
 
-/** Every game, newest first, every page. Returns { rows } or { error }. */
-export async function listGames(supabase, { type, status } = {}, { pageRows = PAGE_ROWS } = {}) {
+/**
+ * One newsroom's games, newest first, every page. Returns { rows } or { error }.
+ * `newsroomId` is required (PP-136): leaving it out throws, it never shows newsroom 1's games or everyone's.
+ */
+export async function listGames(supabase, { type, status, newsroomId } = {}, { pageRows = PAGE_ROWS } = {}) {
+  needNewsroom(newsroomId);
   const t = cleanFilter(type, GAME_TYPES);
   const s = cleanFilter(status, GAME_STATUSES);
   const rows = [];
   for (let from = 0; ; from += pageRows) {
-    let q = supabase.from("games").select(COLUMNS);
+    let q = supabase.from("games").select(COLUMNS).eq("newsroom_id", newsroomId);
     if (t) q = q.eq("type", t);
     if (s) q = q.eq("status", s);
     const { data, error } = await q.order("id", { ascending: false }).range(from, from + pageRows - 1);
@@ -88,14 +96,16 @@ const CHANGES = {
   retire: { from: ["draft", "approved", "published"], label: "not retired", verb: "retire" },
 };
 
-async function change(supabase, kind, id, { expected, userId, now = Date.now() } = {}) {
+async function change(supabase, kind, id, { expected, userId, newsroomId, now = Date.now() } = {}) {
+  needNewsroom(newsroomId);
   const spec = CHANGES[kind];
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
   if (kind === "publish" && (typeof userId !== "string" || !userId)) return { ok: false, error: "no approver" };
-  const found = await supabase.from("games").select("id,status,payload").eq("id", gameId).maybeSingle();
+  const found = await supabase.from("games").select("id,status,payload").eq("id", gameId).eq("newsroom_id", newsroomId).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
+  if (kind === "publish" && newsroomId !== FIRST_NEWSROOM) return { ok: false, error: NO_PAGE_YET_MESSAGE };
   const current = found.data.status;
   if (expected && expected !== current) return { ok: false, error: `game ${gameId} is ${current}, not ${expected} (it changed since you opened the page)` };
   if (!spec.from.includes(current)) {
@@ -106,7 +116,7 @@ async function change(supabase, kind, id, { expected, userId, now = Date.now() }
     : kind === "unpublish" ? { status: "draft", published_at: null }
     // The time is kept in the payload (no database change) so the points can tell when a newer round stopped replacing an older one (PP-107).
     : { status: "retired", payload: { ...(found.data.payload && typeof found.data.payload === "object" ? found.data.payload : {}), retired_at: new Date(now).toISOString() } };
-  const up = await supabase.from("games").update(patch).eq("id", gameId).eq("status", current).select("id,status");
+  const up = await supabase.from("games").update(patch).eq("id", gameId).eq("newsroom_id", newsroomId).eq("status", current).select("id,status");
   if (up.error) return { ok: false, error: `could not ${spec.verb} game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].status !== patch.status) {
     return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
@@ -135,10 +145,11 @@ export const retireGame = (supabase, id, opts) => change(supabase, "retire", id,
  * { ok: true, paid, takenBack } or { error }, and recording the result again
  * finishes a payment that failed (nobody is paid twice).
  */
-export async function recordOutcome(supabase, id, { outcome, note, now = Date.now(), staffId = null } = {}) {
+export async function recordOutcome(supabase, id, { outcome, note, now = Date.now(), staffId = null, newsroomId } = {}) {
+  needNewsroom(newsroomId);
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
-  const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).maybeSingle();
+  const found = await supabase.from("games").select("id,type,status,payload").eq("id", gameId).eq("newsroom_id", newsroomId).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
   const g = found.data;
@@ -151,7 +162,7 @@ export async function recordOutcome(supabase, id, { outcome, note, now = Date.no
   // Recording the same result again (to finish a payment that failed) keeps the day it was first recorded: the points are dated by it.
   const same = g.payload?.outcome === pick && typeof g.payload?.resolved_at === "string" && g.payload.resolved_at !== "";
   const payload = { ...g.payload, outcome: pick, outcome_note: cleanNote, resolved_at: same ? g.payload.resolved_at : new Date(now).toISOString() };
-  const up = await supabase.from("games").update({ payload }).eq("id", gameId).eq("status", "published").select("id,payload");
+  const up = await supabase.from("games").update({ payload }).eq("id", gameId).eq("newsroom_id", newsroomId).eq("status", "published").select("id,payload");
   if (up.error) return { ok: false, error: `could not record the result for game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || up.data[0].payload?.outcome !== pick) {
     return { ok: false, error: `game ${gameId} was not changed (it changed underneath this click)` };
@@ -345,10 +356,11 @@ function canonical(v) {
  * on the status it was shown in, then read back. Returns { ok: true } or
  * { ok: false, error }. `expected` is the status the page showed.
  */
-export async function editGame(supabase, id, { fields, expected } = {}) {
+export async function editGame(supabase, id, { fields, expected, newsroomId } = {}) {
+  needNewsroom(newsroomId);
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { ok: false, error: "no such game" };
-  const found = await supabase.from("games").select("id,type,status,created_by,newsroom_id,payload").eq("id", gameId).maybeSingle();
+  const found = await supabase.from("games").select("id,type,status,created_by,newsroom_id,payload").eq("id", gameId).eq("newsroom_id", newsroomId).maybeSingle();
   if (found.error) return { ok: false, error: `could not read game ${gameId}: ${found.error.message}` };
   if (!found.data) return { ok: false, error: `game ${gameId} does not exist` };
   const g = found.data;
@@ -356,7 +368,7 @@ export async function editGame(supabase, id, { fields, expected } = {}) {
   if (!canEdit(g.status)) return { ok: false, error: `game ${gameId} is ${g.status}. ${NOT_EDITABLE_MESSAGE}` };
   const res = applyEdit(g, fields);
   if (res.error) return { ok: false, error: res.error };
-  const up = await supabase.from("games").update({ payload: res.payload }).eq("id", gameId).eq("status", g.status).select("id,payload");
+  const up = await supabase.from("games").update({ payload: res.payload }).eq("id", gameId).eq("newsroom_id", newsroomId).eq("status", g.status).select("id,payload");
   if (up.error) return { ok: false, error: `could not save game ${gameId}: ${up.error.message}` };
   if (!up.data || up.data.length !== 1 || canonical(up.data[0].payload) !== canonical(res.payload)) {
     return { ok: false, error: `game ${gameId} was not saved (it changed underneath this click)` };
@@ -364,11 +376,12 @@ export async function editGame(supabase, id, { fields, expected } = {}) {
   return { ok: true, before: g, after: { ...g, payload: res.payload } };
 }
 
-/** One game for the edit page, or { error } / { missing }. */
-export async function getGame(supabase, id) {
+/** One game of the newsroom for the edit page, or { error } / { missing }. Another newsroom's game is `missing`, the same as one that does not exist. */
+export async function getGame(supabase, id, newsroomId) {
+  needNewsroom(newsroomId);
   const gameId = Number(id);
   if (!Number.isInteger(gameId) || gameId <= 0) return { missing: true };
-  const { data, error } = await supabase.from("games").select(COLUMNS).eq("id", gameId).maybeSingle();
+  const { data, error } = await supabase.from("games").select(COLUMNS).eq("id", gameId).eq("newsroom_id", newsroomId).maybeSingle();
   if (error) return { error: error.message };
   return data ? { game: data } : { missing: true };
 }
@@ -428,19 +441,20 @@ export function checkNewQuiz(input) {
 }
 
 /** Save a hand-written quiz as a draft by `userId`, then read it back. Returns { ok: true, id } or { ok: false, error }. */
-export async function createGame(supabase, input, { userId } = {}) {
+export async function createGame(supabase, input, { userId, newsroomId } = {}) {
+  needNewsroom(newsroomId);
   if (typeof userId !== "string" || !userId) return { ok: false, error: "no author" };
   const res = checkNewQuiz(input);
   if (res.error) return { ok: false, error: res.error };
-  const row = { story_id: null, type: "quiz", status: "draft", created_by: userId, payload: res.payload };
+  const row = { story_id: null, type: "quiz", status: "draft", created_by: userId, newsroom_id: newsroomId, payload: res.payload };
   const ins = await supabase.from("games").insert([row]).select("id");
   if (ins.error) return { ok: false, error: `could not save the game: ${ins.error.message}` };
   const id = ins.data?.[0]?.id;
   if (!ins.data || ins.data.length !== 1 || !Number.isInteger(id)) return { ok: false, error: "the game was not saved (no row came back)" };
-  const back = await supabase.from("games").select("id,type,status,created_by,payload").eq("id", id).maybeSingle();
+  const back = await supabase.from("games").select("id,type,status,created_by,newsroom_id,payload").eq("id", id).maybeSingle();
   if (back.error) return { ok: false, error: `saved game ${id} but could not read it back: ${back.error.message}` };
   const g = back.data;
-  if (!g || g.status !== "draft" || g.created_by !== userId || canonical(g.payload) !== canonical(res.payload)) {
+  if (!g || g.status !== "draft" || g.created_by !== userId || g.newsroom_id !== newsroomId || canonical(g.payload) !== canonical(res.payload)) {
     return { ok: false, error: `game ${id} did not read back as saved` };
   }
   return { ok: true, id };

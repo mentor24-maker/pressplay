@@ -1,6 +1,7 @@
 /** One page's editor (PP-49): title, address, blocks, and Publish / Unpublish. Sign-in is checked in src/proxy.js and ../../gate.jsx; every action checks it again. */
 import { getPage, gameCardOf } from "@/lib/sitePages";
 import { listGames } from "@/lib/adminGames";
+import { FIRST_NEWSROOM } from "@/lib/newsrooms";
 import { adminGate } from "../../gate";
 import PageEditor from "./PageEditor";
 import TitleRow from "../../TitleRow";
@@ -16,7 +17,8 @@ export default async function AdminPage({ params }) {
   if (res.error) return <>{back}<p><strong>Could not read the page:</strong> {res.error}</p></>;
   if (res.missing) return <><TitleRow title="No Such Page" trail={[["Pages", "/admin/pages"], ["No Such Page"]]} /></>;
   const p = res.page;
-  const games = await listGames(supabase, { status: "published" });
+  // Pages are shared, and the public site shows only the first newsroom's games, so the picker lists those, on purpose (PP-136).
+  const games = await listGames(supabase, { status: "published", newsroomId: FIRST_NEWSROOM });
   if (games.error) return <>{back}<p><strong>Could not read the games:</strong> {games.error}</p></>;
   const gameOptions = games.rows.map((g) => { const c = gameCardOf(g); return { id: g.id, label: `${c.type}: ${c.title} (#${g.id})` }; });
   return (
