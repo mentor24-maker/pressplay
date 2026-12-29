@@ -18,6 +18,10 @@ export default function NavDrop({ item }) {
     <div
       className={closed ? "navdrop navdrop-closed" : "navdrop"}
       onMouseLeave={() => setClosed(false)}
+      onFocus={(e) => {
+        // Focus arriving from outside (a Tab back to the menu) reopens the list.
+        if (closed && !e.currentTarget.contains(e.relatedTarget)) setClosed(false);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           setClosed(true);
