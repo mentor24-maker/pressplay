@@ -30,6 +30,6 @@ export async function register(_previous, formData) {
     if (id) jar.set(RETRY_COOKIE, id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/admin/register", maxAge: 600 });
     return { error: `The password was not saved: ${error.message}. Press the button to try again; if it keeps failing, ask an admin to invite you again.` };
   }
-  jar.delete(RETRY_COOKIE);
+  jar.delete({ name: RETRY_COOKIE, path: "/admin/register" });
   redirect("/admin");
 }

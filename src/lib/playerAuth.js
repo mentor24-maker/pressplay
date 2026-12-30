@@ -11,10 +11,18 @@ import { ROLES, parseAdminEmails } from "./staffRole.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const WRONG_LOGIN_MESSAGE = "Email or password is wrong.";
-export const EMAIL_TAKEN_MESSAGE = "That email is already registered. Try signing in instead.";
+export const EMAIL_TAKEN_LEAD = "That email already has an account, so no new one was made and the password you just typed was not saved.";
+export const EMAIL_TAKEN_MESSAGE = `${EMAIL_TAKEN_LEAD} Sign in with your existing password, or reset it.`;
 export const STAFF_EMAIL_MESSAGE = "That email address is kept for staff. Ask an admin to invite you.";
 export const TOO_MANY_MESSAGE = "Too many sign-ups right now. Please try again in a little while.";
 export const SIGNIN_TROUBLE_MESSAGE = "Sign-in is not working right now. Please try again in a minute.";
+export const RESET_SENT_MESSAGE = "If that email has an account, a link to choose a new password is on its way. Check your spam folder too.";
+export const RESET_NOT_SENT_MESSAGE = "The email could not be sent right now. Please try again later.";
+export const RESET_RETRY_MESSAGE = "Something went wrong on our side, and the password was not saved. Please press Save New Password again. If the link has stopped working, ask for a new one.";
+export const RESET_LINK_INVALID_MESSAGE = "This reset link is not valid any more. Ask for a new one.";
+export const TOO_MANY_RESETS_MESSAGE = "Too many reset requests right now. Please try again in a little while.";
+export const MAX_RESETS_PER_IP = 5; // per 10 minutes, per server instance
+export const RESET_PATH = "/reset-password";
 export const MAX_SIGNUPS_PER_IP = 5; // per 10 minutes, per server instance
 export const MAX_SIGNUPS_PER_HOUR = 60; // across the whole site
 export const PLAYER_COOKIE_HINT = "sb-"; // Supabase's sign-in cookies start with this
@@ -174,4 +182,34 @@ export async function checkPlayer(doFetch) {
   } catch {
     return unavailable;
   }
+}
+
+/** The reset request's email: { ok: true, email } or { ok: false, error }. */
+export function checkResetRequest(email) {
+  const mail = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { ok: false, error: "Enter a valid email address." };
+  return { ok: true, email: mail };
+}
+
+/**
+ * What to tell someone after Supabase answered a reset request: "sent" or "not-sent".
+ * Only an error an unknown address would cause too (Supabase unreachable: status 0; 502, 503, or Cloudflare's 520-523 and 525-530; the per-visitor request limit) may say "could not be sent".
+ * 504 and 524 are timeouts: Supabase gives up on its own send after 10 seconds, and only a real account causes a send, so they get the normal reply (the library drops the error code on a 504).
+ * Every other error (the 60-second wait between emails to one account, a failed send) only an existing account can cause, so it gets the normal "on its way" reply; the caller logs it.
+ */
+export function resetRequestOutcome(error) {
+  if (!error) return "sent";
+  const status = error.status;
+  if (status === 0 || status === 502 || status === 503 || (status >= 520 && status <= 523) || (status >= 525 && status <= 530) || error.code === "over_request_rate_limit") return "not-sent";
+  return "sent";
+}
+
+/** The brake on reset emails: null when allowed, else the plain message. `fromIp` is the count of recent requests. */
+export function resetBrake({ fromIp }) {
+  return fromIp >= MAX_RESETS_PER_IP ? TOO_MANY_RESETS_MESSAGE : null;
+}
+
+/** Which form /reset-password shows: "choose" when the address carries a recovery link, else "ask". */
+export function resetStage({ token_hash, type }) {
+  return typeof token_hash === "string" && token_hash.length > 0 && type === "recovery" ? "choose" : "ask";
 }

@@ -1094,6 +1094,40 @@ Two Supabase settings are the owner's, in the dashboard (Authentication):
    `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite">Accept the invite</a>`
    so the page receives the token the register form needs.
 
+**Lost password (`/reset-password`, PP-140).** `/login` has a "Lost Password?"
+link. With no link in the address the page asks for an email and sends
+Supabase's reset email (`resetPasswordForEmail`, redirecting back to this
+page). The wording of the reply is the same for an address with or without an
+account (Supabase does extra work for a real account, so the reply time may
+still hint at it; even Supabase's 60-second wait
+between emails to one account, or a failed send, gets the normal reply and is
+only logged on the server; "could not be sent" shows only when Supabase is
+unreachable, answers 502/503 or a Cloudflare 52x error, or the visitor limit hits; a 504 or 524 timeout still gets the normal reply, because Supabase times out only on a real send); sending is limited to 5 requests per
+visitor per 10 minutes. With `?token_hash=...&type=recovery` the page shows the
+new password twice. The link is confirmed (`verifyOtp`) only when the form is
+sent, so a mail scanner opening it does not use it up, and a short or
+mismatched password does not either. If Supabase refuses the password (the old
+one again), the same browser can try another for 10 minutes without a new
+email (the retry cookie holds the account and a hash of that one link, so no other link can use it; `openRecoveryLink` in `src/lib/staffUsers.js`, shared with
+`/admin/accept`). On success the account's other sign-ins end, this one stays,
+and `/games` opens. A reset changes only the password, never a staff role, a
+waiting staff offer or the player mark; it works for staff accounts too. A
+passing Supabase fault while the link is checked keeps the form on screen with
+"press Save New Password again" instead of calling the link dead. Asking for a
+reset replaces the account's email link, so a staff offer email not yet opened
+stops working ("This invite link is not valid any more"): the offer stays on
+the account, but an admin must invite that person again.
+Registering with a taken email says no new account was made and the typed
+password was not saved, with links to sign in and to reset.
+
+Two more Supabase settings are the owner's (Authentication):
+1. **URL Configuration, Redirect URLs:** add `https://<the site>/reset-password`.
+2. **Email Templates, Reset password:** staff offers use this same email, so
+   its wording must suit both. The link is
+   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery">Choose a new password</a>`.
+   Also check that custom SMTP is on: Supabase's built-in sender is for
+   testing, is tightly limited and may deliver only to team members.
+
 The session is checked twice. First by the **Proxy** (`src/proxy.js`): a gate
 Next.js runs before a page, set to run **only on `/admin` addresses**, which
 redirects before the page does any work and refreshes the session cookie. The

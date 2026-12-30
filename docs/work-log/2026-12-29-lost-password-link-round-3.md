@@ -1,0 +1,3 @@
+## 2026-12-29 — Add Lost Password link on login page (review round 3)
+
+Two gaps the reviewer found in the password reset were closed. First, when the email could not be sent because of a server fault, the page used to say so only for people who had an account, which gave away who is registered. Now it says "could not be sent" only when Supabase cannot be reached at all, the same for every address. Second, a dead link belonging to one account could change the password of another account signed in on the same browser. The "try again" memory now ties the account to the exact link it came from, on both the reset page and the staff invite page. The notes in the overview now say the wording is the same, not that the reply time cannot hint at an account.

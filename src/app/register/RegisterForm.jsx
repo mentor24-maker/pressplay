@@ -5,6 +5,7 @@ import Link from "next/link";
 import { registerPlayer } from "./actions";
 import { PLAYER_CHANGED } from "@/components/PlayerNav";
 import { afterRegistering } from "@/lib/afterRegistering";
+import { EMAIL_TAKEN_LEAD, RESET_PATH } from "@/lib/playerAuth";
 
 export default function RegisterForm({ signInHref = "/login" }) {
   const [state, action, pending] = useActionState(registerPlayer, null);
@@ -32,7 +33,9 @@ export default function RegisterForm({ signInHref = "/login" }) {
       <label>Password (8 characters or more)<br /><input type="password" name="password" required minLength={8} autoComplete="new-password" /></label>
       <label>Password again<br /><input type="password" name="again" required minLength={8} autoComplete="new-password" /></label>
       <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: "absolute", left: "-9999px" }} />
-      {state?.error && <p role="alert"><strong>{state.error}</strong></p>}
+      {state?.emailTaken
+        ? <p role="alert"><strong>{EMAIL_TAKEN_LEAD} <Link href={signInHref}>Sign in</Link> with your existing password, or <Link href={RESET_PATH}>reset it</Link>.</strong></p>
+        : state?.error && <p role="alert"><strong>{state.error}</strong></p>}
       <button className="btn" type="submit" disabled={pending}>{pending ? "Registering…" : "Register to Play"}</button>
       <p>Already registered? <Link href={signInHref}>Sign in</Link></p>
     </form>
