@@ -116,8 +116,12 @@ test("the sign-in check tells signed out from Supabase being unavailable", () =>
 
 test("checkPlayer reads a /api/player reply", async () => {
   const reply = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-  assert.deepEqual(await checkPlayer(reply(200, { name: "Sam" })), { status: "signed-in", name: "Sam" });
-  assert.deepEqual(await checkPlayer(reply(200, { name: null })), { status: "signed-out", name: null });
+  assert.deepEqual(await checkPlayer(reply(200, { name: "Sam" })), { status: "signed-in", name: "Sam", known: false });
+  assert.deepEqual(await checkPlayer(reply(200, { name: null })), { status: "signed-out", name: null, known: false });
+  assert.deepEqual(await checkPlayer(reply(200, { name: null, known: true })), { status: "signed-out", name: null, known: true });
+  assert.equal((await checkPlayer(reply(200, { name: null, known: false }))).known, false);
+  assert.equal((await checkPlayer(reply(200, { name: null, known: "yes" }))).known, false, "only true counts");
+  assert.equal((await checkPlayer(reply(200, { name: "Sam", known: true }))).known, true);
   assert.equal((await checkPlayer(reply(503, { error: "unavailable" }))).status, "unavailable");
   assert.equal((await checkPlayer(reply(500, { name: null }))).status, "unavailable");
   assert.equal((await checkPlayer(reply(200, {}))).status, "unavailable");

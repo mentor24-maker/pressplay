@@ -1,5 +1,5 @@
 "use client";
-/** The header's player link (PP-60): "Register to Play" when signed out, "My Dashboard" (PP-138; it was the player's name) and "Sign out" when signed in. It re-reads on every page change and whenever registering or signing out announces a change. */
+/** The header's player link (PP-60): "Login" when signed out on a browser a player has signed in on before (PP-147), else "Register to Play", "My Dashboard" (PP-138; it was the player's name) and "Sign out" when signed in. It re-reads on every page change and whenever registering or signing out announces a change. */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -12,11 +12,12 @@ export default function PlayerNav() {
   const [name, setName] = useState(undefined); // undefined = not known yet
   const pathname = usePathname();
   const router = useRouter();
+  const [known, setKnown] = useState(false); // a player has signed in on this browser before (PP-147)
   const [failed, setFailed] = useState(false); // the sign-in check could not answer (PP-65)
   const load = useCallback(() => {
-    return checkPlayer(() => fetch("/api/player", { cache: "no-store" })).then(({ status, name }) => {
+    return checkPlayer(() => fetch("/api/player", { cache: "no-store" })).then(({ status, name, known }) => {
       setFailed(status === "unavailable");
-      if (status !== "unavailable") setName(name);
+      if (status !== "unavailable") { setName(name); setKnown(known); }
     });
   }, []);
   useEffect(() => { load(); }, [pathname, load]);
@@ -28,6 +29,7 @@ export default function PlayerNav() {
     e.preventDefault();
     await signOutPlayer();
     setName(null);
+    setKnown(true); // signing out keeps the browser known
     setFailed(false);
     router.push("/");
     router.refresh();
@@ -49,5 +51,6 @@ export default function PlayerNav() {
     );
   }
   if (name === undefined) return null; // still checking: no "Register to Play" flash
+  if (known) return <Link className="registerbtn" href="/login">Login</Link>;
   return <Link className="registerbtn" href="/register">Register to Play</Link>;
 }

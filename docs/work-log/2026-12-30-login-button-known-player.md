@@ -1,0 +1,3 @@
+## 2026-12-30 — When the user cookie is known, show Login instead of Register
+
+A player who has signed in on a browser before used to see "Register to Play" in the header after signing out, and had to hunt for the sign-in link. Now the site leaves a tiny marker in the browser when a player signs in. It says only "a player has signed in here": no name, email or account number. When that browser is signed out, the header button says "Login" and goes straight to the sign-in page. A brand-new visitor still sees "Register to Play", and the sign-in page keeps its "New here? Register to Play" link. Signing out turns the button to "Login" straight away.
