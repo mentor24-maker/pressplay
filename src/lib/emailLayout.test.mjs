@@ -71,3 +71,12 @@ test("text is escaped and a welcome email with no site address has no button", (
   assert.ok(h.includes("&lt;b&gt;x&lt;/b&gt;") && h.includes("a &amp; b"));
   assert.doesNotMatch(welcomeLayout({ siteUrl: "" }), /<a /);
 });
+
+test("everything in the card is centered in all three emails (PP-146)", () => {
+  for (const html of [welcomeLayout({ siteUrl: "https://app.pressplay.today" }), resetPasswordTemplate(), inviteTemplate()]) {
+    assert.match(html, /<td align="center" style="padding:32px 28px;text-align:center;">/); // the card's cell: logo, heading, text
+    assert.match(html, /<img [^>]*margin:0 auto 24px;/);
+    assert.match(html, /<table [^>]*align="center" style="margin:8px auto 20px;">/); // the button
+    assert.doesNotMatch(html, /text-align:left|align="left"/);
+  }
+});

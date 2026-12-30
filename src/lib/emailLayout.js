@@ -23,7 +23,7 @@ export function escapeHtml(text) {
 export function renderEmail({ title, heading, paragraphs, button, note, footer }) {
   const p = (text) => `<p style="margin:0 0 16px;font-family:${FONT};font-size:16px;line-height:24px;color:${COLORS.navy};">${escapeHtml(text)}</p>`;
   const buttonHtml = button
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px;"><tr>` +
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:8px auto 20px;"><tr>` +
       `<td align="center" bgcolor="${COLORS.blue}" style="background-color:${COLORS.blue};border-radius:8px;">` +
       `<a href="${button.href}" style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:700;color:${COLORS.white};text-decoration:none;border-radius:8px;">${escapeHtml(button.label)}</a>` +
       `</td></tr></table>`
@@ -34,8 +34,8 @@ export function renderEmail({ title, heading, paragraphs, button, note, footer }
     `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>`,
     `<body style="margin:0;padding:0;background-color:${COLORS.panel};">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${COLORS.panel}" style="background-color:${COLORS.panel};"><tr><td align="center" style="padding:24px 12px;">`,
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:${COLORS.white};border:1px solid ${COLORS.blue};border-radius:12px;"><tr><td style="padding:32px 28px;">`,
-    `<img src="${LOGO_URL}" width="${LOGO_SIZE.width}" height="${LOGO_SIZE.height}" alt="PressPlay Today" style="display:block;border:0;margin:0 0 24px;width:${LOGO_SIZE.width}px;max-width:100%;height:auto;font-family:${FONT};font-size:20px;font-weight:700;color:${COLORS.navy};">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:${COLORS.white};border:1px solid ${COLORS.blue};border-radius:12px;"><tr><td align="center" style="padding:32px 28px;text-align:center;">`,
+    `<img src="${LOGO_URL}" width="${LOGO_SIZE.width}" height="${LOGO_SIZE.height}" alt="PressPlay Today" style="display:block;border:0;margin:0 auto 24px;width:${LOGO_SIZE.width}px;max-width:100%;height:auto;font-family:${FONT};font-size:20px;font-weight:700;color:${COLORS.navy};">`,
     `<h1 style="margin:0 0 16px;font-family:${FONT};font-size:24px;line-height:30px;color:${COLORS.navy};">${escapeHtml(heading)}</h1>`,
     ...paragraphs.map(p),
     buttonHtml,
