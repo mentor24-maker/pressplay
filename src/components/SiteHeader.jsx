@@ -36,6 +36,7 @@ export default function SiteHeader() {
             ) : <Link key={m.href} href={m.href}>{m.label}</Link>)}
           </nav>
           <div className="navplayer"><PlayerNav /></div>
+          <Link className="helplink" href="/help" aria-label="Help" title="Help"><span aria-hidden="true">?</span></Link>
           <NavFold menu={MENU} player={<PlayerNav />} />
         </div>
       </header>

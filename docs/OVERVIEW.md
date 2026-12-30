@@ -819,6 +819,18 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
 - **Editing a question starts its count again.**
 - The admin preview, the sample newspaper page and Vercel previews save nothing.
 
+### Player Help (`/help`, PP-148)
+
+A public page, no sign-in, with plain-language help for players. A topic list at the top jumps to eight sections on
+the same page: getting started, the games, your account, points, levels, streaks and badges, your dashboard, the
+leaderboard, community events and common questions. The games section is built from `src/lib/games.js` (name, how-to
+line and link), so a new or renamed game cannot leave it out of date. The page types no award value or level
+threshold; it links to `/how-points-work` for those. It is opened from a round "?" icon at the far upper right of the
+site header (after the register or dashboard links; accessible name and tooltip "Help"). On a phone the icon stays in
+the header beside the menu button instead of hiding in the menu. The address `help` is reserved in
+`src/lib/sitePages.js`. The sample newspaper page still hides the header, icon included. No publisher or admin manual
+here (PP-149, PP-150), no search, and no screen for editing the help text.
+
 ### The sample newspaper page (`/newspaper-demo`, PP-89)
 
 What a newspaper editor is shown first: a made-up paper, the Prairie Junction
