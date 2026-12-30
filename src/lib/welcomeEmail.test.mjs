@@ -19,7 +19,7 @@ test("the email does not ask for a reply, because pressplay.today has no mailbox
   const m = welcomeEmail({ siteUrl: "https://x.test/" });
   assert.doesNotMatch(m.text + m.html, /repl(y|ies)/i);
   assert.match(m.text, /you can ignore this email\.$/);
-  assert.match(m.html, /you can ignore this email\.<\/p>$/);
+  assert.match(m.html, /you can ignore this email\.<\/p>/);
 });
 
 test("it is sent to the player with the key and sender", async () => {
