@@ -1,8 +1,10 @@
 /** Admin Users (PP-47): admins list staff, invite by email, change a role, remove access. Admins only (PP-46's role check). */
 import { adminGate } from "../gate";
-import { InviteForm, RoleForm, RemoveForm } from "./UserForms";
+import { InviteForm, RoleForm, RemoveForm, RemoveAccountForm } from "./UserForms";
 import { currentUser } from "@/lib/supabaseServer";
 import { staffState } from "@/lib/staffUsers";
+import { buildHiddenAccounts } from "@/lib/hiddenAccounts";
+import { parseAdminEmails } from "@/lib/staffRole";
 import TitleRow from "../TitleRow";
 import AdminTable from "../AdminTable";
 import { ArrivedMessage } from "../MessageStrip";
@@ -29,6 +31,26 @@ async function accountsById(supabase) {
   return map;
 }
 
+const HIDDEN_COLUMNS = [
+  { key: "email", label: "Email", long: true },
+  { key: "created", label: "Created", type: "date" },
+  { key: "lastSignIn", label: "Last Sign-In", type: "date" },
+  { key: "actions", label: "Actions", sortable: false },
+];
+
+const when = (v) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "America/Denver", dateStyle: "medium" }) : "never");
+
+/** Every profile id (the players), paged past Supabase's 1000-row limit. */
+async function allProfileIds(supabase) {
+  const ids = new Set();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("profiles").select("id").order("id").range(from, from + 999);
+    if (error) return { error };
+    for (const p of data) ids.add(p.id);
+    if (data.length < 1000) return { ids };
+  }
+}
+
 export default async function AdminUsers({ searchParams }) {
   const { refused, supabase } = await adminGate({ page: "users" });
   if (refused) return refused;
@@ -44,6 +66,16 @@ export default async function AdminUsers({ searchParams }) {
   } catch (e) {
     return <><TitleRow title="Users" /><p role="alert"><strong>Could not read the accounts: {e.message}</strong></p></>;
   }
+  // PP-145: accounts on neither this list nor the Players page. If the profiles cannot be read, show no one rather than risk listing players.
+  const profiles = await allProfileIds(supabase);
+  const hidden = profiles.error
+    ? []
+    : buildHiddenAccounts({
+        accounts: [...accounts.values()],
+        profileIds: profiles.ids,
+        staffIds: new Set((rows || []).map((r) => r.user_id)),
+        adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS),
+      });
   // The removed person's email comes from the server's own list, by id; nothing in the address is shown as words.
   const who = uid ? accounts.get(uid)?.email || "" : "";
   return (
@@ -77,6 +109,21 @@ export default async function AdminUsers({ searchParams }) {
         />
       )}
       {!(rows || []).length && <p className="sub">Nobody has been added to staff yet, so this list is empty. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
+      <h2>Accounts With No Access</h2>
+      <p className="sub">Sign-in accounts that are not staff and never registered as a player, such as someone whose staff access was removed. They show on no other page, and their email cannot register until the account is removed here. Players are never listed.</p>
+      {profiles.error && <p role="alert"><strong>Could not read the players, so this list is not shown: {profiles.error.message}</strong></p>}
+      {hidden.length > 0 && (
+        <AdminTable
+          columns={HIDDEN_COLUMNS}
+          rows={hidden.map((h) => ({
+            id: h.id,
+            values: { email: h.email, created: h.created ? Date.parse(h.created) : null, lastSignIn: h.lastSignIn ? Date.parse(h.lastSignIn) : null },
+            cells: { email: h.email, created: when(h.created), lastSignIn: when(h.lastSignIn), actions: <RemoveAccountForm userId={h.id} who={h.email} /> },
+          }))}
+          initialSort={{ key: "created", dir: "asc" }}
+        />
+      )}
+      {!profiles.error && !hidden.length && <p className="sub">No accounts are hidden.</p>}
       <h2>Invite Someone</h2>
       <InviteForm />
     </>
