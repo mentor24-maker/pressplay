@@ -65,9 +65,10 @@ export default function PublisherManual() {
         <h2 id="help-dashboard">Dashboard</h2>
         <p>The Dashboard only shows you things. It changes nothing. It counts your own newsroom&rsquo;s games and lists the five newest stories.</p>
         <ul>
-          <li><strong>Drafts Waiting.</strong> Games the AI wrote that nobody has published yet. Choose Open Drafts to go straight to them.</li>
+          <li><strong>Drafts Waiting.</strong> Draft games that nobody has published yet. Choose Open Drafts to go straight to them.</li>
           <li><strong>Results Due.</strong> What Happens Next? questions whose decision date has passed and that have no result yet. Choose Record Results to go and enter them.</li>
           <li><strong>Games Published Today.</strong> How many of your games went live since midnight, Mountain time.</li>
+          <li><strong>Public Game Pages.</strong> Shows which game readers are playing on each game&rsquo;s public page, or that nothing is published there yet.</li>
         </ul>
       </section>
 
@@ -116,7 +117,7 @@ export default function PublisherManual() {
           <li><strong>Unpublish.</strong> Takes a published game off the public site and back to a draft. It asks &ldquo;Are you sure?&rdquo; first.</li>
           <li><strong>Retire.</strong> Retires a game for good. It asks first too.</li>
           <li><strong>Save and edit rules.</strong> Only a draft or approved game can be edited. A published game may already have been played, so unpublish it first.</li>
-          <li><strong>Draft Now.</strong> At the top of the Games page, one button per game makes a fresh draft by hand. Each draft costs a little, and there is a monthly spending cap, so press it only when you need one.</li>
+          <li><strong>Draft Now.</strong> At the top of the Games page, one button per game asks the AI for a draft. Daily News Quiz, Know Your City and Fact, Fiction, or Satire make at most one draft a day, so the button helps only when today&rsquo;s draft is missing; if today&rsquo;s is already drafted, pressing it gives you no new game. What Happens Next? can write more, and spend more, on each press. Each draft costs a little, and there is a monthly spending cap, so press a button only when you need a draft.</li>
           <li><strong>New Game.</strong> Write a quiz yourself. It saves as a draft, and you publish it from its page.</li>
           <li><strong>Record Results.</strong> A What Happens Next? question needs its result entered after the decision date. On the Games list, find the published question, pick what happened and choose <strong>Record the Result</strong>. That is what pays out readers&rsquo; picks. Made a mistake? The button then says Correct the Result.</li>
         </ul>
@@ -139,7 +140,7 @@ export default function PublisherManual() {
         <p>Build simple public pages for your paper out of blocks, with no code.</p>
         <ol>
           <li>Open <strong>Pages</strong>. Type a title and an address in the boxes there, then choose <strong>New Page</strong>. The address may use only lower-case letters, numbers and single dashes, and it cannot be one the site already uses.</li>
-          <li>Open the page pick a block from the <strong>Add Block</strong> list, then choose <strong>Add</strong>. You can add a heading, text, a button link, a game card (for a game that is published), the latest headlines, an Ask the Newsroom form, a Newsletter Signup form or a Sponsor Message. Each block can move up, move down or be removed.</li>
+          <li>The new page opens. Pick a block from the <strong>Add Block</strong> list, then choose <strong>Add</strong>. You can add a heading, text, a button link, a game card (for a game that is published), the latest headlines, an Ask the Newsroom form, a Newsletter Signup form or a Sponsor Message. Each block can move up, move down or be removed.</li>
           <li>Choose <strong>Save</strong>. Do this before anything else: the editor does not warn you about unsaved changes, and leaving the screen loses them.</li>
           <li>Choose <strong>Preview</strong> to see the saved copy of the page the way readers will, even before it is published. It opens another page and shows only what you have saved. Only signed-in staff can see a preview.</li>
           <li>Choose <strong>Publish</strong> to put the page at its address. <strong>Unpublish</strong> makes it say &ldquo;Page not found&rdquo; again.</li>
@@ -169,7 +170,7 @@ export default function PublisherManual() {
         <h3>Why will Publish not work?</h3>
         <p>Publish stays off while a game has unsaved changes. Save first. It also refuses a game that has already been retired, and the message on the screen says why.</p>
         <h3>I published a game but readers cannot see it.</h3>
-        <p>Each game has its own public page, and the newest published game shows there. A newer What Happens Next? question does not replace an older one: several published questions show at once. Daily News Quiz and Know Your City each have their own page, even though the admin may label both as a quiz. Games of a second newsroom cannot be published until readers have a way to reach that newsroom&rsquo;s games, and the Publish button says so.</p>
+        <p>Each game has its own public page, and the newest published game shows there. The Dashboard&rsquo;s Public Game Pages list shows which game each page is showing, or that nothing is published. A newer What Happens Next? question does not replace an older one: several published questions show at once. Daily News Quiz and Know Your City each have their own page, even though the admin may label both as a quiz. Games of a second newsroom cannot be published until readers have a way to reach that newsroom&rsquo;s games, and the Publish button says so.</p>
         <h3>A screen says &ldquo;Query Failed&rdquo; or &ldquo;Supabase Is Not Connected.&rdquo;</h3>
         <p>The screen could not read its data, and it shows that message instead of an empty list, so you do not mistake it for &ldquo;nothing here.&rdquo; Try again in a minute. If it keeps happening, tell an admin.</p>
         <h3>Where do I get help with the games themselves?</h3>
