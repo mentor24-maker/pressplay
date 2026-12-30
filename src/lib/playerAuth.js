@@ -18,6 +18,7 @@ export const TOO_MANY_MESSAGE = "Too many sign-ups right now. Please try again i
 export const SIGNIN_TROUBLE_MESSAGE = "Sign-in is not working right now. Please try again in a minute.";
 export const RESET_SENT_MESSAGE = "If that email has an account, a link to choose a new password is on its way. Check your spam folder too.";
 export const RESET_NOT_SENT_MESSAGE = "The email could not be sent right now. Please try again later.";
+export const RESET_RETRY_MESSAGE = "Something went wrong on our side, and the password was not saved. Your link is still good: please press Save New Password again.";
 export const RESET_LINK_INVALID_MESSAGE = "This reset link is not valid any more. Ask for a new one.";
 export const TOO_MANY_RESETS_MESSAGE = "Too many reset requests right now. Please try again in a little while.";
 export const MAX_RESETS_PER_IP = 5; // per 10 minutes, per server instance
@@ -188,6 +189,18 @@ export function checkResetRequest(email) {
   const mail = normalizeEmail(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { ok: false, error: "Enter a valid email address." };
   return { ok: true, email: mail };
+}
+
+/**
+ * What to tell someone after Supabase answered a reset request: "sent" or "not-sent".
+ * Only an error an unknown address would cause too (Supabase unreachable, a 502/503/504, the per-visitor request limit) may say "could not be sent".
+ * Every other error (the 60-second wait between emails to one account, a failed send) only an existing account can cause, so it gets the normal "on its way" reply; the caller logs it.
+ */
+export function resetRequestOutcome(error) {
+  if (!error) return "sent";
+  const status = error.status;
+  if (error.name === "AuthRetryableFetchError" || status === 0 || status === 502 || status === 503 || status === 504 || error.code === "over_request_rate_limit") return "not-sent";
+  return "sent";
 }
 
 /** The brake on reset emails: null when allowed, else the plain message. `fromIp` is the count of recent requests. */

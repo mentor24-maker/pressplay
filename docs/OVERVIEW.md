@@ -1098,7 +1098,10 @@ Two Supabase settings are the owner's, in the dashboard (Authentication):
 link. With no link in the address the page asks for an email and sends
 Supabase's reset email (`resetPasswordForEmail`, redirecting back to this
 page). The reply is the same for an address with or without an account, so it
-cannot be used to find who is registered; sending is limited to 5 requests per
+cannot be used to find who is registered (even Supabase's 60-second wait
+between emails to one account, or a failed send, gets the normal reply and is
+only logged on the server; "could not be sent" shows only when Supabase is
+unreachable or the visitor limit hits); sending is limited to 5 requests per
 visitor per 10 minutes. With `?token_hash=...&type=recovery` the page shows the
 new password twice. The link is confirmed (`verifyOtp`) only when the form is
 sent, so a mail scanner opening it does not use it up, and a short or
@@ -1107,7 +1110,12 @@ one again), the same browser can try another for 10 minutes without a new
 email (`openRecoveryLink` in `src/lib/staffUsers.js`, shared with
 `/admin/accept`). On success the account's other sign-ins end, this one stays,
 and `/games` opens. A reset changes only the password, never a staff role, a
-waiting staff offer or the player mark; it works for staff accounts too.
+waiting staff offer or the player mark; it works for staff accounts too. A
+passing Supabase fault while the link is checked keeps the form on screen with
+"press Save New Password again" instead of calling the link dead. Asking for a
+reset replaces the account's email link, so a staff offer email not yet opened
+stops working ("This invite link is not valid any more"): the offer stays on
+the account, but an admin must invite that person again.
 Registering with a taken email says no new account was made and the typed
 password was not saved, with links to sign in and to reset.
 

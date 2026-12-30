@@ -19,6 +19,7 @@ export async function accept(_previous, formData) {
   if (!checked.ok) return { error: checked.error }; // checked before the link is used up
   const jar = await cookies();
   const opened = await openRecoveryLink({ supabase, tokenHash: token_hash, retryCookieValue: jar.get(RETRY_COOKIE)?.value });
+  if (opened.retry) return { error: "Something went wrong on our side, and nothing was saved. Your link is still good: please press the button again." };
   if (opened.invalid) return { invalid: true, error: INVALID_INVITE_MESSAGE };
   const id = opened.id;
   // Read the offer with the master key, never from the signed-in session's copy.
@@ -31,7 +32,7 @@ export async function accept(_previous, formData) {
     jar.set(RETRY_COOKIE, id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/admin/accept", maxAge: 600 });
     return { error: `The password was not saved: ${pwError.message}. Try a different password; if it keeps failing, ask an admin to invite you again.` };
   }
-  jar.delete(RETRY_COOKIE);
+  jar.delete({ name: RETRY_COOKIE, path: "/admin/accept" });
   const { error: writeError } = await admin.from("staff").upsert({ user_id: id, role });
   if (writeError) return { error: `The staff role was not saved: ${writeError.message}. Ask an admin to invite you again.` };
   const { data: back } = await admin.from("staff").select("role").eq("user_id", id).maybeSingle();

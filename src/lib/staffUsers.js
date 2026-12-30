@@ -106,10 +106,17 @@ export function sessionOpenedByLink(claims, nowSeconds, windowSeconds = 600) {
   return LINK_METHODS.includes(newest.method) && nowSeconds - newest.timestamp >= 0 && nowSeconds - newest.timestamp <= windowSeconds;
 }
 
+/** Is this Supabase Auth error a passing fault (network down, rate-limited, a 5xx) rather than a verdict on the link? */
+export function isTransientAuthError(error) {
+  if (!error) return false;
+  const status = error.status;
+  return error.name === "AuthRetryableFetchError" || status === 0 || status === 429 || status >= 500;
+}
+
 /**
  * Opens an emailed recovery link, shared by accepting a staff offer and by resetting a password (PP-140).
  * `supabase` is the cookie-bound client, `retryCookieValue` is the value of the retry cookie (or undefined).
- * Returns { id } for the account the link belongs to, or { invalid: true }. A used-up link is fine only for a
+ * Returns { id } for the account the link belongs to, { retry: true } when Supabase had a passing fault (the link may be fine: keep the form), or { invalid: true }. A used-up link is fine only for a
  * retry by the very session the link opened (the cookie holds that user's id), and only when that session
  * came from the link, never from a typed password.
  */
@@ -117,6 +124,7 @@ export async function openRecoveryLink({ supabase, tokenHash, retryCookieValue, 
   const { data: opened, error: linkError } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
   const id = opened?.user?.id;
   if (!linkError && id) return { id };
+  if (isTransientAuthError(linkError)) return { retry: true };
   const { data } = await supabase.auth.getUser();
   const { data: claimed } = await supabase.auth.getClaims();
   if (!retryAllowed(retryCookieValue, data?.user?.id) || !sessionOpenedByLink(claimed?.claims, nowSeconds)) return { invalid: true };

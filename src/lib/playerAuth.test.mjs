@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE, checkResetRequest, resetBrake, resetStage, EMAIL_TAKEN_MESSAGE, EMAIL_TAKEN_LEAD, TOO_MANY_RESETS_MESSAGE, MAX_RESETS_PER_IP } from "./playerAuth.js";
+import { checkRegistration, checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE, checkResetRequest, resetBrake, resetRequestOutcome, resetStage, EMAIL_TAKEN_MESSAGE, EMAIL_TAKEN_LEAD, TOO_MANY_RESETS_MESSAGE, MAX_RESETS_PER_IP } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -185,4 +185,18 @@ test("the taken-email message says nothing was made and the typed password was n
   assert.match(EMAIL_TAKEN_LEAD, /password you just typed was not saved/);
   assert.match(EMAIL_TAKEN_MESSAGE, /Sign in/);
   assert.match(EMAIL_TAKEN_MESSAGE, /reset it/);
+});
+
+test("a reset request answers 'sent' for any error only an existing account can cause", () => {
+  assert.equal(resetRequestOutcome(null), "sent");
+  assert.equal(resetRequestOutcome({ status: 429, code: "over_email_send_rate_limit" }), "sent");
+  assert.equal(resetRequestOutcome({ status: 500, code: "unexpected_failure" }), "sent");
+  assert.equal(resetRequestOutcome({ status: 400, code: "email_provider_disabled" }), "sent");
+});
+
+test("a reset request says 'not sent' only for errors an unknown address would cause too", () => {
+  assert.equal(resetRequestOutcome({ name: "AuthRetryableFetchError", status: 0 }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 0, message: "fetch failed" }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 503 }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 429, code: "over_request_rate_limit" }), "not-sent");
 });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount, OFFER_CLEARED, sessionOpenedByLink, openRecoveryLink } from "./staffUsers.js";
+import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount, OFFER_CLEARED, sessionOpenedByLink, openRecoveryLink, isTransientAuthError } from "./staffUsers.js";
 import { pendingStaffRole } from "./playerAuth.js";
 
 const staff = [
@@ -300,4 +300,14 @@ test("a used link is refused when the cookie names another account, or the sessi
   assert.deepEqual(await openRecoveryLink({ supabase: other, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { invalid: true });
   const pw = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u1" }, claims: typed });
   assert.deepEqual(await openRecoveryLink({ supabase: pw, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { invalid: true });
+});
+
+test("a passing Supabase fault is a retry, not a dead link", async () => {
+  for (const error of [{ name: "AuthRetryableFetchError", message: "x" }, { status: 429, message: "x" }, { status: 503, message: "x" }]) {
+    const supabase = fakeSupabase({ otp: { data: {}, error }, user: { id: "u1" }, claims: { amr: [{ method: "recovery", timestamp: NOW - 30 }] } });
+    assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { retry: true });
+  }
+  const expired = fakeSupabase({ otp: { data: {}, error: { status: 403, code: "otp_expired", message: "x" } }, user: null, claims: null });
+  assert.deepEqual(await openRecoveryLink({ supabase: expired, tokenHash: "t", nowSeconds: NOW }), { invalid: true });
+  assert.equal(isTransientAuthError(null), false);
 });

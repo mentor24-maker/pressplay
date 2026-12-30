@@ -3,9 +3,11 @@
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { repairMissingName } from "@/lib/profileSettings";
 import { supabaseAnon } from "@/lib/supabaseAnon";
 import { checkPassword, openRecoveryLink } from "@/lib/staffUsers";
-import { checkResetRequest, resetBrake, RESET_SENT_MESSAGE, RESET_NOT_SENT_MESSAGE, RESET_LINK_INVALID_MESSAGE, RESET_PATH } from "@/lib/playerAuth";
+import { checkResetRequest, resetBrake, RESET_SENT_MESSAGE, RESET_NOT_SENT_MESSAGE, RESET_RETRY_MESSAGE, resetRequestOutcome, RESET_LINK_INVALID_MESSAGE, RESET_PATH } from "@/lib/playerAuth";
 
 const RETRY_COOKIE = "pp_reset_retry";
 
@@ -39,8 +41,12 @@ export async function requestReset(_previous, formData) {
   if (braked) return { error: braked };
   countFromIp(ip).push(Date.now());
   const { error } = await mailer.auth.resetPasswordForEmail(checked.email, { redirectTo: `${await origin()}${RESET_PATH}` });
-  // Supabase answers the same for an address with no account, so any error here (down, rate-limited) says nothing about the account.
-  if (error) return { error: RESET_NOT_SENT_MESSAGE };
+  // Supabase answers the same for an address with no account, so only an error an unknown address would cause too may say "not sent".
+  // Others (the per-account 60-second wait, a failed send) would reveal an existing account, so they get the normal reply and a server log.
+  if (error) {
+    console.error(`Password reset request: Supabase answered ${error.status || "no status"} ${error.code || error.name || ""}: ${error.message}`);
+    if (resetRequestOutcome(error) === "not-sent") return { error: RESET_NOT_SENT_MESSAGE };
+  }
   return { sent: true, message: RESET_SENT_MESSAGE };
 }
 
@@ -54,13 +60,17 @@ export async function choosePassword(_previous, formData) {
   if (!checked.ok) return { error: checked.error }; // checked before the link is used up
   const jar = await cookies();
   const opened = await openRecoveryLink({ supabase, tokenHash: token_hash, retryCookieValue: jar.get(RETRY_COOKIE)?.value });
+  if (opened.retry) return { error: RESET_RETRY_MESSAGE };
   if (opened.invalid) return { invalid: true, error: RESET_LINK_INVALID_MESSAGE };
   await supabase.auth.signOut({ scope: "others" }); // end every other sign-in on this account
-  const { error: pwError } = await supabase.auth.updateUser({ password: String(formData.get("password")) });
+  const { data: updated, error: pwError } = await supabase.auth.updateUser({ password: String(formData.get("password")) });
   if (pwError) {
     jar.set(RETRY_COOKIE, opened.id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: RESET_PATH, maxAge: 600 });
     return { error: `The password was not saved: ${pwError.message}. Try a different password; if it keeps failing, ask for a new link.` };
   }
-  jar.delete(RETRY_COOKIE);
+  jar.delete({ name: RETRY_COOKIE, path: RESET_PATH }); // the cookie was set with this path, so it must be deleted with it
+  // A player whose registration clean-up failed may have no profile row: finish it, as sign-in does.
+  const admin = supabaseAdmin();
+  if (admin && updated?.user?.app_metadata?.player === true) await repairMissingName(admin, updated.user);
   redirect("/games");
 }
