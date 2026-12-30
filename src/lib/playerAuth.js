@@ -25,6 +25,8 @@ export const MAX_RESETS_PER_IP = 5; // per 10 minutes, per server instance
 export const RESET_PATH = "/reset-password";
 export const MAX_SIGNUPS_PER_IP = 5; // per 10 minutes, per server instance
 export const MAX_SIGNUPS_PER_HOUR = 60; // across the whole site
+export const KNOWN_PLAYER_COOKIE = "pp_known_player"; // PP-147: set once a player account has signed in here; holds only "1"
+export const KNOWN_PLAYER_DAYS = 365;
 export const PLAYER_COOKIE_HINT = "sb-"; // Supabase's sign-in cookies start with this
 
 export function normalizeEmail(email) {
@@ -165,20 +167,21 @@ export function authCheckOutcome(error) {
 }
 
 /**
- * Read a /api/player reply (PP-65): { status, name } where status is "signed-in",
+ * Read a /api/player reply (PP-65): { status, name, known } where status is "signed-in",
  * "signed-out" or "unavailable". Only an OK reply with `name: null` means signed
  * out. A 503, any other non-OK reply, an unreadable body or a thrown fetch means
  * the check failed, never "signed out". `doFetch` is a function that returns the fetch.
  */
 export async function checkPlayer(doFetch) {
-  const unavailable = { status: "unavailable", name: null };
+  const unavailable = { status: "unavailable", name: null, known: false };
   try {
     const response = await doFetch();
     if (!response || !response.ok) return unavailable;
     const data = await response.json();
     if (!data || typeof data !== "object") return unavailable;
-    if (typeof data.name === "string" && data.name) return { status: "signed-in", name: data.name };
-    return data.name === null ? { status: "signed-out", name: null } : unavailable;
+    const known = data.known === true; // a missing value counts as not known (PP-147)
+    if (typeof data.name === "string" && data.name) return { status: "signed-in", name: data.name, known };
+    return data.name === null ? { status: "signed-out", name: null, known } : unavailable;
   } catch {
     return unavailable;
   }
