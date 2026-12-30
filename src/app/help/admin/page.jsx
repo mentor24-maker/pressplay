@@ -43,7 +43,7 @@ export default function AdminManual() {
         <ol>
           <li>Open the invitation email. Choose its button.</li>
           <li>Type a password twice. It needs at least 8 characters, and both boxes must match.</li>
-          <li>Choose <strong>Accept and Continue</strong> (or the button the page shows). You land in the admin.</li>
+          <li>Choose the button at the bottom. A person with no account yet sees <strong>Set Password and Continue</strong>. A person who already has an account sees <strong>Accept and Continue</strong>. You land in the admin.</li>
         </ol>
         <p>If the page says the invite link is not valid any more, the link has been used or has expired. Ask another admin to invite you again. The very first admin is set up when the site is installed, so that person does not need an invite.</p>
         <h3>Signing in and out</h3>
@@ -94,19 +94,19 @@ export default function AdminManual() {
           <li>If Results Due is not zero, choose <strong>Record Results</strong> and enter what happened.</li>
           <li>Check <strong>Community Events</strong> and <strong>Reader Questions</strong> for anything waiting.</li>
         </ol>
-        <p>You do not have to do everything every day. Now and then, also look at <strong>Users</strong> to make sure only the right people have access.</p>
+        <p>You do not have to do everything every day. Now and then, also look at <strong>Users</strong> to make sure only the right people have access. Remember that an admin set up when the site was installed may not appear in that list.</p>
       </section>
 
       <section className="dash-section" id="staff" aria-labelledby="help-staff">
         <h2 id="help-staff">Managing staff (Users)</h2>
-        <p>Open <strong>Users</strong>. The list shows each staff member&rsquo;s email, role, state and the date they were added. The state is <strong>Invited</strong> until they first sign in, then <strong>Active</strong>. You can search and sort the list.</p>
+        <p>Open <strong>Users</strong>. The list shows the staff members who were invited, with their email, role, state and the date they were added. An admin who was set up when the site was installed may not be listed. That person cannot be changed or removed here, and the person who looks after PressPlay handles their access. The state is <strong>Invited</strong> until they first sign in, then <strong>Active</strong>. You can search and sort the list.</p>
         <h3>Invite someone</h3>
         <ol>
           <li>At the bottom of the Users page, under <strong>Invite Someone</strong>, type their email.</li>
           <li>Choose their role, Editor or Admin. Editor is the safer choice if you are unsure: you can change it later.</li>
           <li>Choose <strong>Send Invite</strong>. A message says the invite was sent, or says what went wrong.</li>
         </ol>
-        <p>If the person already has a player account, they get an email too. They become staff once they follow its link and choose a new password. If you invite someone whose invite is still waiting, the email is sent again and their role stays as it was. If they are already on staff, the screen tells you to use the role box instead.</p>
+        <p>If the person already has a player account, they get an email too. They become staff once they follow its link and choose a new password. If you invite someone whose invite is still waiting, the email is sent again. For a brand new person the role stays as it was. If the person already had an account, the new invite replaces the waiting role with whatever the Role box shows, and that box starts on Editor. So pick the role you intend every time you invite. If they are already on staff, the screen tells you to use the role box instead.</p>
         <h3>Change a role</h3>
         <ol>
           <li>Find the person in the list. In their Actions, pick Editor or Admin in the Role box.</li>
@@ -163,7 +163,7 @@ export default function AdminManual() {
           <li><strong>Missed Stories.</strong> Pick a local outlet to see which events other outlets covered that it did not. Treat it as a hint, not proof.</li>
           <li><strong>Reader Clicks.</strong> How many readers PressPlay sent to each outlet in the last 30 days, and which stories they clicked.</li>
           <li><strong>Games.</strong> Every game, newest first. Open one to fix it, then <strong>Save</strong> and <strong>Publish</strong>. <strong>Draft Now</strong> asks the AI for a new draft and uses part of the monthly AI spending limit, so press it only when you need a draft. <strong>Unpublish</strong> takes a game off the public site. <strong>Retire</strong> retires a game for good, and asks first.</li>
-          <li><strong>Train the AI.</strong> Rate drafts <strong>Good</strong> or <strong>Needs Work</strong> so tomorrow&rsquo;s drafts improve, and manage the lessons the AI has learned.</li>
+          <li><strong>Train the AI.</strong> Rate drafts <strong>Good</strong> or <strong>Needs Work</strong> so tomorrow&rsquo;s drafts improve, and manage the lessons the AI has learned. <strong>Delete</strong> on a lesson removes it for good and cannot be undone. To stop a lesson from being used, turn it off instead, which can be reversed.</li>
           <li><strong>Pages.</strong> Build simple public pages from blocks. Choose <strong>Save</strong> before anything else, because leaving the screen loses unsaved changes. <strong>Publish</strong> puts the page at its address.</li>
           <li><strong>Community Events.</strong> Events readers sent in. Choose <strong>Approve</strong> to show one on the Events page, or <strong>Decline</strong> to keep it off.</li>
           <li><strong>Reader Questions.</strong> Questions and story ideas readers sent in. Set each to New, Following Up or Closed and choose <strong>Change</strong>. Nothing is sent back to the reader, so reply from your own email.</li>
@@ -178,7 +178,7 @@ export default function AdminManual() {
         <h3>Someone sees &ldquo;Your account has no staff role.&rdquo;</h3>
         <p>They are signed in but were never invited, or their access was removed. Invite them from the Users page. If their access was removed, they may be listed under Accounts With No Access, which you can leave alone.</p>
         <h3>Someone did not get their invite email.</h3>
-        <p>Ask them to check their spam folder. Then invite the same address again: the email is sent again and their role stays the same.</p>
+        <p>Ask them to check their spam folder. Then invite the same address again, and pick the role you intend in the Role box, because it starts on Editor and the new invite can replace the earlier role.</p>
         <h3>A screen says &ldquo;Query Failed&rdquo; or &ldquo;Supabase Is Not Connected.&rdquo;</h3>
         <p>The screen could not read its data, and it shows that instead of an empty list so you do not mistake it for &ldquo;nothing here.&rdquo; Try again in a minute. If it keeps happening, tell the person who looks after PressPlay.</p>
         <h3>Which actions cannot be undone?</h3>
@@ -187,6 +187,7 @@ export default function AdminManual() {
           <li>Removing a player.</li>
           <li>Removing a subscriber.</li>
           <li>Retiring a game.</li>
+          <li>Deleting a lesson in Train the AI.</li>
         </ul>
         <p>Each asks you to confirm first. Blocking a player, removing someone&rsquo;s staff access and unpublishing a game can all be reversed.</p>
         <h3>Where do editors find their help?</h3>
