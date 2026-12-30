@@ -19,7 +19,7 @@ export async function accept(_previous, formData) {
   if (!checked.ok) return { error: checked.error }; // checked before the link is used up
   const jar = await cookies();
   const opened = await openRecoveryLink({ supabase, tokenHash: token_hash, retryCookieValue: jar.get(RETRY_COOKIE)?.value });
-  if (opened.retry) return { error: "Something went wrong on our side, and nothing was saved. Your link is still good: please press the button again." };
+  if (opened.retry) return { error: "Something went wrong on our side, and nothing was saved. Please press the button again. If the link has stopped working, ask an admin to invite you again." };
   if (opened.invalid) return { invalid: true, error: INVALID_INVITE_MESSAGE };
   const id = opened.id;
   // Read the offer with the master key, never from the signed-in session's copy.

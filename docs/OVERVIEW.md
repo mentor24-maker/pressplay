@@ -1102,7 +1102,7 @@ account (Supabase does extra work for a real account, so the reply time may
 still hint at it; even Supabase's 60-second wait
 between emails to one account, or a failed send, gets the normal reply and is
 only logged on the server; "could not be sent" shows only when Supabase is
-unreachable or the visitor limit hits); sending is limited to 5 requests per
+unreachable, answers 502/503 or a Cloudflare 52x error, or the visitor limit hits; a 504 or 524 timeout still gets the normal reply, because Supabase times out only on a real send); sending is limited to 5 requests per
 visitor per 10 minutes. With `?token_hash=...&type=recovery` the page shows the
 new password twice. The link is confirmed (`verifyOtp`) only when the form is
 sent, so a mail scanner opening it does not use it up, and a short or

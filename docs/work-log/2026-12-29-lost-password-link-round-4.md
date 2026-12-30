@@ -1,0 +1,3 @@
+## 2026-12-29 — Add Lost Password link on login page (review round 4)
+
+Three small gaps in the password reset were closed. When the mail server hangs, Supabase gives up after 10 seconds and answers with a timeout; that only happens for an address that has an account, so the page used to give it away. Timeouts now get the same "a link is on its way" reply as every other address, and "could not be sent" is kept for faults an unknown address would cause too. A short Supabase fault while checking a second try no longer kills a good retry; the form stays and asks the person to press again. And the "your link is still good" wording, which could be untrue, now says to press again and to ask for a new link if it has stopped working.

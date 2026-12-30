@@ -268,12 +268,12 @@ test("sessionOpenedByLink: only a recent link sign-in, never a typed password", 
 
 // openRecoveryLink (PP-140): the link check shared by accepting a staff offer and resetting a password.
 const NOW = 1_800_000_000;
-function fakeSupabase({ otp, user, claims }) {
+function fakeSupabase({ otp, user, claims, userError = null, claimsError = null }) {
   return {
     auth: {
       verifyOtp: async () => otp,
-      getUser: async () => ({ data: { user } }),
-      getClaims: async () => ({ data: { claims } }),
+      getUser: async () => ({ data: { user }, error: userError }),
+      getClaims: async () => ({ data: { claims }, error: claimsError }),
     },
   };
 }
@@ -305,6 +305,16 @@ test("a used link is refused when the cookie names another account, or the sessi
 test("a used link is refused when the session and cookie are the same account but the link is a different one", async () => {
   const supabase = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u1" }, claims: { amr: [{ method: "recovery", timestamp: NOW - 30 }] } });
   assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "other-link", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { invalid: true });
+});
+
+test("a passing fault while checking the session on a retry is a retry, not a dead link", async () => {
+  const used = { data: {}, error: { message: "used" } };
+  const claims = { amr: [{ method: "recovery", timestamp: NOW - 30 }] };
+  const cookie = retryCookieFor("u1", "t");
+  const a = fakeSupabase({ otp: used, user: null, claims, userError: { status: 503, message: "x" } });
+  assert.deepEqual(await openRecoveryLink({ supabase: a, tokenHash: "t", retryCookieValue: cookie, nowSeconds: NOW }), { retry: true });
+  const b = fakeSupabase({ otp: used, user: { id: "u1" }, claims: null, claimsError: { name: "AuthRetryableFetchError", message: "x" } });
+  assert.deepEqual(await openRecoveryLink({ supabase: b, tokenHash: "t", retryCookieValue: cookie, nowSeconds: NOW }), { retry: true });
 });
 
 test("a passing Supabase fault is a retry, not a dead link", async () => {

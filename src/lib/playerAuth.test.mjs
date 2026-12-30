@@ -194,11 +194,17 @@ test("a reset request answers 'sent' for any error only an existing account can 
   assert.equal(resetRequestOutcome({ status: 400, code: "email_provider_disabled" }), "sent");
   // auth-js gives a 500 (a failed send) this name too, so the name alone decides nothing
   assert.equal(resetRequestOutcome({ name: "AuthRetryableFetchError", status: 500 }), "sent");
+  // a hung mail server: Supabase times its send out and answers 504; only a real account causes a send
+  assert.equal(resetRequestOutcome({ status: 504 }), "sent");
+  assert.equal(resetRequestOutcome({ status: 524 }), "sent");
 });
 
 test("a reset request says 'not sent' only for errors an unknown address would cause too", () => {
   assert.equal(resetRequestOutcome({ name: "AuthRetryableFetchError", status: 0 }), "not-sent");
   assert.equal(resetRequestOutcome({ status: 0, message: "fetch failed" }), "not-sent");
   assert.equal(resetRequestOutcome({ status: 503 }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 502 }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 521 }), "not-sent");
+  assert.equal(resetRequestOutcome({ status: 522 }), "not-sent");
   assert.equal(resetRequestOutcome({ status: 429, code: "over_request_rate_limit" }), "not-sent");
 });

@@ -131,8 +131,9 @@ export async function openRecoveryLink({ supabase, tokenHash, retryCookieValue, 
   const id = opened?.user?.id;
   if (!linkError && id) return { id };
   if (isTransientAuthError(linkError)) return { retry: true };
-  const { data } = await supabase.auth.getUser();
-  const { data: claimed } = await supabase.auth.getClaims();
+  const { data, error: userError } = await supabase.auth.getUser();
+  const { data: claimed, error: claimsError } = await supabase.auth.getClaims();
+  if (isTransientAuthError(userError) || isTransientAuthError(claimsError)) return { retry: true };
   if (!retryAllowed(retryCookieValue, data?.user?.id ? retryCookieFor(data.user.id, tokenHash) : undefined) || !sessionOpenedByLink(claimed?.claims, nowSeconds)) return { invalid: true };
   return { id: data.user.id };
 }
