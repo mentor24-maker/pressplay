@@ -26,7 +26,7 @@ export default function PlayerHelp() {
     <main className="wrap dash help">
       <h1>Player Help</h1>
       <p className="sub">Short answers about how PressPlay Today works. Pick a topic.</p>
-      <p className="help-staff">Newspaper staff who use the admin? Open the <Link href="/help/publishers">Publisher Manual</Link>.</p>
+      <p className="help-staff">Newspaper staff who use the admin? Open the <Link href="/help/publishers">Publisher Manual</Link>. Admins: open the <Link href="/help/admin">Admin Manual</Link>.</p>
 
       <nav aria-label="Help topics">
         <ol className="help-topics">

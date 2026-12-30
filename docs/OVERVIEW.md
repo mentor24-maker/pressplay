@@ -840,8 +840,18 @@ not-for-search-engines. A topic list jumps to ten sections: signing in, a day's 
 Newsletter Draft, Stories, Sources, Missed Stories and Reader Clicks, Games (checking, saving, publishing, results),
 Train the AI, Pages, Community Events and Reader Questions, and common questions. It covers only the screens an editor may
 open (`src/lib/staffRole.js`); Users, Players and Subscribers are named once as admin-only. It types no spending cap or other
-number that changes. The address is covered by the reserved word `help`. The admin manual is PP-150, and the page is written
+number that changes. The address is covered by the reserved word `help`. The admin manual is described below, and the page is written
 by hand, so a change to an admin screen's buttons needs a matching edit here.
+
+### Admin Manual (`/help/admin`, PP-150)
+
+A step-by-step manual for admins, at `/help/admin` (`src/app/help/admin/page.jsx`). It is reached from an "Admins: open the Admin Manual"
+sentence in the staff line at the top of Player Help, which the header "?" icon opens; the page needs no sign-in, holds no real
+person's name or email, no setting names and no live figures, and is marked not-for-search-engines. A topic list jumps to nine
+sections: getting in, admins and editors, the Dashboard (including the admin-only boxes), a normal day, managing staff (Users,
+including Accounts With No Access), managing players, newsletter subscribers, every other screen in menu order (each short, linking to the
+Publisher Manual for full steps) and common questions. Every action that deletes for good carries a warning. The address is covered
+by the reserved word `help`. The page is written by hand, so a change to an admin screen's buttons needs a matching edit here.
 
 ### The sample newspaper page (`/newspaper-demo`, PP-89)
 
