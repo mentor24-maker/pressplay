@@ -9,7 +9,7 @@ import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
 import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE, parseAdminEmails } from "@/lib/staffRole";
 import { supabaseAnon } from "@/lib/supabaseAnon";
-import { isHiddenAccount, NOT_HIDDEN_MESSAGE } from "@/lib/hiddenAccounts";
+import { isHiddenAccount, hiddenKind, stateKey, NOT_HIDDEN_MESSAGE } from "@/lib/hiddenAccounts";
 import { checkInvite, checkChange, normalizeEmail, invitePath, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE, readAccount, removeStaffAccess } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
@@ -180,6 +180,13 @@ export async function removeHiddenAccount(_previous, formData) {
     if (profileError) return { error: `Nothing was removed. The profile could not be read: ${profileError.message}` };
     const { data: staffRow, error: staffError } = await supabase.from("staff").select("user_id").eq("user_id", id).maybeSingle();
     if (staffError) return { error: `Nothing was removed. The staff list could not be read: ${staffError.message}` };
+    // Saved play data cascades away with the account: count it on the server; if it cannot be read, remove nothing.
+    let hasData = false;
+    for (const [table, column] of [["game_answers", "player_id"], ["point_events", "player_id"], ["player_badges", "player_id"]]) {
+      const { data: found, error: dataError } = await supabase.from(table).select(column).eq(column, id).limit(1);
+      if (dataError) return { error: `Nothing was removed. The saved play data (${table}) could not be read: ${dataError.message}` };
+      if (found && found.length) hasData = true;
+    }
     const hidden = isHiddenAccount({
       account: read.account,
       hasProfile: !!profile,
@@ -187,6 +194,10 @@ export async function removeHiddenAccount(_previous, formData) {
       adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS),
     });
     if (!hidden) return { error: NOT_HIDDEN_MESSAGE };
+    // The question the admin answered described a state; if the account has changed since, refuse so they see the new state first.
+    if (String(formData.get("state") || "") !== stateKey(hiddenKind(read.account), hasData)) {
+      return { error: "Nothing was removed. This account changed since the page loaded. Reload the page and look again." };
+    }
     const { error } = await supabase.auth.admin.deleteUser(id);
     if (error) return { error: `The account was not removed: ${error.message}` };
     const back = await readAccount(supabase, id);

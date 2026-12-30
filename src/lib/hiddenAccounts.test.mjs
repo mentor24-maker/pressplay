@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isHiddenAccount, buildHiddenAccounts } from "./hiddenAccounts.js";
+import { isHiddenAccount, buildHiddenAccounts, hiddenKind, removalWarning, stateKey } from "./hiddenAccounts.js";
 
 const acct = (id, email, extra = {}) => ({ id, email, created_at: "2026-01-01T00:00:00Z", ...extra });
 
@@ -50,4 +50,46 @@ test("buildHiddenAccounts with nothing returns an empty list", () => {
 test("buildHiddenAccounts lists no one when the profile or staff lists are missing", () => {
   assert.deepEqual(buildHiddenAccounts({ accounts: [acct("a", "a@x.com")], staffIds: new Set() }), []);
   assert.deepEqual(buildHiddenAccounts({ accounts: [acct("a", "a@x.com")], profileIds: new Set() }), []);
+});
+
+const now = new Date().toISOString();
+
+test("an account with a waiting staff invite is kind invite, and the warning says removing cancels it", () => {
+  const a = acct("a", "a@x.com", { app_metadata: { pending_staff_role: "editor", pending_staff_at: now } });
+  assert.equal(hiddenKind(a), "invite");
+  assert.match(removalWarning("invite", false), /invite is waiting.*cancels/);
+});
+
+test("an expired invite is not counted as waiting", () => {
+  const a = acct("a", "a@x.com", { app_metadata: { pending_staff_role: "editor", pending_staff_at: "2020-01-01T00:00:00Z" } });
+  assert.equal(hiddenKind(a), "none");
+});
+
+test("an account marked as a player with no profile is kind unfinished", () => {
+  const a = acct("a", "a@x.com", { app_metadata: { player: true } });
+  assert.equal(hiddenKind(a), "unfinished");
+  assert.match(removalWarning("unfinished", false), /not finished/);
+});
+
+test("a plain account is kind none with no warning", () => {
+  assert.equal(hiddenKind(acct("a", "a@x.com")), "none");
+  assert.equal(removalWarning("none", false), "");
+});
+
+test("saved play data adds a warning", () => {
+  assert.match(removalWarning("none", true), /answers, points or badges/);
+  assert.match(removalWarning("invite", true), /invite.*answers/);
+});
+
+test("the state key differs when the kind or the data changes", () => {
+  assert.notEqual(stateKey("none", false), stateKey("invite", false));
+  assert.notEqual(stateKey("none", false), stateKey("none", true));
+});
+
+test("buildHiddenAccounts carries each row's kind", () => {
+  const rows = buildHiddenAccounts({
+    accounts: [acct("a", "a@x.com", { app_metadata: { player: true } }), acct("b", "b@x.com")],
+    profileIds: new Set(), staffIds: new Set(), adminEmails: [],
+  });
+  assert.deepEqual(rows.map((r) => r.kind).sort(), ["none", "unfinished"]);
 });

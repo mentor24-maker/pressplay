@@ -3,7 +3,7 @@ import { adminGate } from "../gate";
 import { InviteForm, RoleForm, RemoveForm, RemoveAccountForm } from "./UserForms";
 import { currentUser } from "@/lib/supabaseServer";
 import { staffState } from "@/lib/staffUsers";
-import { buildHiddenAccounts } from "@/lib/hiddenAccounts";
+import { buildHiddenAccounts, KIND_LABELS, removalWarning, stateKey } from "@/lib/hiddenAccounts";
 import { parseAdminEmails } from "@/lib/staffRole";
 import TitleRow from "../TitleRow";
 import AdminTable from "../AdminTable";
@@ -19,20 +19,35 @@ const COLUMNS = [
   { key: "actions", label: "Actions", sortable: false },
 ];
 
-/** Every Auth account, by id (the list is small: staff only plus readers, at most a few pages). */
+/** Every Auth account, by id. Reads every page, and says so rather than return a short list (as the Players page does). */
 async function accountsById(supabase) {
   const map = new Map();
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= 200; page++) {
     const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
     if (error) throw new Error(error.message);
     for (const u of data.users) map.set(u.id, u);
-    if (data.users.length < 200) break;
+    if (data.users.length < 200) return map;
   }
-  return map;
+  throw new Error("there are more than 40,000 accounts, so the list would be incomplete");
+}
+
+/** Which of these account ids have saved answers, points or badges (they are deleted with the account). Returns { withData: Set } or { error }. */
+async function idsWithPlayData(supabase, ids) {
+  const withData = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    for (const table of ["game_answers", "point_events", "player_badges"]) {
+      const { data, error } = await supabase.from(table).select("player_id").in("player_id", chunk).limit(1000);
+      if (error) return { error: `${table}: ${error.message}` };
+      for (const r of data || []) withData.add(r.player_id);
+    }
+  }
+  return { withData };
 }
 
 const HIDDEN_COLUMNS = [
   { key: "email", label: "Email", long: true },
+  { key: "state", label: "State" },
   { key: "created", label: "Created", type: "date" },
   { key: "lastSignIn", label: "Last Sign-In", type: "date" },
   { key: "actions", label: "Actions", sortable: false },
@@ -76,6 +91,7 @@ export default async function AdminUsers({ searchParams }) {
         staffIds: new Set((rows || []).map((r) => r.user_id)),
         adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS),
       });
+  const playData = hidden.length ? await idsWithPlayData(supabase, hidden.map((h) => h.id)) : { withData: new Set() };
   // The removed person's email comes from the server's own list, by id; nothing in the address is shown as words.
   const who = uid ? accounts.get(uid)?.email || "" : "";
   return (
@@ -110,20 +126,24 @@ export default async function AdminUsers({ searchParams }) {
       )}
       {!(rows || []).length && <p className="sub">Nobody has been added to staff yet, so this list is empty. Admins listed in STAFF_ADMIN_EMAILS still get in.</p>}
       <h2>Accounts With No Access</h2>
-      <p className="sub">Sign-in accounts that are not staff and never registered as a player, such as someone whose staff access was removed. They show on no other page, and their email cannot register until the account is removed here. Players are never listed.</p>
+      <p className="sub">Sign-in accounts that are not staff and have no player profile, such as someone whose staff access was removed. They show on no other page, and their email cannot register until the account is removed here. A State of Invite waiting or Registration not finished means removing the account also ends that. Finished players are never listed.</p>
       {profiles.error && <p role="alert"><strong>Could not read the players, so this list is not shown: {profiles.error.message}</strong></p>}
-      {hidden.length > 0 && (
+      {playData.error && <p role="alert"><strong>Could not check saved play data, so this list is not shown: {playData.error}</strong></p>}
+      {hidden.length > 0 && !playData.error && (
         <AdminTable
           columns={HIDDEN_COLUMNS}
-          rows={hidden.map((h) => ({
+          rows={hidden.map((h) => {
+            const hasData = playData.withData.has(h.id);
+            return {
             id: h.id,
-            values: { email: h.email, created: h.created ? Date.parse(h.created) : null, lastSignIn: h.lastSignIn ? Date.parse(h.lastSignIn) : null },
-            cells: { email: h.email, created: when(h.created), lastSignIn: when(h.lastSignIn), actions: <RemoveAccountForm userId={h.id} who={h.email} /> },
-          }))}
+            values: { email: h.email, state: KIND_LABELS[h.kind], created: h.created ? Date.parse(h.created) : null, lastSignIn: h.lastSignIn ? Date.parse(h.lastSignIn) : null },
+            cells: { email: h.email, state: KIND_LABELS[h.kind], created: when(h.created), lastSignIn: when(h.lastSignIn), actions: <RemoveAccountForm userId={h.id} who={h.email} state={stateKey(h.kind, hasData)} warning={removalWarning(h.kind, hasData)} /> },
+          };
+          })}
           initialSort={{ key: "created", dir: "asc" }}
         />
       )}
-      {!profiles.error && !hidden.length && <p className="sub">No accounts are hidden.</p>}
+      {!profiles.error && !playData.error && !hidden.length && <p className="sub">No accounts are hidden.</p>}
       <h2>Invite Someone</h2>
       <InviteForm />
     </>

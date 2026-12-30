@@ -57,7 +57,7 @@ export function RemoveForm({ userId, who = "" }) {
 }
 
 /** PP-145: clears an account that is on no admin list. Asks first, naming the email; the server checks again that it is not staff or a player. */
-export function RemoveAccountForm({ userId, who = "" }) {
+export function RemoveAccountForm({ userId, who = "", state: expected = "none:clean", warning = "" }) {
   const [state, action, pending, held] = useReportedAction(`user:${userId}:account`, removeHiddenAccount, { subject: who });
   const [asking, setAsking] = useState(false);
   const opener = useReturnFocus(pending);
@@ -66,6 +66,7 @@ export function RemoveAccountForm({ userId, who = "" }) {
   return (
     <form action={action} className="row-form">
       <input type="hidden" name="user_id" value={userId} />
+      <input type="hidden" name="state" value={expected} />
       {asking && <input type="hidden" name="confirm" value="yes" />}
       <button ref={opener} type="button" className="btn btn-sm btn-icon btn-danger" aria-label={`Remove the account for ${who || "this person"}`} title={`Remove the account for ${who || "this person"}`} onClick={() => setAsking(true)} disabled={pending}><Trash2 aria-hidden="true" size={14} strokeWidth={1} /></button>
       <ConfirmDialog
@@ -74,7 +75,7 @@ export function RemoveAccountForm({ userId, who = "" }) {
         title={`Remove the account for ${who || "this person"}?`}
         goAhead={<button type="submit" className="btn btn-danger" disabled={pending}>Remove Account</button>}
       >
-        The account is deleted for good, so this email can register again. This cannot be undone.
+        {warning ? `${warning} ` : ""}The account is deleted for good, so this email can register again. This cannot be undone.
       </ConfirmDialog>
       <HeldError source={`user:${userId}:account`} text={held} />
     </form>
