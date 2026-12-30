@@ -106,6 +106,23 @@ export function sessionOpenedByLink(claims, nowSeconds, windowSeconds = 600) {
   return LINK_METHODS.includes(newest.method) && nowSeconds - newest.timestamp >= 0 && nowSeconds - newest.timestamp <= windowSeconds;
 }
 
+/**
+ * Opens an emailed recovery link, shared by accepting a staff offer and by resetting a password (PP-140).
+ * `supabase` is the cookie-bound client, `retryCookieValue` is the value of the retry cookie (or undefined).
+ * Returns { id } for the account the link belongs to, or { invalid: true }. A used-up link is fine only for a
+ * retry by the very session the link opened (the cookie holds that user's id), and only when that session
+ * came from the link, never from a typed password.
+ */
+export async function openRecoveryLink({ supabase, tokenHash, retryCookieValue, nowSeconds = Math.floor(Date.now() / 1000) }) {
+  const { data: opened, error: linkError } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+  const id = opened?.user?.id;
+  if (!linkError && id) return { id };
+  const { data } = await supabase.auth.getUser();
+  const { data: claimed } = await supabase.auth.getClaims();
+  if (!retryAllowed(retryCookieValue, data?.user?.id) || !sessionOpenedByLink(claimed?.claims, nowSeconds)) return { invalid: true };
+  return { id: data.user.id };
+}
+
 /** Reads one Auth account. { account } (null when the account no longer exists) or { error } in plain words. `supabase` is the admin client. */
 export async function readAccount(supabase, userId) {
   const { data, error } = await supabase.auth.admin.getUserById(userId);

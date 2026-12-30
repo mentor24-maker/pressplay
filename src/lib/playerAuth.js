@@ -11,10 +11,17 @@ import { ROLES, parseAdminEmails } from "./staffRole.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const WRONG_LOGIN_MESSAGE = "Email or password is wrong.";
-export const EMAIL_TAKEN_MESSAGE = "That email is already registered. Try signing in instead.";
+export const EMAIL_TAKEN_LEAD = "That email already has an account, so no new one was made and the password you just typed was not saved.";
+export const EMAIL_TAKEN_MESSAGE = `${EMAIL_TAKEN_LEAD} Sign in with your existing password, or reset it.`;
 export const STAFF_EMAIL_MESSAGE = "That email address is kept for staff. Ask an admin to invite you.";
 export const TOO_MANY_MESSAGE = "Too many sign-ups right now. Please try again in a little while.";
 export const SIGNIN_TROUBLE_MESSAGE = "Sign-in is not working right now. Please try again in a minute.";
+export const RESET_SENT_MESSAGE = "If that email has an account, a link to choose a new password is on its way. Check your spam folder too.";
+export const RESET_NOT_SENT_MESSAGE = "The email could not be sent right now. Please try again later.";
+export const RESET_LINK_INVALID_MESSAGE = "This reset link is not valid any more. Ask for a new one.";
+export const TOO_MANY_RESETS_MESSAGE = "Too many reset requests right now. Please try again in a little while.";
+export const MAX_RESETS_PER_IP = 5; // per 10 minutes, per server instance
+export const RESET_PATH = "/reset-password";
 export const MAX_SIGNUPS_PER_IP = 5; // per 10 minutes, per server instance
 export const MAX_SIGNUPS_PER_HOUR = 60; // across the whole site
 export const PLAYER_COOKIE_HINT = "sb-"; // Supabase's sign-in cookies start with this
@@ -174,4 +181,21 @@ export async function checkPlayer(doFetch) {
   } catch {
     return unavailable;
   }
+}
+
+/** The reset request's email: { ok: true, email } or { ok: false, error }. */
+export function checkResetRequest(email) {
+  const mail = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { ok: false, error: "Enter a valid email address." };
+  return { ok: true, email: mail };
+}
+
+/** The brake on reset emails: null when allowed, else the plain message. `fromIp` is the count of recent requests. */
+export function resetBrake({ fromIp }) {
+  return fromIp >= MAX_RESETS_PER_IP ? TOO_MANY_RESETS_MESSAGE : null;
+}
+
+/** Which form /reset-password shows: "choose" when the address carries a recovery link, else "ask". */
+export function resetStage({ token_hash, type }) {
+  return typeof token_hash === "string" && token_hash.length > 0 && type === "recovery" ? "choose" : "ask";
 }

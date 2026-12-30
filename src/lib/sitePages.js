@@ -44,7 +44,7 @@ export const HEADLINES_MAX = 10;
 
 /** Top-level addresses the site already uses (every folder and file name in src/app, the proxy's and Next's own). sitePages.test.mjs fails if a new folder in src/app is missing here. */
 export const RESERVED_SLUGS = [
-  "admin", "api", "login", "register", "logout", "signin", "signup", "account", "profile",
+  "admin", "api", "login", "register", "reset-password", "logout", "signin", "signup", "account", "profile",
   "games", "know-your-city", "fact-fiction-satire", "what-happens-next", "daily-news-quiz",
   "icon", "apple-icon", "favicon", "robots", "sitemap", "manifest", "_next", "static", "public", "newspaper-demo", "events",
   "dashboard", "leaderboard", "how-points-work", // the player area (docs/GAME_LAYER_PLAN.md): kept free so a built page cannot take them

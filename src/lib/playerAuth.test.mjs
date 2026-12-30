@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRegistration, checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE } from "./playerAuth.js";
+import { checkRegistration, checkDisplayName, isNameTaken, neutralName, NAME_TAKEN_MESSAGE, checkLogin, isEmailTaken, playerName, isPlayerOnly, isPlayerAccount, pendingStaffRole, isStaffEmail, signupBrake, isWrongLogin, safeReturnPath, TOO_MANY_MESSAGE, hasSessionCookie, authCheckOutcome, checkPlayer, WRONG_LOGIN_MESSAGE, checkResetRequest, resetBrake, resetStage, EMAIL_TAKEN_MESSAGE, EMAIL_TAKEN_LEAD, TOO_MANY_RESETS_MESSAGE, MAX_RESETS_PER_IP } from "./playerAuth.js";
 import { roleFor } from "./staffRole.js";
 
 const good = { displayName: "  Sam  Lee ", email: " Sam@Example.com ", password: "longenough", again: "longenough" };
@@ -159,4 +159,30 @@ test("other invisible characters are removed, and an accent typed two ways is on
   assert.deepEqual(checkDisplayName("Sam\u034F"), { ok: true, name: "Sam" });
   assert.match(checkDisplayName("\uFE0F\uFE0F").error, /display name/);
   assert.equal(checkDisplayName("Jose\u0301").name, checkDisplayName("Jos\u00E9").name);
+});
+
+test("a reset request needs a well-formed email, tidied", () => {
+  assert.deepEqual(checkResetRequest("  Ann@Example.com "), { ok: true, email: "ann@example.com" });
+  assert.equal(checkResetRequest("nope").ok, false);
+  assert.equal(checkResetRequest(null).ok, false);
+});
+
+test("the reset brake allows a few requests, then refuses", () => {
+  assert.equal(resetBrake({ fromIp: MAX_RESETS_PER_IP - 1 }), null);
+  assert.equal(resetBrake({ fromIp: MAX_RESETS_PER_IP }), TOO_MANY_RESETS_MESSAGE);
+});
+
+test("the reset page shows the password form only for a recovery link", () => {
+  assert.equal(resetStage({ token_hash: "abc", type: "recovery" }), "choose");
+  assert.equal(resetStage({ token_hash: "abc", type: "invite" }), "ask");
+  assert.equal(resetStage({ token_hash: "", type: "recovery" }), "ask");
+  assert.equal(resetStage({}), "ask");
+});
+
+test("the taken-email message says nothing was made and the typed password was not saved", () => {
+  assert.ok(EMAIL_TAKEN_MESSAGE.startsWith(EMAIL_TAKEN_LEAD));
+  assert.match(EMAIL_TAKEN_LEAD, /no new one was made/);
+  assert.match(EMAIL_TAKEN_LEAD, /password you just typed was not saved/);
+  assert.match(EMAIL_TAKEN_MESSAGE, /Sign in/);
+  assert.match(EMAIL_TAKEN_MESSAGE, /reset it/);
 });

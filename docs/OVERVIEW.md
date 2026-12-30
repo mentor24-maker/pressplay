@@ -1094,6 +1094,31 @@ Two Supabase settings are the owner's, in the dashboard (Authentication):
    `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite">Accept the invite</a>`
    so the page receives the token the register form needs.
 
+**Lost password (`/reset-password`, PP-140).** `/login` has a "Lost Password?"
+link. With no link in the address the page asks for an email and sends
+Supabase's reset email (`resetPasswordForEmail`, redirecting back to this
+page). The reply is the same for an address with or without an account, so it
+cannot be used to find who is registered; sending is limited to 5 requests per
+visitor per 10 minutes. With `?token_hash=...&type=recovery` the page shows the
+new password twice. The link is confirmed (`verifyOtp`) only when the form is
+sent, so a mail scanner opening it does not use it up, and a short or
+mismatched password does not either. If Supabase refuses the password (the old
+one again), the same browser can try another for 10 minutes without a new
+email (`openRecoveryLink` in `src/lib/staffUsers.js`, shared with
+`/admin/accept`). On success the account's other sign-ins end, this one stays,
+and `/games` opens. A reset changes only the password, never a staff role, a
+waiting staff offer or the player mark; it works for staff accounts too.
+Registering with a taken email says no new account was made and the typed
+password was not saved, with links to sign in and to reset.
+
+Two more Supabase settings are the owner's (Authentication):
+1. **URL Configuration, Redirect URLs:** add `https://<the site>/reset-password`.
+2. **Email Templates, Reset password:** staff offers use this same email, so
+   its wording must suit both. The link is
+   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery">Choose a new password</a>`.
+   Also check that custom SMTP is on: Supabase's built-in sender is for
+   testing, is tightly limited and may deliver only to team members.
+
 The session is checked twice. First by the **Proxy** (`src/proxy.js`): a gate
 Next.js runs before a page, set to run **only on `/admin` addresses**, which
 redirects before the page does any work and refreshes the session cookie. The

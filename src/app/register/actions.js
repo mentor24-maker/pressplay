@@ -76,7 +76,8 @@ export async function registerPlayer(_previous, formData) {
     app_metadata: { player: true }, // only the master key can write this; it keeps the account from becoming staff by email
   });
   if (makeError) {
-    return { error: isEmailTaken(makeError) ? EMAIL_TAKEN_MESSAGE : `The account was not created: ${makeError.message}.` };
+    if (isEmailTaken(makeError)) return { error: EMAIL_TAKEN_MESSAGE, emailTaken: true };
+    return { error: `The account was not created: ${makeError.message}.` };
   }
   const id = made?.user?.id;
   if (!id) return { error: "The account was not created: Supabase sent nothing back. Please try again." };
