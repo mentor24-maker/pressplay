@@ -1,7 +1,7 @@
 /**
  * PressPlay Today — Publisher Manual (PP-149). For newspaper staff (editors) who already sign in to the admin.
  *
- * One page of plain-language, step-by-step help for the screens an editor can open. It is reached from the "Newsroom staff?"
+ * One page of plain-language, step-by-step help for the screens an editor can open. It is reached from the "Newspaper staff who use the admin?"
  * link at the top of the player help page (/help), which the "?" icon in the header opens. It types no dollar cap, award value
  * or other number that changes in the admin, and it describes only the screens an editor may open (see src/lib/staffRole.js);
  * Users, Players and Subscribers are admin-only and are named once, as "ask an admin". The admin manual is PP-150.
@@ -42,7 +42,7 @@ export default function PublisherManual() {
         <ul>
           <li><strong>Your first time.</strong> An admin invites your email address as an editor. Open the email, choose its button, type a password twice and send it. You land in the admin.</li>
           <li><strong>After that.</strong> Go to <Link href="/admin/login">the staff sign-in page</Link>, type your email and password, and sign in.</li>
-          <li><strong>Lost password.</strong> Use <Link href="/reset-password">the password reset page</Link>. Type your email, follow the link in the email we send, and choose a new password. Your staff role is not changed.</li>
+          <li><strong>Lost password.</strong> Use <Link href="/reset-password">the password reset page</Link>. Type your email, follow the link in the email we send, and choose a new password. You then land on the public Games page, so open <Link href="/admin/login">the staff sign-in page</Link> to get back to the admin. Your staff role is not changed.</li>
           <li><strong>Sign out.</strong> Choose Sign Out at the bottom of the menu on the left.</li>
         </ul>
         <p>If a page says &ldquo;Your account has no staff role,&rdquo; you are signed in but have not been given a role. Ask an admin to invite you. If it says &ldquo;Admins only,&rdquo; that screen is not open to editors. Users, Players and Subscribers are for admins, so editors do not see them in the menu.</p>
@@ -138,10 +138,11 @@ export default function PublisherManual() {
         <h2 id="help-pages">Pages</h2>
         <p>Build simple public pages for your paper out of blocks, with no code.</p>
         <ol>
-          <li>Open <strong>Pages</strong> and choose <strong>New Page</strong>. Type a title and an address. The address may use only lower-case letters, numbers and single dashes, and it cannot be one the site already uses.</li>
-          <li>Open the page and choose <strong>Add Block</strong>. You can add a heading, text, a button link, a game card (for a game that is published), the latest headlines, an Ask the Newsroom form, a Newsletter Signup form or a Sponsor Message. Each block can move up, move down or be removed.</li>
-          <li>Choose <strong>Preview</strong> to see the page the way readers will, even before it is published. Only signed-in staff can see a preview.</li>
-          <li>Choose <strong>Save</strong>, then <strong>Publish</strong> to put it at its address. <strong>Unpublish</strong> makes it say &ldquo;Page not found&rdquo; again.</li>
+          <li>Open <strong>Pages</strong>. Type a title and an address in the boxes there, then choose <strong>New Page</strong>. The address may use only lower-case letters, numbers and single dashes, and it cannot be one the site already uses.</li>
+          <li>Open the page pick a block from the <strong>Add Block</strong> list, then choose <strong>Add</strong>. You can add a heading, text, a button link, a game card (for a game that is published), the latest headlines, an Ask the Newsroom form, a Newsletter Signup form or a Sponsor Message. Each block can move up, move down or be removed.</li>
+          <li>Choose <strong>Save</strong>. Do this before anything else: the editor does not warn you about unsaved changes, and leaving the screen loses them.</li>
+          <li>Choose <strong>Preview</strong> to see the saved copy of the page the way readers will, even before it is published. It opens another page and shows only what you have saved. Only signed-in staff can see a preview.</li>
+          <li>Choose <strong>Publish</strong> to put the page at its address. <strong>Unpublish</strong> makes it say &ldquo;Page not found&rdquo; again.</li>
         </ol>
         <p>A Sponsor Message needs a business name, a message, a full https:// link and a start and end date. It shows readers the words &ldquo;Paid sponsor,&rdquo; and only between those dates, in Mountain time. If someone else saves a page while you are working on it, your save is refused so you do not overwrite their work. Reload and try again.</p>
       </section>
@@ -158,7 +159,7 @@ export default function PublisherManual() {
         <p>You cannot edit or delete an event, or add one yourself.</p>
         <h3>Reader Questions</h3>
         <p>Readers send questions and story ideas through an Ask the Newsroom block on a page. They are newest first, with the name and email if the reader gave them.</p>
-        <p>Use the list in each row to mark a question New, Following Up or Closed. The screen does not send replies or alerts, so write back from your own email and check this screen now and then. Nothing a reader sends is published.</p>
+        <p>Use the list in each row to pick New, Following Up or Closed, then choose <strong>Change</strong> beside it. Nothing is saved until you choose Change. The screen does not send replies or alerts, so write back from your own email and check this screen now and then. Nothing a reader sends is published.</p>
       </section>
 
       <section className="dash-section" id="questions" aria-labelledby="help-questions">
@@ -168,7 +169,7 @@ export default function PublisherManual() {
         <h3>Why will Publish not work?</h3>
         <p>Publish stays off while a game has unsaved changes. Save first. It also refuses a game that has already been retired, and the message on the screen says why.</p>
         <h3>I published a game but readers cannot see it.</h3>
-        <p>The public pages show only the newest published game of each type. Games of a second newsroom cannot be published until readers have a way to reach that newsroom&rsquo;s games, and the Publish button says so.</p>
+        <p>Each game has its own public page, and the newest published game shows there. A newer What Happens Next? question does not replace an older one: several published questions show at once. Daily News Quiz and Know Your City each have their own page, even though the admin may label both as a quiz. Games of a second newsroom cannot be published until readers have a way to reach that newsroom&rsquo;s games, and the Publish button says so.</p>
         <h3>A screen says &ldquo;Query Failed&rdquo; or &ldquo;Supabase Is Not Connected.&rdquo;</h3>
         <p>The screen could not read its data, and it shows that message instead of an empty list, so you do not mistake it for &ldquo;nothing here.&rdquo; Try again in a minute. If it keeps happening, tell an admin.</p>
         <h3>Where do I get help with the games themselves?</h3>
