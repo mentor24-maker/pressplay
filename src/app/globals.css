@@ -19,6 +19,8 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .brand img{height:60px;width:auto}
 .navplayer{margin-left:20px}
 .navplayer .playernav{display:flex;gap:12px;align-items:center}
+.helplink{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border:2px solid var(--blue);border-radius:50%;color:var(--blue);font-weight:700;font-size:18px;line-height:1}
+.helplink:hover{background:var(--blue);color:#fff}
 .registerbtn{background:var(--blue);color:#fff;font-weight:700;font-size:13px;padding:8px 14px;border-radius:10px;white-space:nowrap}
 .registerbtn:hover{background:var(--blue-deep)}
 .playername{font-weight:700;font-size:13px;color:var(--navy)}
@@ -68,7 +70,15 @@ header.nav{position:sticky;top:0;z-index:50;background:var(--paper);border-botto
 .navfold nav a{color:var(--navy);font-weight:700;font-size:14px;padding:10px 18px}
 .navfold nav a.registerbtn{color:#fff}
 @media(max-width:1100px){.navlinks{gap:6px 16px}.navlinks a{font-size:12px}}
-@media(max-width:640px){.navin{min-height:84px}.brand img{height:48px}.navlinks,.navplayer{display:none}.navfold{display:block}}
+@media(max-width:640px){.navin{min-height:84px}.brand img{height:48px}.navlinks,.navplayer{display:none}.navfold{display:block;margin-left:0}.helplink{margin-left:auto}}
+/* Player Help (PP-148) */
+.help-topics{columns:2;column-gap:32px;padding-left:22px;margin:0 0 8px;font-weight:700}
+.help-topics li{margin-bottom:6px}
+.help section{scroll-margin-top:140px}
+.help h3{font-size:17px;color:var(--navy);margin:16px 0 4px}
+.help-games{list-style:none;padding:0;display:grid;gap:14px}
+.help-games li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+@media(max-width:640px){.help-topics{columns:1}.help section{scroll-margin-top:100px}}
 footer{margin-top:72px;padding:40px 0 48px;background:var(--panel);border-top:1px solid var(--blue)}
 .foot{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .footl img{height:60px;width:auto;margin-bottom:8px}

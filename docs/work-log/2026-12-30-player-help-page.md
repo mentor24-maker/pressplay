@@ -1,0 +1,3 @@
+## 2026-12-30 — Create a manual for players
+
+Players now have a help page. A small round "?" icon sits at the far upper right of the header on every page, and on a phone it stays in the header beside the menu button. Clicking it opens "Player Help" at /help, which anyone can read without signing in. A list of topics at the top jumps to each section: getting started, the four games, your account, points and streaks, your dashboard, the leaderboard, community events, and common questions such as why a second answer does not count. The game list is read from the same list the home page uses, so a new game cannot be missing from it. The page never prints how many points an award is worth; it links to How Points Work instead, so it cannot go out of date when those change.
