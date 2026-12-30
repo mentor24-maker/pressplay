@@ -1,0 +1,7 @@
+## 2026-12-29 — Show admins accounts left hidden after staff access is removed
+
+When an admin removed someone's staff access, the person's sign-in account stayed. If they had never registered as a player, that account then appeared on neither the Users page nor the Players page, and their email could not register again ("That email already has an account"). The only fix was opening Supabase by hand.
+
+The Users page now has an "Accounts With No Access" list. It shows every account that is not staff, not a player and not an admin through the STAFF_ADMIN_EMAILS setting, old ones included. Each row has a Remove button that asks first, then deletes the account so the email can register again. The server checks again, at the moment of removal, that the account has no player profile and no staff row, so removing someone's staff access, or this button, can never delete a player's account.
+
+**After review:** the list now says what removing an account also does. A row can read "Invite waiting" (a staff invite for that person is cancelled) or "Registration not finished" (a player who began signing up and has not finished), and the question names it. The server also counts the person's saved answers, points and badges, which are deleted with the account, and warns before removing; if it cannot read them it removes nothing. When Remove is pressed the server checks the account is still in the state the question described, and refuses if it changed. The list now reads every account (up to 40,000) and reports an error rather than quietly showing a short list.

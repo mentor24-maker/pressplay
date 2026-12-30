@@ -112,6 +112,9 @@
   "user_id",
   "role",
   "user_id",
+  "confirm",
+  "user_id",
+  "state",
   "confirm"
  ]
 }

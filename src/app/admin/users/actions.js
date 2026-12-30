@@ -7,8 +7,9 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adminRefusal, REGISTER_PATH, ACCEPT_PATH } from "@/lib/adminAuth";
 import { supabaseSettings, currentUser } from "@/lib/supabaseServer";
 import { staffRoleOf } from "@/lib/staffServer";
-import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE } from "@/lib/staffRole";
+import { ADMINS_ONLY_MESSAGE, NO_ROLE_MESSAGE, parseAdminEmails } from "@/lib/staffRole";
 import { supabaseAnon } from "@/lib/supabaseAnon";
+import { isHiddenAccount, hiddenKind, stateKey, NOT_HIDDEN_MESSAGE } from "@/lib/hiddenAccounts";
 import { checkInvite, checkChange, normalizeEmail, invitePath, checkSelfInvite, isListedAdmin, LISTED_ADMIN_MESSAGE, readAccount, removeStaffAccess } from "@/lib/staffUsers";
 
 /** { user, supabase } for a signed-in admin, else { error }. */
@@ -155,5 +156,53 @@ async function change(formData, newRole) {
     const { data: back, error: readError } = await supabase.from("staff").select("role").eq("user_id", targetId).maybeSingle();
     if (readError || back?.role !== newRole) return { error: "The new role could not be read back. Check the list." };
     return { ok: true, message: `Role changed to ${newRole}.` };
+  });
+}
+
+/**
+ * PP-145: clear an account that is on neither the Users nor the Players page, so its email can register again.
+ * Re-checks, on the server and right now, that the account has no profile, no staff row and no listed-admin email: a player
+ * (even one who is also staff) is never deleted from here, because deleting an account also deletes its profile, answers, points and badges.
+ */
+export async function removeHiddenAccount(_previous, formData) {
+  if (formData.get("confirm") !== "yes") return { error: "Confirm the removal first." };
+  const id = String(formData.get("user_id") || "");
+  return wrap(async () => {
+    const gate = await requireAdmin();
+    if (gate.error) return gate;
+    const { supabase, user } = gate;
+    if (!id) return { error: "That request was not understood." };
+    if (id === user.id) return { error: "You cannot remove your own account." };
+    const read = await readAccount(supabase, id);
+    if (read.error) return { error: `Nothing was removed. The account could not be read (${read.error}). Try again.` };
+    if (!read.account) return { error: NOT_HIDDEN_MESSAGE };
+    const { data: profile, error: profileError } = await supabase.from("profiles").select("id").eq("id", id).maybeSingle();
+    if (profileError) return { error: `Nothing was removed. The profile could not be read: ${profileError.message}` };
+    const { data: staffRow, error: staffError } = await supabase.from("staff").select("user_id").eq("user_id", id).maybeSingle();
+    if (staffError) return { error: `Nothing was removed. The staff list could not be read: ${staffError.message}` };
+    // Saved play data cascades away with the account: count it on the server; if it cannot be read, remove nothing.
+    let hasData = false;
+    for (const [table, column] of [["game_answers", "player_id"], ["point_events", "player_id"], ["player_badges", "player_id"]]) {
+      const { data: found, error: dataError } = await supabase.from(table).select(column).eq(column, id).limit(1);
+      if (dataError) return { error: `Nothing was removed. The saved play data (${table}) could not be read: ${dataError.message}` };
+      if (found && found.length) hasData = true;
+    }
+    const hidden = isHiddenAccount({
+      account: read.account,
+      hasProfile: !!profile,
+      staffIds: new Set(staffRow ? [id] : []),
+      adminEmails: parseAdminEmails(process.env.STAFF_ADMIN_EMAILS),
+    });
+    if (!hidden) return { error: NOT_HIDDEN_MESSAGE };
+    // The question the admin answered described a state; if the account has changed since, refuse so they see the new state first.
+    if (String(formData.get("state") || "") !== stateKey(hiddenKind(read.account), hasData)) {
+      return { error: "Nothing was removed. This account changed since the page loaded. Reload the page and look again." };
+    }
+    const { error } = await supabase.auth.admin.deleteUser(id);
+    if (error) return { error: `The account was not removed: ${error.message}` };
+    const back = await readAccount(supabase, id);
+    if (back.error) return { error: `The account may be removed, but that could not be confirmed (${back.error}). Reload the page and check the list.` };
+    if (back.account) return { error: "The account was not removed: it is still there after the change. Check the list." };
+    return { ok: true, message: "Account removed. That email can register again." };
   });
 }
