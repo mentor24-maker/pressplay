@@ -192,6 +192,8 @@ test("a reset request answers 'sent' for any error only an existing account can 
   assert.equal(resetRequestOutcome({ status: 429, code: "over_email_send_rate_limit" }), "sent");
   assert.equal(resetRequestOutcome({ status: 500, code: "unexpected_failure" }), "sent");
   assert.equal(resetRequestOutcome({ status: 400, code: "email_provider_disabled" }), "sent");
+  // auth-js gives a 500 (a failed send) this name too, so the name alone decides nothing
+  assert.equal(resetRequestOutcome({ name: "AuthRetryableFetchError", status: 500 }), "sent");
 });
 
 test("a reset request says 'not sent' only for errors an unknown address would cause too", () => {

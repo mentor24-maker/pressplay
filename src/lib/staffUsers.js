@@ -4,6 +4,7 @@
  * Plain functions, no `@/` imports, so `node --test` can load it. The Users
  * page and its server actions call these before they write anything.
  */
+import { createHash } from "node:crypto";
 import { ROLES, parseAdminEmails } from "./staffRole.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -93,6 +94,11 @@ export function retryAllowed(cookieUserId, sessionUserId) {
   return typeof cookieUserId === "string" && cookieUserId.length > 0 && cookieUserId === sessionUserId;
 }
 
+/** The retry cookie's value: the account id and a hash of the very link that opened its session, so a different (dead) link can never ride on that session. */
+export function retryCookieFor(userId, tokenHash) {
+  return `${userId}.${createHash("sha256").update(String(tokenHash)).digest("hex")}`;
+}
+
 /** What accepting an offer sends to Supabase to clear it. Supabase MERGES app_metadata: a field left out stays, only a field sent as null is deleted. */
 export const OFFER_CLEARED = { pending_staff_role: null, pending_staff_at: null, player: false };
 
@@ -117,7 +123,7 @@ export function isTransientAuthError(error) {
  * Opens an emailed recovery link, shared by accepting a staff offer and by resetting a password (PP-140).
  * `supabase` is the cookie-bound client, `retryCookieValue` is the value of the retry cookie (or undefined).
  * Returns { id } for the account the link belongs to, { retry: true } when Supabase had a passing fault (the link may be fine: keep the form), or { invalid: true }. A used-up link is fine only for a
- * retry by the very session the link opened (the cookie holds that user's id), and only when that session
+ * retry by the very session the link opened (the cookie holds that user's id and a hash of this very link), and only when that session
  * came from the link, never from a typed password.
  */
 export async function openRecoveryLink({ supabase, tokenHash, retryCookieValue, nowSeconds = Math.floor(Date.now() / 1000) }) {
@@ -127,7 +133,7 @@ export async function openRecoveryLink({ supabase, tokenHash, retryCookieValue, 
   if (isTransientAuthError(linkError)) return { retry: true };
   const { data } = await supabase.auth.getUser();
   const { data: claimed } = await supabase.auth.getClaims();
-  if (!retryAllowed(retryCookieValue, data?.user?.id) || !sessionOpenedByLink(claimed?.claims, nowSeconds)) return { invalid: true };
+  if (!retryAllowed(retryCookieValue, data?.user?.id ? retryCookieFor(data.user.id, tokenHash) : undefined) || !sessionOpenedByLink(claimed?.claims, nowSeconds)) return { invalid: true };
   return { id: data.user.id };
 }
 

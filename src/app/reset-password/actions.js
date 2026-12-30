@@ -6,7 +6,7 @@ import { supabaseServer } from "@/lib/supabaseServer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { repairMissingName } from "@/lib/profileSettings";
 import { supabaseAnon } from "@/lib/supabaseAnon";
-import { checkPassword, openRecoveryLink } from "@/lib/staffUsers";
+import { checkPassword, openRecoveryLink, retryCookieFor } from "@/lib/staffUsers";
 import { checkResetRequest, resetBrake, RESET_SENT_MESSAGE, RESET_NOT_SENT_MESSAGE, RESET_RETRY_MESSAGE, resetRequestOutcome, RESET_LINK_INVALID_MESSAGE, RESET_PATH } from "@/lib/playerAuth";
 
 const RETRY_COOKIE = "pp_reset_retry";
@@ -65,7 +65,7 @@ export async function choosePassword(_previous, formData) {
   await supabase.auth.signOut({ scope: "others" }); // end every other sign-in on this account
   const { data: updated, error: pwError } = await supabase.auth.updateUser({ password: String(formData.get("password")) });
   if (pwError) {
-    jar.set(RETRY_COOKIE, opened.id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: RESET_PATH, maxAge: 600 });
+    jar.set(RETRY_COOKIE, retryCookieFor(opened.id, token_hash), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: RESET_PATH, maxAge: 600 });
     return { error: `The password was not saved: ${pwError.message}. Try a different password; if it keeps failing, ask for a new link.` };
   }
   jar.delete({ name: RETRY_COOKIE, path: RESET_PATH }); // the cookie was set with this path, so it must be deleted with it

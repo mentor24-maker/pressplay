@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount, OFFER_CLEARED, sessionOpenedByLink, openRecoveryLink, isTransientAuthError } from "./staffUsers.js";
+import { invitePath, checkInvite, isAlreadyStaff, checkChange, staffState, checkPassword, hasInviteLink, normalizeEmail, needsInviteAgain, isListedAdmin, checkSelfInvite, retryAllowed, removeStaffAccess, readAccount, OFFER_CLEARED, sessionOpenedByLink, openRecoveryLink, isTransientAuthError, retryCookieFor } from "./staffUsers.js";
 import { pendingStaffRole } from "./playerAuth.js";
 
 const staff = [
@@ -290,22 +290,27 @@ test("a used link is refused with no retry cookie", async () => {
 
 test("a used link is accepted for a retry by the session the link opened", async () => {
   const supabase = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u1" }, claims: { amr: [{ method: "recovery", timestamp: NOW - 30 }] } });
-  assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { id: "u1" });
+  assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "t", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { id: "u1" });
 });
 
 test("a used link is refused when the cookie names another account, or the session came from a typed password", async () => {
   const fromLink = { amr: [{ method: "recovery", timestamp: NOW - 30 }] };
   const typed = { amr: [{ method: "password", timestamp: NOW - 30 }] };
   const other = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u2" }, claims: fromLink });
-  assert.deepEqual(await openRecoveryLink({ supabase: other, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { invalid: true });
+  assert.deepEqual(await openRecoveryLink({ supabase: other, tokenHash: "t", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { invalid: true });
   const pw = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u1" }, claims: typed });
-  assert.deepEqual(await openRecoveryLink({ supabase: pw, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { invalid: true });
+  assert.deepEqual(await openRecoveryLink({ supabase: pw, tokenHash: "t", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { invalid: true });
+});
+
+test("a used link is refused when the session and cookie are the same account but the link is a different one", async () => {
+  const supabase = fakeSupabase({ otp: { data: {}, error: { message: "used" } }, user: { id: "u1" }, claims: { amr: [{ method: "recovery", timestamp: NOW - 30 }] } });
+  assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "other-link", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { invalid: true });
 });
 
 test("a passing Supabase fault is a retry, not a dead link", async () => {
   for (const error of [{ name: "AuthRetryableFetchError", message: "x" }, { status: 429, message: "x" }, { status: 503, message: "x" }]) {
     const supabase = fakeSupabase({ otp: { data: {}, error }, user: { id: "u1" }, claims: { amr: [{ method: "recovery", timestamp: NOW - 30 }] } });
-    assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "t", retryCookieValue: "u1", nowSeconds: NOW }), { retry: true });
+    assert.deepEqual(await openRecoveryLink({ supabase, tokenHash: "t", retryCookieValue: retryCookieFor("u1", "t"), nowSeconds: NOW }), { retry: true });
   }
   const expired = fakeSupabase({ otp: { data: {}, error: { status: 403, code: "otp_expired", message: "x" } }, user: null, claims: null });
   assert.deepEqual(await openRecoveryLink({ supabase: expired, tokenHash: "t", nowSeconds: NOW }), { invalid: true });

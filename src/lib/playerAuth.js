@@ -199,7 +199,7 @@ export function checkResetRequest(email) {
 export function resetRequestOutcome(error) {
   if (!error) return "sent";
   const status = error.status;
-  if (error.name === "AuthRetryableFetchError" || status === 0 || status === 502 || status === 503 || status === 504 || error.code === "over_request_rate_limit") return "not-sent";
+  if (status === 0 || status === 502 || status === 503 || status === 504 || error.code === "over_request_rate_limit") return "not-sent";
   return "sent";
 }
 
