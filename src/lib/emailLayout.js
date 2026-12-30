@@ -83,7 +83,7 @@ export function inviteTemplate() {
     heading: "You are invited",
     paragraphs: ["You have been invited to help run PressPlay Today. Press the button to choose a password and join."],
     button: { label: "Accept the invite", href: INVITE_LINK },
-    note: "If you did not expect this invitation, you can ignore this email. No account is made until you accept.",
+    note: "If you did not expect this invitation, you can ignore this email. Nobody can sign in with it until a password is chosen.",
     footer: FOOTER,
   });
 }
