@@ -5,14 +5,12 @@
  * `createUser`. It needs two server-only settings: RESEND_API_KEY and MAIL_FROM (an address on a domain verified at Resend).
  * Without them nothing is sent. A failed send never undoes or hides a registration that worked: it returns { sent: false, why }.
  */
+import { welcomeLayout } from "./emailLayout.js";
+
 export const RESEND_URL = "https://api.resend.com/emails";
 /** The longest the mail service may take before the send is given up (milliseconds). */
 export const SEND_LIMIT_MS = 5000;
 export const WELCOME_SUBJECT = "Welcome to PressPlay Today";
-
-function escapeHtml(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 
 /** The subject, plain text and HTML of the email. The player's name is left out on purpose: the address is not proven, so a typed name
  *  would let anyone have PressPlay email a stranger words of their choosing (a link-looking name becomes a clickable link in mail apps). */
@@ -26,12 +24,7 @@ export function welcomeEmail({ siteUrl }) {
     "",
     "If you did not make this account, you can ignore this email.",
   ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
-  const html = [
-    "<p>Hi there,</p>",
-    "<p>Your PressPlay Today account was made, and you are signed in. You can play today's games and keep your points.</p>",
-    link ? `<p><a href="${escapeHtml(link)}">Play now</a></p>` : "",
-    "<p>If you did not make this account, you can ignore this email.</p>",
-  ].join("");
+  const html = welcomeLayout({ siteUrl: link });
   return { subject: WELCOME_SUBJECT, text, html };
 }
 

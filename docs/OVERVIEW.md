@@ -734,7 +734,7 @@ answered the question just finished (`src/components/PlayBoard.jsx`).
   it cannot be checked. The points shown come from the rule, read by the page, not a
   number in the code. No use is made of the old `predictions` and `prediction_picks`
   tables, and points that exist only in a browser are not copied to an account.
-- **The welcome email (PP-141).** After a player registers and is signed in, `registerPlayer` sends them a short "your account was made" email (`src/lib/welcomeEmail.js`, through Resend's web address). Sign-up stays instant (Dane chose this on 2026-12-29): the email proves nothing about the address and the player does not have to click anything. It needs the server-only settings `RESEND_API_KEY` and `MAIL_FROM`; without them nothing is sent. The send runs after the answer goes back (Next's `after()`) and gives up after 5 seconds, so a slow mail service cannot hold up the registration; a failed send is only logged (the error's name, never its message, since a pasted key could be in it) and never undoes or hides the registration. The email does not use the player's name: the address is unproven, so a typed name would let anyone have PressPlay email a stranger words of their choosing.
+- **The welcome email (PP-141).** After a player registers and is signed in, `registerPlayer` sends them a short "your account was made" email (`src/lib/welcomeEmail.js`, through Resend's web address, in the shared look above). Sign-up stays instant (Dane chose this on 2026-12-29): the email proves nothing about the address and the player does not have to click anything. It needs the server-only settings `RESEND_API_KEY` and `MAIL_FROM`; without them nothing is sent. The send runs after the answer goes back (Next's `after()`) and gives up after 5 seconds, so a slow mail service cannot hold up the registration; a failed send is only logged (the error's name, never its message, since a pasted key could be in it) and never undoes or hides the registration. The email does not use the player's name: the address is unproven, so a typed name would let anyone have PressPlay email a stranger words of their choosing.
 - **The player dashboard (`/dashboard`, PP-128).** A registered player clicks their name in the header and
   sees their points, level (with a bar to the next one), current and longest streak, today's four games marked
   played or not, the predictions still waiting for a result, and their last five answers. A player with no answers and no
@@ -1091,9 +1091,21 @@ form. There is no open sign-up.
 Two Supabase settings are the owner's, in the dashboard (Authentication):
 1. **URL Configuration, Redirect URLs:** add `https://<the site>/admin/register`
    (and the Vercel preview's, to test).
-2. **Email Templates, Invite user:** make the link
-   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite">Accept the invite</a>`
-   so the page receives the token the register form needs.
+2. **Email Templates, Invite user:** paste in the whole file `supabase/email-templates/invite.html` (PP-143).
+   Its button link is `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite`, so the page receives the token the register form needs.
+   Suggested subject: "You are invited to PressPlay Today".
+3. **Email Templates, Reset password:** paste in the whole file `supabase/email-templates/reset-password.html` (PP-143).
+   Its button link is `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`. Suggested subject:
+   "Choose a new password for PressPlay Today". The same email goes to a player who lost a password and to someone
+   offered a staff role who already has an account, so its wording names neither.
+
+**The look of the three emails (PP-143).** The welcome email and the two Supabase templates share one layout,
+`src/lib/emailLayout.js`: the logo (`public/email-logo.png`, a PNG copy of `logo.svg` because Gmail does not show SVG,
+loaded from `https://app.pressplay.today/email-logo.png`, so it appears once the site is deployed), a heading, short
+text, one royal-blue button, a note and a footer, in the public site's colours. It is a table layout with styles on
+each element and system fonts, and reads at phone width and with images blocked (the alt text "PressPlay Today" shows).
+The two template files are written from the layout by `node scripts/write-email-templates.mjs`; a test fails if a
+file no longer matches it. Changing a template file here changes nothing in Supabase until it is pasted in.
 
 **Lost password (`/reset-password`, PP-140).** `/login` has a "Lost Password?"
 link. With no link in the address the page asks for an email and sends
