@@ -829,7 +829,19 @@ threshold; it links to `/how-points-work` for those. It is opened from a round "
 site header (after the register or dashboard links; accessible name and tooltip "Help"). On a phone the icon stays in
 the header beside the menu button instead of hiding in the menu. The address `help` is reserved in
 `src/lib/sitePages.js`. The sample newspaper page still hides the header, icon included. No publisher or admin manual
-here (PP-149, PP-150), no search, and no screen for editing the help text.
+here (PP-150), no search, and no screen for editing the help text.
+
+### Publisher Manual (`/help/publishers`, PP-149)
+
+A step-by-step manual for newspaper staff (editors) who already sign in to the admin, at `/help/publishers`
+(`src/app/help/publishers/page.jsx`). It is reached from a "Newsroom staff? Open the Publisher Manual" line at the top of
+Player Help, which the header "?" icon opens; the page itself needs no sign-in, holds nothing private and is marked
+not-for-search-engines. A topic list jumps to ten sections: signing in, a day's work, the Dashboard, Today's Five and
+Newsletter Draft, Stories, Sources, Missed Stories and Reader Clicks, Games (checking, saving, publishing, results),
+Train the AI, Pages, Community Events and Reader Questions, and common questions. It covers only the screens an editor may
+open (`src/lib/staffRole.js`); Users, Players and Subscribers are named once as admin-only. It types no spending cap or other
+number that changes. The address is covered by the reserved word `help`. The admin manual is PP-150, and the page is written
+by hand, so a change to an admin screen's buttons needs a matching edit here.
 
 ### The sample newspaper page (`/newspaper-demo`, PP-89)
 
