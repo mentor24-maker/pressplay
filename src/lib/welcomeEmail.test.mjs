@@ -15,6 +15,13 @@ test("the email never carries the player's name, and links to the site", () => {
   assert.match(m.html, /href="https:\/\/x\.test"/);
 });
 
+test("the email does not ask for a reply, because pressplay.today has no mailbox to receive one", () => {
+  const m = welcomeEmail({ siteUrl: "https://x.test/" });
+  assert.doesNotMatch(m.text + m.html, /repl(y|ies)/i);
+  assert.match(m.text, /you can ignore this email\.$/);
+  assert.match(m.html, /you can ignore this email\.<\/p>$/);
+});
+
 test("it is sent to the player with the key and sender", async () => {
   let seen;
   const r = await sendWelcomeEmail({ to: "sam@example.com", env, post: async (url, init) => { seen = { url, init }; return { ok: true }; } });

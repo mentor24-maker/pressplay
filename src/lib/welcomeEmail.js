@@ -24,13 +24,13 @@ export function welcomeEmail({ siteUrl }) {
     "Your PressPlay Today account was made, and you are signed in. You can play today's games and keep your points.",
     link ? `Play now: ${link}` : "",
     "",
-    "If you did not make this account, you can ignore this email, or reply and we will remove it.",
+    "If you did not make this account, you can ignore this email.",
   ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
   const html = [
     "<p>Hi there,</p>",
     "<p>Your PressPlay Today account was made, and you are signed in. You can play today's games and keep your points.</p>",
     link ? `<p><a href="${escapeHtml(link)}">Play now</a></p>` : "",
-    "<p>If you did not make this account, you can ignore this email, or reply and we will remove it.</p>",
+    "<p>If you did not make this account, you can ignore this email.</p>",
   ].join("");
   return { subject: WELCOME_SUBJECT, text, html };
 }
