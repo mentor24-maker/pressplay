@@ -1,7 +1,7 @@
 /**
  * PressPlay Today — Player Help (PP-148). Open to everyone, no sign-in.
  *
- * One page of plain-language help for players, opened from the "?" icon at the upper right of the header. The four games
+ * One page of plain-language help for players, opened from the "?" icon at the upper right of the header. The games
  * are listed from `src/lib/games.js`, so a new or renamed game cannot leave this page out of date. It types no award value
  * and no level threshold: those change in the admin, so it links to /how-points-work for them.
  */
@@ -42,7 +42,7 @@ export default function PlayerHelp() {
 
       <section className="dash-section" id="games" aria-labelledby="help-games">
         <h2 id="help-games">The games</h2>
-        <p>There are four games. Open <Link href="/games">the Games page</Link> to see them all.</p>
+        <p>Here are the games you can play. Open <Link href="/games">the Games page</Link> to see them all.</p>
         <ul className="help-games">
           {GAMES.map((g) => (
             <li key={g.slug}>
@@ -56,10 +56,11 @@ export default function PlayerHelp() {
 
       <section className="dash-section" id="account" aria-labelledby="help-account">
         <h2 id="help-account">Your account</h2>
+        <p>The links below are in the top right corner of the page. On a phone, open the menu first.</p>
         <ul>
           <li><strong>Register.</strong> Choose <Link href="/register">Register to Play</Link> in the top right corner. Give a display name, your email and a password of 8 characters or more, then type the password again. It is free, and you are signed in right away.</li>
           <li><strong>Sign in.</strong> Go to <Link href="/login">the sign-in page</Link>. If you have signed in on this browser before, the button in the top right corner says Login and takes you there.</li>
-          <li><strong>Sign out.</strong> Choose Sign out in the top right corner. On a phone, open the menu first.</li>
+          <li><strong>Sign out.</strong> Choose Sign out in the top right corner.</li>
           <li><strong>Lost password.</strong> On the sign-in page, choose Lost Password?. Type your email and choose Send Reset Link. Open the email we send you, follow its link, and choose a new password.</li>
         </ul>
       </section>
@@ -69,7 +70,7 @@ export default function PlayerHelp() {
         <ul>
           <li><strong>Points.</strong> You earn points for playing, such as for right answers and for finishing a round. Points are just a way to keep score. They have no cash value.</li>
           <li><strong>Levels.</strong> Your level goes up as your points add up. A level you reach is yours to keep.</li>
-          <li><strong>Streaks.</strong> A streak counts the days in a row that you play. Play a little every day to keep it going.</li>
+          <li><strong>Streaks.</strong> A streak counts the days in a row that you play. Finish a round or make a What Happens Next? pick every day to keep it going.</li>
           <li><strong>Badges.</strong> A badge is a small award for something you have done, like finishing your first round. Once you earn a badge, it is yours for good.</li>
         </ul>
         <p>To see what each award is worth and where each level starts, read <Link href="/how-points-work">How points work</Link>.</p>
@@ -77,7 +78,7 @@ export default function PlayerHelp() {
 
       <section className="dash-section" id="dashboard" aria-labelledby="help-dashboard">
         <h2 id="help-dashboard">Your dashboard</h2>
-        <p>When you are signed in, choose <Link href="/dashboard">My Dashboard</Link> in the top right corner. It shows your points, level, streak and badges, today&rsquo;s games, and predictions that are waiting for a result.</p>
+        <p>When you are signed in, choose <Link href="/dashboard">My Dashboard</Link> in the top right corner (on a phone, in the menu). It shows your points, level, streak and badges, today&rsquo;s games, and predictions that are waiting for a result.</p>
         <ul>
           <li>To see your past answers, with the right answers beside them, open <Link href="/dashboard/answers">My answers</Link>.</li>
           <li>To see every point you were given and why, open <Link href="/dashboard/points">My points</Link>.</li>
@@ -110,7 +111,7 @@ export default function PlayerHelp() {
         <h3>When does a prediction pay?</h3>
         <p>A What Happens Next? pick pays when its result comes in. Until then it waits on your dashboard, under Predictions waiting for a result.</p>
         <h3>Why did I not get points for an older round?</h3>
-        <p>In the quizzes and Fact, Fiction, or Satire, only the newest round pays. <Link href="/how-points-work">How points work</Link> has the details.</p>
+        <p>In the quizzes and Fact, Fiction, or Satire, only the newest round pays. An older round still pays for a day after a newer one appears. <Link href="/how-points-work">How points work</Link> has the details.</p>
         <h3>Can I win prizes?</h3>
         <p>No. Points have no cash value and win no prizes. They are a way to keep score and have fun.</p>
         <h3>Why can I not see the leaderboard?</h3>
