@@ -3,6 +3,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { checkRegistration, isEmailTaken, isNameTaken, isStaffEmail, signupBrake, EMAIL_TAKEN_MESSAGE, NAME_TAKEN_MESSAGE, STAFF_EMAIL_MESSAGE } from "@/lib/playerAuth";
 import { nameInUse } from "@/lib/profileSettings";
 import { sendWelcomeEmail } from "@/lib/welcomeEmail";
@@ -102,12 +103,15 @@ export async function registerPlayer(_previous, formData) {
 
   const { error: signInError } = await supabase.auth.signInWithPassword({ email: checked.email, password: String(formData.get("password")) });
   if (signInError) return { error: "Your account was made, but signing you in failed. Please sign in from the Sign in page." };
-  // PP-141: tell the player their account was made. It must never undo or hide a registration that worked, so a failure is only logged.
-  try {
-    const mail = await sendWelcomeEmail({ to: checked.email, name: checked.displayName });
-    if (!mail.sent) console.warn(`welcome email not sent: ${mail.why}`);
-  } catch (e) {
-    console.warn(`welcome email not sent: ${e && e.message ? e.message : "unknown"}`);
-  }
+  // PP-141: tell the player their account was made. It is sent after the answer goes back, so a slow mail service can never hold up or hide a
+  // registration that worked; a failure is only logged (a fixed phrase, never the error's message, which could hold a key).
+  after(async () => {
+    try {
+      const mail = await sendWelcomeEmail({ to: checked.email });
+      if (!mail.sent) console.warn(`welcome email not sent: ${mail.why}`);
+    } catch (e) {
+      console.warn(`welcome email not sent (${e && e.name ? e.name : "Error"})`);
+    }
+  });
   return { done: true, name: checked.displayName };
 }
