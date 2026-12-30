@@ -48,7 +48,8 @@ export default function PlayerHelp() {
             <li key={g.slug}>
               <strong>{g.title}</strong>
               <br />{g.how}
-              <br /><Link href={g.href}>Play {g.title}</Link>
+              <br />
+              {g.href ? <Link href={g.href}>Play {g.title}</Link> : <span>Coming soon</span>}
             </li>
           ))}
         </ul>
@@ -109,7 +110,7 @@ export default function PlayerHelp() {
         <h3>Why did my streak go back to 0?</h3>
         <p>A whole day went by with no finished round or What Happens Next? pick. Answering only part of a round does not count the day. Finish a round to start a new streak.</p>
         <h3>When does a prediction pay?</h3>
-        <p>A What Happens Next? pick pays when its result comes in. Until then it waits on your dashboard, under Predictions waiting for a result.</p>
+        <p>If your What Happens Next? pick is right, it pays when the result comes in. A wrong pick earns nothing. Until then it waits on your dashboard, under Predictions waiting for a result.</p>
         <h3>Why did I not get points for an older round?</h3>
         <p>In the quizzes and Fact, Fiction, or Satire, only the newest round pays. An older round still pays for a day after a newer one appears. <Link href="/how-points-work">How points work</Link> has the details.</p>
         <h3>Can I win prizes?</h3>
